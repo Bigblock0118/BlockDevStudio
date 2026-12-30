@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, and `README.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: December 30, 2026, for version 0.5.0._
+_Last updated: December 30, 2026, for version 0.6.0._
 
 ## What it is
 
@@ -14,13 +14,14 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | --- | --- |
 | Home | Give an agent a task, have its change checked, fixed and tested by itself, answer its questions, look through its changes, see usage left |
 | Board | Cards for you, your team and your agents, who is online, and a warning when work overlaps. Shared through the studio vault |
-| Building | Everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Includes Claude Code, Codex, Copilot, Gemini, Grok Build and Cursor running outside the app |
+| Building | Everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. The Research room has a screen each for Steam, YouTube and TikTok. Includes Claude Code, Codex, Copilot, Gemini, Grok Build and Cursor running outside the app |
 | Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
 | Run and test | Play a Godot project from this computer, run its own tests or some of them, export it, and hand an error to an agent |
 | Test builds | Builds from the shared `playtest` branch: checks, a playtest report per person, save to a synced folder, take an update out or go back to an earlier build, one pull request when a build works |
 | Vaults | Pictures, videos, sounds and notes from Obsidian vaults, read-only |
 | Studio | View and compare 3D models, images, audio and video. Review library files: approval, license, source and import checks. Make models with Meshy, with the cost shown first |
 | Toolbox | Installed add-ons, where they are used, and switches for many of them |
+| Research | Games on Steam, channels and videos on YouTube, and videos and accounts on TikTok, with notes per project. It only reads public pages |
 | Get more | Places to find add-ons, agents, models and game tools |
 | Search (Ctrl+K, every page) | Tasks, chats, notes by their words, and files by name, in every project and vault |
 | Settings | Projects, notifications, agents, roles, permissions, looks, labels, updates |
@@ -46,7 +47,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - This should become the place where nearly all of the studio's work happens, so agents need their full abilities here, within limits a person sets.
 - A change can go from builder to reviewer to tests by itself. Adding it to the project always waits for a person, and so do its tests unless the person chose otherwise for that task.
 - Nothing pays for usage by itself. Paid routes and credits need a person's yes each time.
-- Steam is for research. Steam, YouTube and TikTok pages are wanted later.
+- Steam is for research. Research reads public pages without keys, and posting on YouTube and TikTok stays on their own sites. TikTok lets apps for a team's own use post only as private, and Steam sales and wishlists need a key with financial rights.
 
 ## How a change gets out
 
@@ -57,7 +58,6 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 ## Not tested yet
 
 - A full update from one installed version to the next through the button.
-- Local models working with files, with a real model. `local.mjs` is tested with a stand-in for Ollama.
 - Gemini and Copilot looking at a picture you added, with a real account.
 - Making a brand new `playtest` branch from the app on the real GitHub.
 - Taking an update out or going back on the real GitHub, and playtest reports synced between two computers.
@@ -66,11 +66,12 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Copilot and Codex asking for a yes, with a real account or on Windows. The real programs were tried on Linux with a stand-in model.
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
 - File reviews with real art in a real Godot project, and reviews synced between two computers. If two people review the same file at once, the sync tool keeps both notes and the app reads only the first.
-- The Run and test page on Windows. It was tried with Godot 4.8 on Linux and a small test project: play, tests, a real export, and a fix by a stand-in agent.
+- **Fix this error** on the Run and test page with a real agent. Play, tests, a found error and an export work with Godot 4.8 on Windows.
 - The board between two real computers through Syncthing, and its pull request check on the real GitHub. Two copies sharing one folder on one computer work.
-- The new notifications on Windows: showing one and pressing it.
+- Seeing and pressing a real notification on Windows. They were switched off for the whole PC where this was tried. The app now says so after **Send a test**.
 - Handing a change on between the real Claude and Codex. Only stand-ins were used so far.
 - Gemini, Grok Build and Cursor in their own windows, with real sessions on Windows. Their file names and fields were checked against a real PC (agy 1.6.6, grok 2.0.25), the page itself only with made-up sessions.
+- Research against the real Steam, YouTube and TikTok, including their players. It was built where those sites are blocked, so it follows their documentation and is tested with stand-in answers.
 - Opening Godot from the app, and making a real Meshy model.
 
 ## What agents cannot do from the app yet
@@ -98,6 +99,10 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Page scripts and styles must be separate files: the content policy blocks inline ones.
 - Godot’s WAV import takes only PCM or float, mono or stereo. Draco and Meshopt compressed models do not import.
 - GitHub answers 415 if a build artifact is downloaded with the header that release files need.
+- Steam’s old review address (`store.steampowered.com/appreviews`) was switched off in October 2026. `research.mjs` uses `IUserReviewsService`, which needs no key.
+- YouTube’s channel feed answers 404 or 500 for good channels on some days. It is not proof that a channel is gone.
+- YouTube’s player refuses to play without a referrer, and pages here send none, so the player frame sets its own `referrerPolicy`.
+- Small local models sometimes copy the line numbers they are shown into a file, or end without a word. `local.mjs` refuses the first and asks once more after the second. Tried on Windows with qwen3.5:9b and gemma4:12b.
 - Claude Code reports its limits only while it works.
 - Windows keeps an old modified date on a file while a program holds it open and writes to it, as Codex does with its sessions. Use the times inside the file.
 - Grok Build 2 keeps its sessions in `~/.grok/agent-host/projects`, in Cursor's format, and older versions in `~/.grok/sessions`. Cursor's format holds no times and often no end of a turn.

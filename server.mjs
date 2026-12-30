@@ -36,6 +36,7 @@ import {chooseTool,findTools,godotGap,launch,openTool,shownFile,TOOLS} from './t
 import {brief,createGodot,hasTemplates,readGame} from './godot.mjs';
 import {backUp,checkUpdate,fetchUpdate} from './updates.mjs';
 import {createMeshy} from './meshy.mjs';
+import {findGames,KEEP,lookUp,newItem,NOTE,pageOf,readChannel,readGame as readSteam} from './research.mjs';
 import {decide,inspect,LICENSES,STATUSES} from './assets.mjs';
 import {badName,keepNote,layOut,notesFor,shareProject} from './hub.mjs';
 import {checkFolder,saveBuild,saved} from './testfolder.mjs';
@@ -230,6 +231,12 @@ async function board(){
 // A card moves along when an agent starts on it. Work goes on even if the board cannot be written.
 function cardStarted(task,p){
   void readBoard(boardOf(p),state.me?.id,boardCopy(p)).then(({cards})=>{const c=cards.find(c=>c.id===task.card);return c&&state.me&&(c.agent!==task.provider||c.column==='later')&&saveCard(boardOf(p),state.me,{id:c.id,change:{agent:task.provider,...(c.who?{}:{who:state.me.id}),...(c.column==='later'?{column:'doing'}:{})},note:(NAMES[task.provider]||'A local model')+' started on it'},{copy:boardCopy(p)});}).catch(e=>append(task,'The card on the board was not updated: '+e.message+'\n'));
+}
+// ---- Games, channels and videos the person keeps an eye on.
+const researchView=()=>(state.research||[]).map(i=>({...i,url:pageOf(i),projectId:state.projects.some(p=>p.id===i.projectId)?i.projectId:''}));
+function researchMore({note,projectId},old={note:'',projectId:''}){
+  if(note!==undefined&&(typeof note!=='string'||note.length>NOTE))throw error('Keep the note under '+NOTE+' letters.');if(projectId&&!state.projects.some(p=>p.id===projectId))throw error('Project not found',404);
+  return {note:note===undefined?old.note:note.trim(),projectId:projectId===undefined?old.projectId:projectId||''};
 }
 const buildReads=new Map(),savings=new Map(); // Builds on their way into the Test builds folder.
 async function buildSetup(p){
@@ -796,6 +803,7 @@ const staticRoutes={'/search.js':['search.js','text/javascript; charset=utf-8'],
 Object.assign(staticRoutes,{'/godot':['godot.html','text/html; charset=utf-8'],'/godot.css':['godot.css','text/css; charset=utf-8'],'/godot.js':['godot.js','text/javascript; charset=utf-8']});
 for(const [name,type] of [['rooms.js','text/javascript'],['rooms.css','text/css'],['review.js','text/javascript']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];
 Object.assign(staticRoutes,{'/board':['board.html','text/html; charset=utf-8'],'/board.css':['board.css','text/css; charset=utf-8'],'/board.js':['board.js','text/javascript; charset=utf-8']});
+for(const [name,type] of [['research.js','text/javascript'],['research.css','text/css']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];Object.assign(staticRoutes,{'/research':['research.html','text/html; charset=utf-8']});
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('X-Frame-Options','DENY');
@@ -811,7 +819,9 @@ const server=http.createServer(async(req,res)=>{
       res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/studio-files; HttpOnly; SameSite=Strict');
       // Pictures packed inside a 3D model reach the page as blob addresses, which it makes itself.
       res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' blob: data:; img-src 'self' blob: data:; frame-ancestors 'none'; base-uri 'none'");
-    }if(['/','/live','/chats','/settings','/setup'].includes(route))res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/added; HttpOnly; SameSite=Strict');if(route==='/vault')res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/vault-files; HttpOnly; SameSite=Strict');const [name,mime]=staticRoutes[route];res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store'});const file=await readFile(path.join(base,'public',name));return res.end(name.endsWith('.html')&&settings().theme!=='system'?String(file).replace('<html lang="en">','<html lang="en" data-theme="'+settings().theme+'">'):file);}
+    }if(route==='/research') // Pictures from Steam and YouTube, and the two official players, on this page only.
+      res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' https://*.steamstatic.com https://i.ytimg.com; frame-src https://www.youtube-nocookie.com https://www.tiktok.com; frame-ancestors 'none'; base-uri 'none'");
+    if(['/','/live','/chats','/settings','/setup'].includes(route))res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/added; HttpOnly; SameSite=Strict');if(route==='/vault')res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/vault-files; HttpOnly; SameSite=Strict');const [name,mime]=staticRoutes[route];res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store'});const file=await readFile(path.join(base,'public',name));return res.end(name.endsWith('.html')&&settings().theme!=='system'?String(file).replace('<html lang="en">','<html lang="en" data-theme="'+settings().theme+'">'):file);}
     const media=req.method==='GET'&&route.match(/^\/(?:vault-files|studio-files\/(project|vault|library))\/([\w-]+)$/);
     if(media){
       if(!String(req.headers.cookie||'').split(/;\s*/).includes('forge_media='+mediaToken)||req.headers['sec-fetch-site']==='cross-site')throw error('Unauthorized',403);
@@ -1022,6 +1032,19 @@ const server=http.createServer(async(req,res)=>{
         godot.forget(p.id);state.projects.splice(i,1); // The folder and finished tasks stay.
       }
       await save();return json(res,200,{ok:true});
+    }
+    if(req.method==='GET'&&route==='/api/research')return json(res,200,{items:researchView(),projects:state.projects.map(p=>({id:p.id,name:p.name}))});
+    if(req.method==='GET'&&route==='/api/research/find')return json(res,200,await findGames(url.searchParams.get('q')));
+    const looked=req.method==='GET'&&route.match(/^\/api\/research\/(game|channel)\/([\w-]+)$/);if(looked)return json(res,200,await (looked[1]==='game'?readSteam:readChannel)(looked[2]));
+    if(req.method==='POST'&&route==='/api/research'){
+      const b=await body(req),more=researchMore(b),found=await lookUp(textField(b.link,500)),list=state.research||[];
+      if(list.some(i=>i.kind===found.kind&&i.ref===found.ref))throw error('You already keep this one.',409);if(list.length>=KEEP)throw error('The list is full. Remove something you no longer need first.',409);
+      state.research=[newItem(found,more),...list];await save();return json(res,201,{ok:true});
+    }
+    const noted=req.method==='POST'&&route.match(/^\/api\/research\/([\w-]+)$/);
+    if(noted){
+      const b=await body(req),i=(state.research||[]).findIndex(x=>x.id===noted[1]);if(i<0)throw error('That one is not in the list any more.',404);
+      if(b.remove===true)state.research.splice(i,1);else Object.assign(state.research[i],researchMore(b,state.research[i]));await save();return json(res,200,{ok:true});
     }
     if(req.method==='GET'&&route==='/api/more/plugins'){const have=(await getToolbox().catch(()=>({items:[]}))).items.filter(i=>i.app==='Claude Code').flatMap(i=>i.kind==='plugin'?[i.name]:i.plugin?[i.plugin]:[]);return json(res,200,await marketPlugins({have}));}
     if(req.method==='GET'&&route==='/api/more/connectors')return json(res,200,await findConnectors(url.searchParams.get('q')));

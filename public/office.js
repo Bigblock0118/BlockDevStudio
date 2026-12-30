@@ -30,14 +30,14 @@ const Office=(()=>{
     for(const s of own.skies||[])skies[s.id]={name:s.name,bg:s.bands[0],bands:s.bands,stars:s.stars};
   }
   const wingRows={'work-top':0,'files-top':1};
-  const names={files:'Files',work:'Work',meeting:'Meeting',lounge:'Break',vault:'Shared vault',studio:'Studio meeting',model:'3D workshop',art:'Art room',sound:'Sound room',film:'Screening room',pr:'Shipping',chat:'Chat room',spare:'Open floor',wait:'Waiting area'};
+  const names={files:'Files',work:'Work',meeting:'Meeting',lounge:'Break',vault:'Shared vault',studio:'Studio meeting',model:'3D workshop',art:'Art room',sound:'Sound room',film:'Screening room',research:'Research',pr:'Shipping',chat:'Chat room',spare:'Open floor',wait:'Waiting area'};
   // A project's own label comes first, then the one for the whole building, then the standard name.
   const labelOf=(room,look,project)=>project?.labels?.[room]||look?.labels?.[room]||names[room];
-  const shared=['vault','studio','model','art','sound','film','pr','chat'],wingRooms=['work','meeting','files','lounge'],widths={work:76,meeting:56,files:62,lounge:70};
+  const shared=['vault','studio','model','art','sound','film','research','pr','chat'],wingRooms=['work','meeting','files','lounge'],widths={work:76,meeting:56,files:62,lounge:70};
   // ---- Which rooms there are and where. A saved arrangement is {rows:[[room, room?], ...], off:[room, ...]}.
   // Rows go from top to bottom. A wing's rows are kept as they look on the left side and are mirrored on the right.
   // Every room stays in the rows, also one that is off, so it comes back where it was.
-  const towerBase=[['vault','studio'],['model','art'],['office'],['sound','film'],['chat','pr']];
+  const towerBase=[['vault','studio'],['model','art'],['office'],['sound','film'],['research'],['chat','pr']];
   const wingBase=(layout='work-top')=>{const rows=wingRows[layout.replace('-flip','')]?[['files','lounge'],['work','meeting']]:[['work','meeting'],['files','lounge']];return layout.endsWith('-flip')?rows.map(r=>[...r].reverse()):rows;};
   // Drops what is unknown or double, and adds rooms that are newer than the saved arrangement.
   function tidy(rows,base){
@@ -74,7 +74,7 @@ const Office=(()=>{
   }
   // Two rooms share a wing's width. The work room keeps its three desks, and a break room beside it is smaller.
   const share=(a,b)=>a==='work'||b==='work'?(k=>a==='work'?[k,WING-k]:[WING-k,k])(a==='files'||b==='files'?75:76):a==='lounge'?[70,62]:b==='lounge'?[62,70]:[66,66];
-  const slots={files:[14,28,42,52],work:[15,39,63,27,51],meeting:[8,48,20,36],lounge:[14,28,46,60],vault:[14,30,46,58],studio:[8,58,22,44,33],model:[12,26,58],art:[12,34,50],sound:[13,33,53],film:[14,34,54],pr:[10,24,36],chat:[14,34,54,24,44],spare:[30,46,62],office:[11,24,37]};
+  const slots={files:[14,28,42,52],work:[15,39,63,27,51],meeting:[8,48,20,36],lounge:[14,28,46,60],vault:[14,30,46,58],studio:[8,58,22,44,33],model:[12,26,58],art:[12,34,50],sound:[13,33,53],film:[14,34,54],research:[14,33,52],pr:[10,24,36],chat:[14,34,54,24,44],spare:[30,46,62],office:[11,24,37]};
   const place=a=>a.floor==='none'&&a.status!=='waiting'&&a.status!=='failed'?'chat':a.status==='waiting'||a.status==='failed'?'office':a.status==='done'||a.status==='out'?'lounge':({read:'files',talk:'meeting',pr:'pr',vault:'vault',model:'model',art:'art',sound:'sound',film:'film',studio:'studio'})[a.room||a.kind]||'work';
   // When a room is off, its work happens in the first of these that is there.
   const instead={files:['work','meeting','lounge'],work:['meeting','files','lounge'],meeting:['work','files','lounge'],lounge:['meeting','files','work'],vault:['files'],studio:['meeting'],pr:['work'],chat:['studio','vault']};
@@ -171,6 +171,7 @@ const Office=(()=>{
   // Furniture. o is the room's left edge, f the floor line, r draws a rectangle.
   const books=(r,x,y,w,rows)=>{r(x,y,w,rows*11+2,'#4a3222');for(let s=0;s<rows;s++){r(x+2,y+2+s*11,w-4,9,'#2d1e15');let b=x+3;for(let i=0;b<x+w-5;i++){const k=2+(i*7+s*5)%3,h=5+(i*3+s)%3;r(b,y+11+s*11-h,k,h,['#c8553d','#e9a35c','#5b8e7d','#7f9ccb','#d9cfa8'][(i+s*2)%5]);b+=k+((i+s)%5===4?3:0);}}};
   const plant=(r,x,f)=>{r(x+2,f-7,8,7,'#a8623f');r(x+5,f-18,2,11,'#3f7d4d');r(x,f-20,7,5,'#5aa667');r(x+5,f-24,7,7,'#6fc07c');};
+  const SCREENS=[['steam',2],['youtube',24],['tiktok',46]];
   const back={
     files(r,o,f){books(r,o+4,f-36,26,3);for(let i=0;i<2;i++){r(o+34+i*12,f-28,11,28,'#6f7b88');for(let k=0;k<3;k++){r(o+35+i*12,f-26+k*9,9,7,'#8a97a5');r(o+38+i*12,f-23+k*9,3,1,'#3a434f');}}},
     work(r,o,f){for(const x of [6,50]){r(o+x,f-40,20,14,'#20242c');r(o+x+2,f-38,16,10,'#1b2a4a');r(o+x+5,f-36,1,1,'#fff');r(o+x+13,f-32,1,1,'#ffe9a8');}},
@@ -182,6 +183,14 @@ const Office=(()=>{
     art(r,o,f){r(o+4,f-41,24,18,'#8a6238');r(o+6,f-39,20,14,'#9fd0ea');r(o+6,f-31,20,6,'#6fb06a');r(o+19,f-37,4,4,'#ffe08a');r(o+11,f-33,2,3,'#7a5a3e');r(o+9,f-37,6,5,'#4f8a55');r(o+36,f-37,24,2,'#6f7b88');for(let i=0;i<5;i++){r(o+37+i*5,f-42,3,5,['#d8574b','#f0b04a','#69c7a0','#6ea2ff','#b48cf2'][i]);}r(o+38,f-28,20,14,'#f4efe0');r(o+41,f-26,5,5,'#d8574b');r(o+48,f-24,7,6,'#6ea2ff');r(o+40,f-16,2,16,'#8a6a45');r(o+54,f-16,2,16,'#8a6a45');r(o+47,f-31,2,3,'#8a6a45');},
     sound(r,o,f){for(let i=0;i<8;i++)for(let j=0;j<3;j++)r(o+2+i*8,f-43+j*6,7,5,(i+j)%2?'#2c3440':'#343e4c');for(const x of [3,51]){r(o+x,f-24,12,24,'#20242c');r(o+x+3,f-22,6,6,'#59626f');r(o+x+5,f-20,2,2,'#15181d');r(o+x+2,f-13,8,8,'#59626f');r(o+x+4,f-11,4,4,'#15181d');}},
     film(r,o,f){r(o+6,f-43,54,28,'#20242c');r(o+4,f-43,3,30,'#8f2f3f');r(o+59,f-43,3,30,'#8f2f3f');},
+    // One screen each for Steam, YouTube and TikTok. SCREENS says where they hang, so each can be clicked.
+    research(r,o,f){
+      SCREENS.forEach(([,x],i)=>{r(o+x,f-41,18,17,'#20242c');r(o+x+1,f-40,16,15,['#1b3a57','#f4efe0','#11151a'][i]);r(o+x+8,f-24,2,3,'#20242c');});
+      r(o+5,f-35,12,5,'#dfe9f2');r(o+4,f-33,3,5,'#dfe9f2');r(o+15,f-33,3,5,'#dfe9f2');r(o+7,f-33,3,1,'#1b3a57');r(o+8,f-34,1,3,'#1b3a57');r(o+13,f-34,2,2,'#5fa8dc');
+      r(o+26,f-37,14,9,'#d8342b');r(o+31,f-35,2,5,'#fff');r(o+33,f-34,1,3,'#fff');r(o+34,f-33,1,1,'#fff');
+      for(const [dx,c] of [[-1,'#4fe3e0'],[1,'#ff4f73'],[0,'#fff']]){r(o+53+dx,f-38,2,9,c);r(o+55+dx,f-37,3,2,c);r(o+50+dx,f-31,4,3,c);}
+      books(r,o+2,f-14,14,1);books(r,o+50,f-14,14,1);
+    },
     chat(r,o,f){r(o+2,f-12,20,7,'#3d6b78');r(o+2,f-5,20,4,'#4f8794');r(o+46,f-12,20,7,'#3d6b78');r(o+46,f-5,20,4,'#4f8794');r(o+12,f-41,44,20,'#20242c');for(const [x,y,w,k] of [[15,-38,18,'#e9ecef'],[30,-31,22,'#8fd3ff'],[15,-25,12,'#e9ecef']])r(o+x,f+y,w,4,k);},
     pr(r,o,f){r(o+44,f-38,20,38,'#20242c');r(o+46,f-36,16,36,'#27466b');for(let i=0;i<5;i++)r(o+46,f-30+i*7,16,1,'#1b3352');r(o+53,f-31,2,14,'#8ff0d2');r(o+52,f-29,4,2,'#8ff0d2');r(o+50,f-27,8,2,'#8ff0d2');r(o+3,f-7,41,3,'#3a434f');for(let i=0;i<5;i++)r(o+5+i*8,f-4,3,4,'#20242c');},
     spare(r,o,f){plant(r,o+12,f);plant(r,o+108,f);},
@@ -203,6 +212,7 @@ const Office=(()=>{
     meeting(r,o,f){r(o+13,f-8,30,3,'#b98a5e');r(o+26,f-5,4,5,'#6b4a30');},
     studio(r,o,f){r(o+13,f-8,40,3,'#b98a5e');r(o+18,f-5,3,5,'#6b4a30');r(o+45,f-5,3,5,'#6b4a30');},
     chat(r,o,f){r(o+26,f-8,16,3,'#b98a5e');r(o+32,f-5,4,5,'#6b4a30');r(o+29,f-11,3,3,'#e9ecef');r(o+36,f-11,3,3,'#e9a35c');},
+    research(r,o,f,t){r(o+18,f-10,30,3,'#c08a5a');r(o+20,f-7,2,7,'#5b3e28');r(o+44,f-7,2,7,'#5b3e28');r(o+28,f-18,12,8,'#20242c');r(o+29,f-17,10,6,'#e9ecef');for(let i=0;i<3;i++){const h=1+Math.floor(t*1.5+i*2)%4;r(o+30+i*3,f-11-h,2,h,['#69c7a0','#e9a35c','#6ea2ff'][i]);}r(o+42,f-12,3,2,'#e9ecef');},
     art(r,o,f,t){const k=Math.floor(t*2)%4;r(o+41+k*3,f-20,3,1,'#69c7a0');r(o+41,f-20,k*3,1,'#69c7a0');},
     sound(r,o,f,t){r(o+18,f-11,30,3,'#c08a5a');r(o+20,f-8,2,8,'#5b3e28');r(o+44,f-8,2,8,'#5b3e28');r(o+22,f-20,22,9,'#11151a');for(let i=0;i<6;i++){const h=2+Math.abs(Math.round(Math.sin(t*3+i*1.7)*4));r(o+24+i*3,f-12-h,2,h,h>4?'#f0b04a':'#69c7a0');}},
     film(r,o,f,t){const k=Math.floor(t*.7)%3;r(o+9,f-40,48,22,['#27466b','#4a3560','#2f5550'][k]);r(o+9,f-24,48,6,['#1b3352','#33244a','#23413d'][k]);r(o+14+Math.floor(t*6)%36,f-30,5,6,'#ffe08a');r(o+49,f-38,4,4,'#f4ecc8');for(const x of [8,28,48]){r(o+x,f-7,12,5,'#8f2f3f');r(o+x+1,f-2,2,2,'#20242c');r(o+x+9,f-2,2,2,'#20242c');}},
@@ -362,7 +372,9 @@ const Office=(()=>{
       const at=(key,text,x,y,w,h,head=false)=>({key,text,left:(x+3)/W*100,top:y/this.H*100,width:(w-5)/W*100,height:h/this.H*100,head}),out=[];
       for(const h of this.heads)out.push(at('h'+h.project.id,h.project.name,h.x,h.y,WING,HEAD,true));
       for(const m of this.rooms)if(m.room==='office')out.push(at('wait',labelOf('wait',this.look),m.x,m.y,74,BAND,true),at('you',cast.manager?.name?cast.manager.name:'Your office',m.x+80,m.y,52,BAND,true));else out.push({...at(m.room+(m.project?.id||(m.room==='spare'?m.y:'')),labelOf(m.room,this.look,m.project),m.x,m.y,m.w,BAND),room:m.room,project:m.project?.id,deep:m.h/this.H*100});
-      return {ratio:W/this.H,signs:out};
+      // Things inside a room that open a part of its page.
+      const m=this.find('research'),spots=m?SCREENS.map(([id,x])=>({...at('screen '+id,'',m.x+inset(m)+x-3,m.f-41,23,17),part:id})):[];
+      return {ratio:W/this.H,signs:out,spots};
     }
   }
   function portrait(canvas,provider,{small=false,off=false}={}){canvas.width=64;canvas.height=80;const c=canvas.getContext('2d');c.scale(4,4);sprite(c,8,19,provider,1,{small,off});}
