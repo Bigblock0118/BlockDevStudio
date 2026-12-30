@@ -91,11 +91,14 @@ async function installed(home,projects){
 
 function norm(p){const v=String(p).replaceAll('\\','/').replace(/\/+$/,'');return /^[a-z]:/i.test(v)?v.toLowerCase():v;}
 function inside(child,parent){const a=norm(child),b=norm(parent);return a===b||a.startsWith(b+'/');}
-function placeName(cwd,projects){
+function placeName(cwd,projects,app){
   const own=projects.filter(p=>inside(cwd,p.path)).sort((a,b)=>b.path.length-a.path.length)[0];
+  // Codex gives each chat without a project its own dated folder.
+  if(!own&&app==='Codex'&&/[\\/]\d{4}-\d\d-\d\d[\\/][^\\/]+[\\/]*$/.test(cwd))return {name:'Codex chats',project:false};
   return own?{name:own.name,project:true}:{name:String(cwd).split(/[\\/]/).filter(Boolean).slice(-2).join('/')||'Unknown folder',project:false};
 }
 const appTools=/^(hearthbot|claude-code-remote|remote-devices|computer-use|claude_browser|claude-artifacts|terminal|memory|mcp-registry|ccd_\w+)$/i;
+const isId=n=>/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(n);
 async function recentFiles(dir,since,depth=5){
   const out=[];let list=[];try{list=await readdir(dir,{withFileTypes:true});}catch{return out;}
   for(const e of list){const f=path.join(dir,e.name);
@@ -108,21 +111,27 @@ async function lines(file,wanted,fn){
   try{for await(const line of reader){if(line.length>4e6||!wanted.test(line))continue;let v;try{v=JSON.parse(line);}catch{continue;}if(v&&typeof v==='object')fn(v);}}catch{}finally{reader.close();input.destroy();}
 }
 async function used(home,projects,since){
-  const uses=new Map(),connectors=new Set(),seen=new Set();
+  const uses=new Map(),connectors=new Set(),titles=new Map(),seen=new Set();
   const count=(app,kind,name,cwd,time,estimated=false)=>{
     const at=Date.parse(time);if(!name||!cwd||!(at>=since))return;
-    const where=placeName(cwd,projects),id=[app,kind,name.toLowerCase(),where.name].join('|');
+    const where=placeName(cwd,projects,app),id=[app,kind,name.toLowerCase(),where.name].join('|');
     const u=uses.get(id)||{app,kind,name:clean(name),place:clean(where.name),project:where.project,count:0,last:0,estimated,builtin:kind==='connector'&&appTools.test(name)};
     u.count++;u.last=Math.max(u.last,at);uses.set(id,u);
   };
   await each(await recentFiles(path.join(home,'.claude','projects'),since),file=>lines(file,/"tool_use"|mcp_instructions_delta/,v=>{
-    if(v.type==='attachment'&&v.attachment?.type==='mcp_instructions_delta')for(const n of Array.isArray(v.attachment.addedNames)?v.attachment.addedNames:[])if(typeof n==='string')connectors.add(clean(n));
+    if(v.type==='attachment'&&v.attachment?.type==='mcp_instructions_delta'){
+      const {addedNames:names,addedBlocks:blocks}=v.attachment;
+      if(Array.isArray(names))names.forEach((n,i)=>{if(typeof n!=='string')return;connectors.add(clean(n));
+        // Account connectors are listed by id. Take only the name out of their instructions.
+        const own=isId(n)&&Array.isArray(blocks)?[blocks[i],...blocks].find(b=>typeof b==='string'&&b.includes(n))||(names.length===blocks.length?blocks[i]:''):'';
+        const title=typeof own==='string'&&own.match(/This connector is named ["“]([^"”\n]{1,80})["”]/)?.[1];if(title)titles.set(n.toLowerCase(),clean(title));});
+    }
     if(v.type!=='assistant'||!Array.isArray(v.message?.content))return;
     for(const b of v.message.content){
       if(b?.type!=='tool_use'||typeof b.name!=='string'||seen.has(b.id))continue;if(b.id)seen.add(b.id); // Resumed sessions repeat records.
       if(b.name==='Skill'&&typeof b.input?.skill==='string')count('Claude Code','skill',b.input.skill.split(':').at(-1),v.cwd,v.timestamp);
       const server=b.name.match(/^mcp__(.+?)__/)?.[1];
-      if(server)count('Claude Code','connector',/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(server)?'Unnamed connector':server.replace(/^plugin_[^_]+_/,'').replace(/^claude_ai_/,'').replaceAll('_',server.startsWith('claude_ai_')?' ':'_'),v.cwd,v.timestamp);
+      if(server)count('Claude Code','connector',isId(server)?server.toLowerCase():server.replace(/^plugin_[^_]+_/,'').replace(/^claude_ai_/,'').replaceAll('_',server.startsWith('claude_ai_')?' ':'_'),v.cwd,v.timestamp);
     }
   }));
   await each(await recentFiles(path.join(home,'.codex','sessions'),since),async file=>{
@@ -135,12 +144,18 @@ async function used(home,projects,since){
         for(const n of new Set([...JSON.stringify(p).matchAll(/skills[\\/]+(?:[\w.-]+[\\/]+)*?([\w.-]+)[\\/]+SKILL\.md/g)].map(m=>m[1])))count('Codex','skill',n,cwd,v.timestamp,true);
     });
   });
-  return {uses:[...uses.values()],connectors:[...connectors]};
+  // Names can turn up in a later file than the use, so swap ids for names at the end.
+  const title=n=>isId(n)?titles.get(n.toLowerCase())||'Unnamed connector':n,named=new Map();
+  for(const u of uses.values()){const name=title(u.name),id=[u.app,u.kind,name.toLowerCase(),u.place].join('|'),old=named.get(id);if(old){old.count+=u.count;old.last=Math.max(old.last,u.last);}else named.set(id,{...u,name});}
+  return {uses:[...named.values()],connectors:[...new Set([...connectors].map(title))]};
 }
 export async function readToolbox(projects,{home=os.homedir(),now=Date.now()}={}){
   const [items,activity]=await Promise.all([installed(home,projects),used(home,projects,now-DAYS*864e5)]);
   const has=(kind,app,name)=>items.some(i=>i.kind===kind&&i.app===app&&i.name.toLowerCase()===name.toLowerCase());
-  for(const name of activity.connectors)if(!has('connector','Claude Code',name))items.push({kind:'connector',app:'Claude Code',name,plugin:'',projects:[],everywhere:true,note:'From your Claude account',off:false});
+  for(const full of activity.connectors){
+    const [,plugin='',name=full]=full.match(/^plugin:([^:]+):(.+)$/)||[];if(appTools.test(name)||has('connector','Claude Code',name))continue; // Tools built into the app are not add-ons.
+    items.push({kind:'connector',app:'Claude Code',name,plugin,projects:[],everywhere:true,note:plugin?'From a plugin':name==='claude-in-chrome'?'Comes with Claude':'From your Claude account',off:false});
+  }
   for(const u of activity.uses)if(!u.builtin&&!has(u.kind,u.app,u.name))items.push({kind:u.kind,app:u.app,name:u.name,plugin:'',projects:[],everywhere:false,note:'Used, but not found in the installed lists',off:false});
   return {items,uses:activity.uses,days:DAYS,checkedAt:new Date(now).toISOString()};
 }

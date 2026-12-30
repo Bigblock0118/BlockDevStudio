@@ -26,7 +26,7 @@ const groups=[
   {id:'auto',name:'Runs by itself',color:'#7a4a22',icon:'bolt',match:null},
   {id:'help',name:'Agent helpers',color:'#5b4690',icon:'gear',match:/./}];
 const icons=[[/meshy|3d/,'cube'],[/context7|graphify/,'book'],[/test|check|benchmark/,'flask'],[/pdf|doc|template|pptx|presentation/,'page'],[/computer|browser|chrome|cua/,'screen']];
-let box=null,kind='',place='',group='',issue='';const open=new Set();
+let box=null,kind='',place='',group='',issue='',allPlaces=false;const open=new Set();
 const groupOf=i=>i.kind==='hook'?groups[5]:groups.find(g=>g.match?.test(i.name.toLowerCase()));
 const iconOf=i=>i.kind==='hook'?'bolt':icons.find(([m])=>m.test(i.name.toLowerCase()))?.[1]||(i.kind==='connector'?'plug':groupOf(i).icon);
 function picture(name,color,seed=''){
@@ -80,7 +80,8 @@ function chip(text,on,fn,color){const b=el('button');b.type='button';if(color){c
 function keepFocus(box,build){const at=[...box.children].indexOf(document.activeElement);box.replaceChildren(...build());box.children[at]?.focus();}
 function render(){
   if(!box)return;
-  keepFocus($('places'),()=>[chip('All projects',!place,()=>place=''),...box.places.map(p=>chip(p,place===p,()=>place=place===p?'':p,colorOf(p)))]);
+  keepFocus($('places'),()=>[chip('All projects',!place,()=>place=''),...box.places.filter((p,i)=>allPlaces||i<7||p===place||box.own.has(p)).map(p=>chip(p,place===p,()=>place=place===p?'':p,colorOf(p))),
+    ...(box.places.length>8?[chip(allPlaces?'Show fewer folders':'More folders',allPlaces,()=>allPlaces=!allPlaces)]:[])]);
   keepFocus($('issues'),()=>Object.entries(issues).map(([k,[text,test]])=>[k,text,box.items.filter(test).length]).filter(x=>x[2]).map(([k,text,n])=>chip(n+' '+text,issue===k,()=>issue=issue===k?'':k)));
   const pool=visible(true);
   keepFocus($('groups'),()=>groups.map(g=>{const mine=pool.filter(i=>groupOf(i)===g),b=el('button');b.type='button';b.style.background=g.color;b.style.opacity=mine.length?1:.45;b.setAttribute('aria-pressed',String(group===g.id));b.onclick=()=>{group=group===g.id?'':g.id;render();};
@@ -97,7 +98,7 @@ $('kind').append(new Option('All types',''),...Object.entries(kinds).map(([k,t])
 $('close').onclick=()=>$('detail').close();$('detail').onclick=e=>{if(e.target===$('detail'))$('detail').close();};
 function show(b){
   const apps=b.uses.filter(u=>u.builtin),uses=b.uses.filter(u=>!u.builtin),by=new Map();for(const i of b.items)for(const p of i.projects)by.set(p,0);for(const u of uses)by.set(u.place,(by.get(u.place)||0)+u.count);
-  box={...b,uses,items:merge(b.items),places:[...by].sort((x,y)=>y[1]-x[1]).map(x=>x[0])};for(const i of box.items)i.uses=usesOf(i);
+  box={...b,uses,own:new Set([...b.items.flatMap(i=>i.projects),...uses.filter(u=>u.project).map(u=>u.place)]),items:merge(b.items),places:[...by].sort((x,y)=>y[1]-x[1]).map(x=>x[0])};box.places.sort((x,y)=>box.own.has(y)-box.own.has(x));for(const i of box.items)i.uses=usesOf(i);
   const n=k=>box.items.filter(i=>i.kind===k).length;$('summary').textContent=Object.entries(kinds).filter(([k])=>n(k)).map(([k,t])=>n(k)+' '+t.toLowerCase()+(n(k)===1?'':'s')).join(' · ')||'No add-ons found.';
   $('about').textContent='Counts cover the last '+b.days+' days of Claude Code and Codex sessions saved on this computer. Skill counts for Codex are estimates, because it does not record them. Groups are guessed from names. Connectors on your Claude account appear once a session on this computer has loaded them.'+(apps.length?' Tools built into the Claude app are left out ('+sum(apps).toLocaleString()+' uses).':'');render();
 }
