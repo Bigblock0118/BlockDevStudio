@@ -24,7 +24,7 @@ function card(x){
   if(x.release)c.append(el('p','mark warn','Merging this raises the version'+(x.release.from?' from '+x.release.from:'')+' to '+x.release.to+', which can publish a release.'));
   if(x.hold&&!x.release&&keeper().merge==='auto')c.append(el('p','note','This one waits for you. '+x.hold));
   if(x.looked){const p=el('p','mark'+(x.looked.verdict==='fix'?' problem':''),x.looked.verdict==='good'?'Looked over, and it is good. ':x.looked.verdict==='fix'?'Looked over, and it needs work. ':'Looked over, without a clear answer. ');if(x.looked.task){const a=el('a','','Read what it found');a.href='/#'+x.looked.task;p.append(a);}c.append(p);}
-  else if(x.because&&x.because!==x.why&&!x.task)c.append(el('p','note',x.because));
+  else if(x.next==='none'&&x.because&&x.because!==x.why&&!x.task)c.append(el('p','note',x.because));
   if(x.checks.length){const d=el('details'),u=el('ul');d.append(el('summary','',x.checks.length+(x.checks.length===1?' check':' checks')));for(const k of x.checks){const li=el('li',k.state);li.append(k.name,el('span','',{passed:'Passed',failed:'Failed',running:'Running',skipped:'Skipped',stopped:'Stopped'}[k.state]));u.append(li);}d.append(u);d.open=opened.has(x.number);d.ontoggle=()=>opened[d.open?'add':'delete'](x.number);c.append(d);}
   const row=el('div','do'),go=(what,ask,body={})=>act(row,'/'+x.number+'/'+what,ask,body);
   if(x.task){const a=el('a','go',x.task.ask?x.task.do==='repair'?'Look at the repair':'Decide on the merge':x.task.status==='review'?'Look at the repair':x.task.status==='waiting'?'Answer it':'See its work');a.href=x.task.status==='waiting'?'/live#'+x.task.id:'/#'+x.task.id;row.append(a);}

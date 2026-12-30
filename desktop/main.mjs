@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {copyState,hasState,isAppPage,isAppRoute,isInstaller,isWebLink,shownPages,windowPlace} from './rules.mjs';
+import {copyState,hasState,isAppPage,isAppRoute,isInstaller,isWebLink,placeKept,shownPages,windowPlace} from './rules.mjs';
 import {createTools} from './tools.mjs';
 const root=path.join(path.dirname(fileURLToPath(import.meta.url)),'..');
 // A copy run from source keeps using its own data folder, like the browser version.
@@ -87,13 +87,15 @@ function placed(){
   let saved=null;try{saved=JSON.parse(readFileSync(placeFile,'utf8'));}catch{}
   const main=screen.getPrimaryDisplay();return windowPlace(saved,[main,...screen.getAllDisplays().filter(d=>d.id!==main.id)].map(d=>d.workArea));
 }
-function keepPlace(){try{writeFileSync(placeFile,JSON.stringify({...win.getNormalBounds(),maximized:win.isMaximized()}));}catch{}}
+// With some Windows scaling a window comes out a little larger than asked. Unless you changed it, what was asked is kept, so it does not grow each time.
+let asked=null,came=null;
+function keepPlace(){try{writeFileSync(placeFile,JSON.stringify({...placeKept(win.getNormalBounds(),came,asked),maximized:win.isMaximized()}));}catch{}}
 async function start(){
   menu();session.defaultSession.setPermissionRequestHandler((_,__,done)=>done(false));session.defaultSession.setPermissionCheckHandler(()=>false);
   await firstStart();mkdirSync(dataDir,{recursive:true});
   const port=await free(4317)||await free(0);await startServer(port);origin='http://127.0.0.1:'+port;
   const {maximized,...size}=placed();win=new BrowserWindow({...size,minWidth:420,minHeight:500,show:false,backgroundColor:paint(),title:'BlockDevStudio',icon:path.join(root,'desktop','icon.png'),webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false}});
-  win.once('ready-to-show',()=>{if(maximized)win.maximize();win.show();});win.on('close',keepPlace);win.on('focus',()=>win.flashFrame(false));
+  asked=size;came=win.getNormalBounds();win.once('ready-to-show',()=>{if(maximized)win.maximize();win.show();if(!maximized)came=win.getNormalBounds();});win.on('close',keepPlace);win.on('focus',()=>win.flashFrame(false));
   win.on('close',e=>{
     if(closing)return;
     if(tools.count()&&dialog.showMessageBoxSync(win,{type:'question',message:tools.count()>1?'Tools are still open':'A tool is still open',detail:'Work you did not save in it is lost when BlockDevStudio closes.',buttons:['Keep open','Close anyway'],defaultId:0,cancelId:0,noLink:true})===0)return e.preventDefault();

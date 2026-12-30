@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {parseAsk} from '../asks.mjs';
-import {createGpu,readMemory} from '../gpu.mjs';
+import {createGpu,heldBy,readMemory} from '../gpu.mjs';
 import {createDispatch} from '../dispatch.mjs';
 import {parseSteps,facts} from '../staff.mjs';
 import {blankTeam,colleagueRules,dropPosition,inHours,jobPrompt,jobState,jobWait,localWait,onThisPc,readWhen,record,setPosition,setRules,suggestTeam,teamFacts} from '../team.mjs';
@@ -32,8 +32,12 @@ test('local models wait for the person, the clock and the graphics card',()=>{
 });
 test('the graphics card reading leaves out what Ollama holds',async()=>{
   assert.deepEqual(readMemory('9000, 12282\n'),{used:9000,total:12282});assert.equal(readMemory('[N/A], 12282'),null);
-  const gpu=createGpu({find:()=>'/bin/nvidia-smi',exec:async()=>({stdout:'9000, 12282\n'}),get:async()=>({ok:true,json:async()=>({models:[{size_vram:8000*1048576}]})})});assert.deepEqual(await gpu.read(),{total:12282,other:1000});
+  const gpu=createGpu({windows:false,find:()=>'/bin/nvidia-smi',exec:async()=>({stdout:'9000, 12282\n'}),get:async()=>({ok:true,json:async()=>({models:[{size_vram:8000*1048576}]})})});assert.deepEqual(await gpu.read(),{total:12282,other:1000});
   assert.equal(await createGpu({find:()=>null}).read(),null);
+  // Ollama says 1157 MB for this model, while its program holds 9150.
+  const counters='\r\n"(PDH-CSV 4.0)","\\\\PC\\GPU Process Memory(pid_11_luid_0x0_0x1_phys_0)\\Dedicated Usage","\\\\PC\\GPU Process Memory(pid_22_luid_0x0_0x1_phys_0)\\Dedicated Usage"\r\n"12/30/2026 05:00:00.000","'+9150*1048576+'.000000","'+2000*1048576+'.000000"\r\nExiting, please wait...\r\n',programs='"llama-server.exe","11","Console","1","9 K"\r\n"game.exe","22","Console","1","9 K"\r\n';
+  assert.equal(heldBy(counters,programs),9150);assert.equal(heldBy('Error: no counters',programs),0);
+  const real=createGpu({windows:true,find:()=>'C:\\nvidia-smi.exe',exec:async f=>({stdout:/typeperf/.test(f)?counters:/tasklist/.test(f)?programs:'11300, 12282\n'}),get:async()=>({ok:true,json:async()=>({models:[{size_vram:1157*1048576}]})})});if(process.platform==='win32')assert.deepEqual(await real.read(),{total:12282,other:2150});
 });
 test('a plan counts only as a whole, and only what the chart and the permissions allow',()=>{
   const team=setPosition(chart(),{newId:'only-q',title:'Artist',agent:'claude',projects:['q']},known),read=(j,can=()=>true)=>parseSteps('supervisor',steps({do:'plan',name:'Doors',jobs:j}),state,null,{team,can,offered:{}}),job=more=>({title:'Look',project:'game',position:'Local helper',prompt:'Look at doors',...more});
@@ -126,9 +130,9 @@ console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-
     let t=await call('/api/team',{do:'suggest'});assert.equal(t.code,200,t.error);assert.deepEqual(t.team.positions.map(x=>x.title).slice(0,2),['Supervisor','Lead programmer']);assert.equal(t.team.auto,false);
     const {id}=await call('/api/chats',{role:'supervisor',provider:'claude',text:'Plan the doors'}),idle=s=>{const c=s.chats.find(c=>c.id===id);return c.status==='idle'&&c.messages.at(-1).from==='agent'&&c;};let c=await until('no plan',idle);assert.equal(c.provider,'codex','the chart decides who it is');
     const m=c.messages.at(-1);assert.deepEqual(m.cards.map(k=>[k.do,k.status]),[['plan','open'],['set_position','open']]);assert.equal((await call('/api/state')).state.tasks.length,0,'nothing starts before the click');
-    assert.equal((await call('/api/chats/'+id+'/card',{at:m.at,card:'1',choice:'do'})).code,200);await until('the plan did not finish',s=>s.plans?.[0]?.closed);c=await until('no follow-up',s=>{const c=idle(s);return c&&c.messages.at(-1).text==='All good.'&&c;});assert.ok(c.messages.some(m=>m.from==='app'));
+    assert.equal((await call('/api/chats/'+id+'/card',{at:m.at,card:'1',choice:'do'})).code,200);await until('the plan did not finish',s=>s.plans?.[0]?.closed);await new Promise(r=>setTimeout(r,600));c=(await call('/api/state')).state.chats.find(c=>c.id===id);assert.ok(!c.messages.some(m=>m.from==='app'),'off means that the supervisor is not started either');
     // Switched on: the plan needs no click, advice about the chart still does.
-    assert.equal((await call('/api/team',{do:'rules',rules:{auto:true,follow:false}})).team.auto,true);await call('/api/chats/'+id+'/say',{text:'Again'});c=await until('no second plan',s=>s.plans.length===2&&s.plans[0].closed&&idle(s));assert.deepEqual(c.messages.at(-1).cards.map(k=>k.status),['done','open']);
+    assert.equal((await call('/api/team',{do:'rules',rules:{auto:true}})).team.auto,true);await call('/api/chats/'+id+'/say',{text:'Again'});c=await until('no follow-up',s=>{const c=s.plans.length===2&&s.plans[0].closed&&idle(s);return c&&c.messages.at(-1).text==='All good.'&&c;});assert.ok(c.messages.some(m=>m.from==='app'));assert.deepEqual(c.messages.findLast(m=>m.cards?.length).cards.map(k=>k.status),['done','open']);
     const ask=await call('/api/tasks',{title:'Ask',prompt:'ASKFIRST',provider:'codex',projectId:p.id});let done=await until('the question was not answered',s=>{const t=s.tasks.find(t=>t.id===ask.id);return t.status==='completed'&&t;});assert.equal(done.answer,'Done with help');assert.equal(done.talk[0].by,'Supervisor');
     assert.match((await call('/api/team')).talk[0].answer,/doors\.gd/);const words=(await readFile(seen,'utf8')).trim().split('\n').map(JSON.parse);assert.ok(words.some(w=>w.includes('Your colleague Supervisor answered')&&w.includes('not from the person')));
   }finally{if(child&&child.exitCode===null){const gone=new Promise(r=>child.once('exit',r));child.kill();await gone;}await rm(tmp,{recursive:true,force:true});}

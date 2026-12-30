@@ -38,7 +38,7 @@ test('Codex makes one picture on a ChatGPT plan, without a key or other tools',a
     await rm(path.join(dir,'asked.json'));for(const [mode,why] of [['key',/costs money for each use/],['usage',/costs money for each use/],['out',/sign in/],['full',/limit is used up/]]){await assert.rejects(go(mode),why);assert.ok(!(await readdir(dir)).includes('asked.json'),mode+' starts nothing');}
     await assert.rejects(go('steps'),/other than making the picture/);await assert.rejects(go('none'),/I cannot draw that/);await assert.rejects(go('limit'),/no pictures left/);
     const c=new AbortController(),wait=go('hang',{signal:c.signal});setTimeout(()=>c.abort(),400);await assert.rejects(wait,/You stopped this/);
-  }finally{await rm(dir,{recursive:true,force:true,maxRetries:5});}
+  }finally{await rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
   assert.deepEqual(codexEnv({PATH:'x',OPENAI_API_KEY:'a',CODEX_API_KEY:'b',OPENAI_BASE_URL:'c'}),{PATH:'x'});
 });
 test('Grok makes a picture or a video on the plan, tries once, and only its own files are read',async()=>{
@@ -49,8 +49,8 @@ test('Grok makes a picture or a video on the plan, tries once, and only its own 
     assert.equal((await go('two')).type,'png','version 2 names and folder');
     const first=path.join(dir,'My art.png');await writeFile(first,Buffer.from(PNG,'base64'));assert.equal((await go('',{kind:'video',first})).type,'mp4');a=await asked();assert.equal(a.a[a.a.indexOf('--tools')+1],'image_to_video');assert.ok(a.ask.includes(path.join(dir,'start.png'))&&!a.ask.includes('My art'));
     for(const [mode,why] of [['out',/sign in/],['plan',/SuperGrok/],['again',/before a second one/],['other',/other than making this/],['lost',/did not say where/]])await assert.rejects(go(mode),why);
-    const out=await temp();try{await assert.rejects(go('away',{cwd:out}),/could not read the file/);}finally{await rm(out,{recursive:true,force:true,maxRetries:5});}
-  }finally{await rm(dir,{recursive:true,force:true,maxRetries:5});}
+    const out=await temp();try{await assert.rejects(go('away',{cwd:out}),/could not read the file/);}finally{await rm(out,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
+  }finally{await rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
   assert.equal(grokEnv({XAI_API_KEY:'x',GROK_XAI_API_BASE_URL:'y'}).XAI_API_KEY,undefined);assert.ok(grokMediaArgs('f',['image_gen']).join(' ').includes('--deny MCPTool'));
 });
 const FLOW={3:{class_type:'KSampler',inputs:{seed:5,positive:['6',0],negative:['7',0]}},7:{class_type:'CLIPTextEncode',inputs:{text:'blurry'}},6:{class_type:'CLIPTextEncode',inputs:{text:'a cat'},_meta:{title:'Words'}},9:{class_type:'SaveImage',inputs:{images:['3',0],filename_prefix:'x'}}};
@@ -84,14 +84,14 @@ test('the list keeps going after a stop, a failure and a restart',async()=>{
     await m.start({...o,prompt:'good',name:'A'});await m.start({...o,prompt:'bad',name:'B'});const slow=await m.start({...o,prompt:'slow',name:'C'});await assert.rejects(m.start({...o,prompt:'x',name:'D'}),/Three things/);await assert.rejects(m.forget(slow.id),/still being made/);await m.stop(slow.id);await settle(m);
     assert.deepEqual(jobs.map(j=>[j.name,j.status]),[['C','stopped'],['B','failed'],['A','done']]);assert.deepEqual(kept,['A.png']);assert.deepEqual(told.sort(),['done','failed']);
     const old=[{id:'1',name:'E',tool:'codex',kind:'picture',status:'making'},{id:'2',name:'F',tool:'comfy',kind:'picture',status:'making',ref:'ref'}],n=build(old);await n.resume();await settle(n);assert.deepEqual(old.map(j=>j.status),['failed','done']);assert.deepEqual(old[1].paths,['Pictures/F.png','Pictures/F.png']);
-  }finally{await rm(dir,{recursive:true,force:true,maxRetries:5});}
+  }finally{await rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
 test('sound effects are real WAV files a game can open, the same each time',async()=>{
   const dir=await temp();try{
     await writeFile(path.join(dir,'synth.mjs'),await readFile(new URL('../public/synth.js',import.meta.url)));const {PRESETS,KNOBS,render,soundOf,vary,wav}=await import('file://'+path.join(dir,'synth.mjs').replaceAll('\\','/'));
     for(const [id,p] of Object.entries(PRESETS)){const s=render(p),f=path.join(dir,id+'.wav');assert.ok(s.every(Number.isFinite)&&Math.max(...s.map(Math.abs))<=.85&&Math.max(...s.map(Math.abs))>.5,id);assert.deepEqual(render(p),s);await writeFile(f,wav(s));assert.ok((await checkFile(f)).every(c=>c.level==='ok'),id);}
     for(const roll of [()=>0,()=>1]){const v=vary(soundOf(PRESETS.hit),roll);for(const [k,[,lo,hi]] of Object.entries(KNOBS))assert.ok(v[k]>=lo&&v[k]<=hi);assert.ok(render(v).every(Number.isFinite));}assert.ok(render({pitch:'x',length:99,wave:'y'}).length<=2.5*44100);
-  }finally{await rm(dir,{recursive:true,force:true,maxRetries:5});}
+  }finally{await rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
 test('the page starts nothing without a yes, and the library note says where a picture came from',{skip:process.platform==='win32'},async()=>{
   const dir=await temp(),data=path.join(dir,'data'),vault=path.join(dir,'vault'),bin=path.join(dir,'bin'),port=20000+Math.floor(Math.random()*20000);await mkdir(data);await mkdir(vault);await mkdir(bin);await program(bin,'codex',CODEX);
@@ -105,5 +105,5 @@ test('the page starts nothing without a yes, and the library note says where a p
     const made=await post('/api/media/make',{...ask,confirm:true});assert.equal(made.code,201,made.error);let j;for(let i=0;i<80;i++){j=(await get()).jobs[0];if(j.status!=='making')break;await new Promise(r=>setTimeout(r,100));}assert.equal(j.status,'done',j.error);
     const note=await readFile(path.join(vault,'Projects','Game A','Library','Pictures','Oak barrel.png.md'),'utf8');assert.match(note,/asset-status: "new"/);assert.match(note,/asset-license: "ai"/);assert.match(note,/asset-source: "Codex \(OpenAI\)"/);assert.match(note,/Asked for: an oak barrel/);
     const text=JSON.stringify(FLOW),read=await post('/api/media/workflow',{text});assert.equal(read.kind,'picture');assert.equal((await post('/api/media/workflow',{text,name:'Icons',box:'nope',kind:'picture',license:''})).code,400);const {id}=await post('/api/media/workflow',{text,name:'Icons',box:read.box,kind:'picture',license:'nc'});assert.equal((await get()).recipes[0].name,'Icons');assert.equal((await post('/api/media/'+id+'/drop',{})).code,200);assert.equal((await get()).recipes.length,0);
-  }finally{child.kill();await new Promise(r=>child.once('close',r));await rm(dir,{recursive:true,force:true,maxRetries:5});}
+  }finally{child.kill();await new Promise(r=>child.once('close',r));await rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });

@@ -63,13 +63,13 @@ export function createDispatch(app){
     if(news.length&&(over||stuck)&&!plan.stopped){
       for(const j of news)j.told=true;
       const text='Plan “'+plan.name+'”: '+(over?'every job is finished.':'a job stopped, so look whether to try again, give it to someone else, change the plan or leave it out.')+'\n'+news.map(j=>'- '+j.id.slice(0,8)+' “'+j.title+'” ('+name(j)+'): '+(j.state==='done'?'finished. Its report:\n<report>\n'+(j.said||'none').slice(-3000).replaceAll('</report>','')+'\n</report>':'stopped. '+j.why)).join('\n')+(over?'\nSum up the result for the person in a few sentences. Suggest a next plan only if something they asked for is still missing.':'');
-      if(team().follow&&team().supervisor&&plan.reports<REPORTS)plan.report=text;
+      if(team().auto&&team().follow&&team().supervisor&&plan.reports<REPORTS)plan.report=text;
       else if(!over)tell({kind:'needs',title:'A job in “'+plan.name+'” stopped',question:news.find(j=>j.state==='stuck').title,to:'/team',seen:['/team']});
     }
   }
   // Tells the supervisor what happened, or shows it new cards. One message at a time, and only when that agent may start.
   async function reportTo(seen){
-    const boss=position(team().supervisor);if(!boss||talking())return;const st=getState(),plan=plans().find(p=>p.report);let text=plan?.report,fresh=[];
+    const boss=position(team().supervisor);if(!boss||talking())return;const st=getState(),plan=team().auto?plans().find(p=>p.report):null;let text=plan?.report,fresh=[];
     if(!text&&team().auto&&team().cards&&Date.now()-(st.lookedAt||0)>15*60e3){
       st.lookedAt=Date.now();const list=await boardCards().catch(()=>[]),known=st.seenCards||[];fresh=list.filter(c=>!known.includes(c.id));st.seenCards=list.map(c=>c.id).filter(id=>known.includes(id)||fresh.some(c=>c.id===id));
       if(fresh.length)text='The person put '+(fresh.length===1?'a new card':fresh.length+' new cards')+' in the backlog of the board: '+fresh.slice(0,25).map(c=>c.id+' “'+c.title+'”').join(', ')+'. Plan the ones that are clear enough to start, and give each job its card id. For the others, say what is missing.';
