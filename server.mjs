@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { readFile, writeFile, mkdir, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { unlinkSync } from 'node:fs';
+import { unlinkSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
@@ -35,8 +35,9 @@ import {badName,keepNote,layOut,notesFor,shareProject} from './hub.mjs';
 import {checkFolder,saveBuild,saved} from './testfolder.mjs';
 import {AREAS,cleanAreas,cleanName,cleanReport,dropReport,readAreas,readReports,saveAreas,saveReport} from './playtests.mjs';
 import {plan,undo} from './rollback.mjs';
+import {BEAT,QUIET,beat,boardPlace,loose,moveBoard,newId,overlaps,readBoard,readPrs,readTeam,saveCard,teamFile} from './board.mjs';
 import {draftPr,gameFile,ghApi,makeBranch,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
-import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
+import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
 import {canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
 import {agentStates,findProjects,LOOKS,openTerminal,setCharacter,setLabel,setRooms} from './setup.mjs';
 import {findConnectors,freeSpace,marketPlugins,pulling,startPull,stopPull} from './finds.mjs';
@@ -106,7 +107,7 @@ const running=new Map(),newRun=(id,more)=>({id,copy:null,activity:{kind:'think',
 const full=()=>running.size>=settings().together,inUse=id=>[...running.values()].some(r=>r.copy===id);
 const later=message=>Object.assign(error(message,409),{later:true}); // Not now, but it can start when another agent is done.
 const showBusy=()=>desktop?.postMessage({type:'busy',busy:running.size>0});
-const settings=()=>({together:Number.isInteger(state.settings?.together)?Math.min(6,Math.max(1,state.settings.together)):3,theme:['light','dark'].includes(state.settings?.theme)?state.settings.theme:'system',notify:state.settings?.notify!==false,notices:noticesOn(state.settings?.notices),next:state.settings?.next!==false,outside:state.settings?.outside!==false});
+const settings=()=>({together:Number.isInteger(state.settings?.together)?Math.min(6,Math.max(1,state.settings.together)):3,theme:['light','dark'].includes(state.settings?.theme)?state.settings.theme:'system',notify:state.settings?.notify!==false,notices:noticesOn(state.settings?.notices),next:state.settings?.next!==false,outside:state.settings?.outside!==false,around:state.settings?.around!==false});
 function tell(notice){const s=settings();if(notice&&s.notify&&s.notices[notice.kind])desktop?.postMessage({type:'notice',...notice});}
 // A step in the middle of a handoff is not told: flowTell speaks when the handoff ends or needs you.
 const midway=task=>task.status==='review'&&moving(task)||task.status==='completed'&&state.tasks.some(t=>t.id===task.checkOf&&moving(t)&&t.flow.checkId===task.id);
@@ -165,6 +166,63 @@ let meshy=null; // Makes 3D models. Set once the saved data is read.
 function libraryPlace(id){
   const vault=hub();if(!vault)throw error('Make the studio vault first. The library is kept inside it.',409);if(id==='everyone')return [vault.path,null];
   const p=state.projects.find(p=>p.id===id);if(!p)throw error('Project not found',404);if(!p.notes)throw error(p.name+' does not share notes yet. Turn that on in Settings, under Shared notes, to give it a library.',409);return [vault.path,p.notes];
+}
+// ---- The shared task board. Shared projects keep it in the studio vault, the others on this computer only.
+const homeBoard=p=>({dir:path.join(dataDir,'board',p.id)}),boardOf=p=>hub()&&p.notes?boardPlace(hub().path,p.notes):homeBoard(p),boardCopy=p=>hub()&&p.notes?path.join(dataDir,'board-copy',p.notes):null;
+const boardProject=id=>{const p=state.projects.find(p=>p.id===id);if(!p)throw error('Project not found',404);return p;};
+const boardMe=()=>{if(!state.me)throw error('Say who you are first, so others know whose card it is.',409);return state.me;};
+// File names with unsaved changes, and files in agents' own copies. Looked at no more than twice a minute.
+const localReads=new Map();
+function localWork(p){
+  const old=localReads.get(p.id);if(old&&Date.now()-old.at<30e3)return old.result;
+  const read={at:Date.now(),result:(async()=>{
+    let git;try{git=await copyGit();}catch{return {edits:[],branch:'',work:new Map()};}
+    const get=async args=>{try{return (await git.at(p.path,args)).out;}catch{return '';}},work=new Map();
+    const edits=(await get(['status','--porcelain','-z','--no-renames','--untracked-files=normal'])).split('\0').filter(Boolean).map(l=>l.slice(3)).slice(0,200),branch=(await get(['branch','--show-current'])).trim();
+    for(const t of state.tasks.filter(t=>t.projectId===p.id&&openWork(t)).slice(0,20))try{work.set(t.id,[...new Set([...(await changedFiles(git,t.work)).map(f=>f.path),...(running.has(t.id)?(await git.inCopy(t.work,['status','--porcelain','-z','--no-renames','--untracked-files=normal'])).out.split('\0').filter(Boolean).map(l=>l.slice(3)):[])])].slice(0,200));}catch{}
+    return {edits,branch,work};
+  })()};localReads.set(p.id,read);return read.result;
+}
+const atWork=t=>['running','cancelling','waiting','answered','review'].includes(t.status)||t.status==='queued'&&!!t.go;
+let told={at:0,said:''};
+async function sayAround(){
+  const v=hub(),me=state.me;if(!v||!me)return;
+  try{
+    if(!settings().around){if(me.told){told={at:0,said:''};await beat(v.path,me,{off:true});delete me.told;await save();}return;}
+    const shared=state.projects.filter(p=>p.notes),work=[],edits=[];
+    for(const p of shared){const l=await localWork(p);if(l.edits.length)edits.push({project:p.notes,files:l.edits});for(const t of state.tasks.filter(t=>t.projectId===p.id&&atWork(t)).slice(0,20))work.push({card:t.card||'',agent:t.provider,title:t.title,project:p.notes,state:t.status,files:l.work.get(t.id)||[]});}
+    const said=JSON.stringify([v.path,me.name,work,edits]);if(!settings().around||said===told.said&&Date.now()-told.at<QUIET-5e3)return;await beat(v.path,me,{work:work.slice(0,20),edits});told={at:Date.now(),said};if(!me.told){me.told=true;await save();}
+  }catch{} // The vault's drive may be away. The next minute tries again.
+}
+setInterval(()=>{if(ready)void sayAround();},BEAT).unref();
+// Open pull requests are asked for in the background, so the board never waits for GitHub.
+const prReads=new Map();
+function prsOf(p){
+  let r=prReads.get(p.id);if(!r||!r.busy&&Date.now()-r.at>5*60e3){r={list:r?.list||[],more:r?.more||0,problem:r?.problem||'',state:r?.state||'checking',busy:true,at:0};prReads.set(p.id,r);const me=r;
+    void buildSetup(p).then(s=>readPrs(s.api,s.repo)).then(x=>Object.assign(me,x,{state:'known',problem:''}),e=>Object.assign(me,{list:[],more:0,state:'unknown',problem:e.status?e.message:'GitHub could not be read.'})).finally(()=>{me.busy=false;me.at=Date.now();});}
+  return r;
+}
+async function boardView(p,team){
+  const me=state.me?.id||'',l=await localWork(p),prs=prsOf(p),others=[...prs.list];let read={cards:[],bad:0},problem='';
+  try{read=await readBoard(boardOf(p),me,boardCopy(p));}catch(e){problem=e.status?e.message:'The board could not be read.';}
+  for(const t of state.tasks.filter(t=>t.projectId===p.id&&atWork(t)))others.push({type:'agent',owner:me,agent:t.provider,label:t.title,card:t.card||'',files:l.work.get(t.id)||[]});
+  if(l.edits.length)others.push({type:'edits',owner:me,label:'Your unsaved changes',branch:l.branch,files:l.edits});
+  if(p.notes&&hub())for(const x of team)if(x.id!==me&&x.online){for(const w of x.work)if(w.project===p.notes)others.push({type:'agent',owner:x.id,agent:w.agent,label:w.title,card:w.card,files:w.files});for(const e of x.edits)if(e.project===p.notes)others.push({type:'edits',owner:x.id,label:'Unsaved changes',files:e.files});}
+  return {p,read,problem,prs,others};
+}
+const boardTeam=async()=>hub()?readTeam(hub().path).catch(()=>[]):[];
+async function board(){
+  const team=await boardTeam(),me=state.me||null,views=await Promise.all(state.projects.map(p=>boardView(p,team))),people=new Map(team.map(x=>[x.id,{id:x.id,name:x.name,online:x.online,seen:x.seen,work:x.work.map(({files,...w})=>w)}]));
+  for(const v of views)for(const c of v.read.cards)for(const g of c.log)if(!people.has(g.by))people.set(g.by,{id:g.by,name:g.name,online:false,seen:'',work:[]});
+  if(me)people.set(me.id,{...people.get(me.id),id:me.id,name:me.name,online:true,seen:now(),work:[],me:true});
+  const waiting=await Promise.all(state.projects.map(async p=>hub()&&p.notes?(await readBoard(homeBoard(p),me?.id||'').catch(()=>({cards:[]}))).cards.length:0));
+  return {me:me&&{id:me.id,name:me.name},hub:!!hub(),around:settings().around,people:[...people.values()],
+    projects:views.map((v,i)=>({id:v.p.id,name:v.p.name,shared:!!(hub()&&v.p.notes),problem:v.problem,bad:v.read.bad,waiting:waiting[i],prs:{state:v.prs.state,problem:v.prs.problem,more:v.prs.more,list:v.prs.list.map(({number,label,url,by,branch})=>({number,label,url,by,branch}))},loose:loose(v.others,me?.id||'')})),
+    cards:views.flatMap(v=>v.read.cards.map(c=>({...c,projectId:v.p.id,placed:c.places.length>0||v.others.some(o=>o.type==='agent'&&o.card===c.id&&o.files.length),overlaps:overlaps(c,v.read.cards,v.others),tasks:state.tasks.filter(t=>t.card===c.id).slice(0,5).map(t=>({id:t.id,agent:t.provider,status:t.status,title:t.title}))})))};
+}
+// A card moves along when an agent starts on it. Work goes on even if the board cannot be written.
+function cardStarted(task,p){
+  void readBoard(boardOf(p),state.me?.id,boardCopy(p)).then(({cards})=>{const c=cards.find(c=>c.id===task.card);return c&&state.me&&(c.agent!==task.provider||c.column==='later')&&saveCard(boardOf(p),state.me,{id:c.id,change:{agent:task.provider,...(c.who?{}:{who:state.me.id}),...(c.column==='later'?{column:'doing'}:{})},note:(NAMES[task.provider]||'A local model')+' started on it'},{copy:boardCopy(p)});}).catch(e=>append(task,'The card on the board was not updated: '+e.message+'\n'));
 }
 const buildReads=new Map(),savings=new Map(); // Builds on their way into the Test builds folder.
 async function buildSetup(p){
@@ -374,7 +432,7 @@ async function startTask(task){
   if(control(task.provider).stopAt&&!limits[task.provider]?.windows.some(w=>w.used!=null))append(task,NAMES[task.provider]+' has not reported how much is used, so your stop point could not be checked.\n');
   try {await save();}
   catch(e){running.delete(task.id);task.status='failed';task.finishedAt=now();append(task,'Task was not started because it could not be saved: '+e.message+'\n');throw e;}
-  showBusy();
+  showBusy();if(task.card&&project&&!resume)cardStarted(task,project);
   void executeTask(task,project,exe,controller,resume);
 }
 // Codex may write in its own copy only: no network, no temporary folders, no other folders from its settings.
@@ -685,6 +743,7 @@ async function undoStep(chat,card){
 }
 const staticRoutes={'/search.js':['search.js','text/javascript; charset=utf-8'],'/search.css':['search.css','text/css; charset=utf-8'],'/flow.js':['flow.js','text/javascript; charset=utf-8'],'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/attach.js':['attach.js','text/javascript; charset=utf-8'],'/steps.js':['steps.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 for(const [name,type] of [['rooms.js','text/javascript'],['rooms.css','text/css']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];
+Object.assign(staticRoutes,{'/board':['board.html','text/html; charset=utf-8'],'/board.css':['board.css','text/css; charset=utf-8'],'/board.js':['board.js','text/javascript; charset=utf-8']});
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('X-Frame-Options','DENY');
@@ -730,9 +789,9 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&route==='/api/settings/try-notice'){if(!desktop)throw error('Only the desktop app can send notifications.',409);desktop.postMessage({type:'notice',kind:'try',title:'Notifications work',question:'This is what one looks like. Press it to open the app.',to:'/settings#general',seen:[]});return json(res,200,{ok:true});}
     if(req.method==='GET'&&route==='/api/settings'){const found=findCommand(['godot','godot4']);return json(res,200,{...settings(),me:state.me||null,godot:state.godot||'',godotFound:!!(state.godot||found),dataDir,version,desktop:!!desktop});}
     if(req.method==='POST'&&route==='/api/settings'){
-      const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);for(const k of ['notify','next','outside'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}if(b.notices!==undefined){const list=Object.entries(b.notices||{});if(!list.every(([k,v])=>NOTICES.includes(k)&&typeof v==='boolean'))throw error('Choose on or off.');next.notices={...next.notices,...Object.fromEntries(list)};}if(b.together!==undefined){if(!Number.isInteger(b.together)||b.together<1||b.together>6)throw error('Choose 1 to 6 agents.');next.together=b.together;}
-      if(b.myName!==undefined)state.me={id:state.me?.id||randomUUID(),name:cleanName(b.myName)};
-      state.settings=next;await save();desktop?.postMessage({type:'theme',theme:settings().theme});void startWaiting();return json(res,200,{...settings(),me:state.me||null});
+      const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);for(const k of ['notify','next','outside','around'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}if(b.notices!==undefined){const list=Object.entries(b.notices||{});if(!list.every(([k,v])=>NOTICES.includes(k)&&typeof v==='boolean'))throw error('Choose on or off.');next.notices={...next.notices,...Object.fromEntries(list)};}if(b.together!==undefined){if(!Number.isInteger(b.together)||b.together<1||b.together>6)throw error('Choose 1 to 6 agents.');next.together=b.together;}
+      if(b.myName!==undefined){const name=textField(b.myName,60);state.me={...state.me,id:state.me?.id||newId(),name};}
+      state.settings=next;await save();if(b.myName!==undefined||b.around!==undefined)void sayAround();desktop?.postMessage({type:'theme',theme:settings().theme});void startWaiting();return json(res,200,settings());
     }
     if(req.method==='GET'&&route==='/api/update')return json(res,200,updateView(url.searchParams.get('look')==='no'?fresh.found:await lookForUpdate(url.searchParams.get('look')==='now')));
     if(req.method==='POST'&&route==='/api/update'){if((await body(req)).confirm!==true)throw error('Confirm first.');await installUpdate();return json(res,202,updateView(fresh.found));}
@@ -808,13 +867,21 @@ const server=http.createServer(async(req,res)=>{
         }
         if(built[2]==='played'){
           const clear=b.result==='clear',report=clear?null:{...cleanReport(b),at:now()},root=playVault(p);
-          const me=b.name!==undefined?{id:state.me?.id||randomUUID(),name:cleanName(b.name)}:state.me;if(!clear&&!me?.name)throw error('Write your name first, so your team can tell the reports apart.');
+          const me=b.name!==undefined?{id:state.me?.id||newId(),name:cleanName(b.name)}:state.me;if(!clear&&!me?.name)throw error('Write your name first, so your team can tell the reports apart.');
           let kept=null;if(root&&me)kept=await (clear?dropReport(root,p.notes,build,me):saveReport(root,p.notes,build,report,me)).then(()=>true,e=>{if(e.status===409)throw e;return false;});
-          if(me)state.me=me;const all={...marks()};delete all[b.sha];if(!clear)all[b.sha]=report;(state.played||={})[p.id]=Object.fromEntries(Object.entries(all).slice(-200));await save();return json(res,200,{ok:true,kept});
+          if(me){const fresh=me.name!==state.me?.name;state.me={...state.me,...me};if(fresh)void sayAround();}const all={...marks()};delete all[b.sha];if(!clear)all[b.sha]=report;(state.played||={})[p.id]=Object.fromEntries(Object.entries(all).slice(-200));await save();return json(res,200,{ok:true,kept});
         }
         if(b.confirm!==true)throw error('Confirm first.');const bad=(await reportsOf(p,[b.sha])).list.filter(r=>!r.mine&&r.result==='problem');if(bad.length&&b.despite!==true)throw error(bad.map(r=>r.name).join(' and ')+' found a problem in this build. Look at the report first.',409);
         const s=await buildSetup(p),pr=await openPr(s.api,s.repo,s.where,b.sha,{title:textField(b.title,200),body:textField(b.body,60000)},marks()[b.sha]?.result==='works');buildReads.delete(p.id);return json(res,201,pr);
       }
+    }
+    if(req.method==='GET'&&route==='/api/board')return json(res,200,await board());
+    const onBoard=req.method==='POST'&&route.match(/^\/api\/board\/([\w-]+)\/(card|check|share)$/);
+    if(onBoard){
+      const b=await body(req),p=boardProject(onBoard[1]);
+      if(onBoard[2]==='check'){const v=await boardView(p,await boardTeam()),old=v.read.cards.find(c=>c.id===b.id),places=Array.isArray(b.places)?b.places.filter(x=>typeof x==='string').slice(0,30):[];return json(res,200,{overlaps:overlaps({id:'',column:'later',branch:'',pr:0,...old,who:typeof b.who==='string'?b.who:'',places},v.read.cards,v.others),prs:v.prs.state,problem:v.prs.problem});}
+      const me=boardMe();if(onBoard[2]==='share'){if(b.confirm!==true)throw error('Confirm first.');if(!hub()||!p.notes)throw error('This project is not shared.',409);return json(res,200,{moved:await moveBoard(homeBoard(p),boardOf(p),me,{copy:boardCopy(p)})});}
+      const got=await saveCard(boardOf(p),me,{id:b.id,change:b.change,say:b.say},{copy:boardCopy(p)});return json(res,b.id?200:201,got);
     }
     if(req.method==='GET'&&route==='/api/meshy')return json(res,200,{...(await meshy.state()),version:process.platform==='win32'?'':'npm install -g meshy-cli',jobs:state.makes});
     if(req.method==='POST'&&route==='/api/meshy/price')return json(res,200,await meshy.price(textField((await body(req)).prompt,800)));
@@ -921,6 +988,7 @@ const server=http.createServer(async(req,res)=>{
       if(b.use&&b.provider!=='ollama'){const {model='',effort=''}=b.use,own=pickUse((await choices())[b.provider],{model:model||control(b.provider).model,effort});if(!model)delete own.model;if(own.model||own.effort)task.use=own;}
       if(task.edit&&!['codex','claude'].includes(task.provider))throw error((NAMES[task.provider]||'A local model')+' cannot change files. Choose Claude or Codex.');
       if(b.flow){if(!task.edit)throw error('Only a task that may change files can be handed on.');task.flow=readFlow(b.flow);const no=barred(task.flow.check,'check',task.projectId);if(no)throw error(no,403);}
+      if(b.card!==undefined){const p=boardProject(b.projectId);if(!(await readBoard(boardOf(p),state.me?.id,boardCopy(p))).cards.some(c=>c.id===b.card))throw error('That card is no longer on the board.',404);task.card=b.card;}
       const bar=taskBar(task);if(bar)throw error(bar,403);const files=await claim(filesDir,b.files,task.id);if(files.length)task.files=files;state.tasks.unshift(task);await save();return json(res,201,task);
     }
     const changed=route.match(/^\/api\/tasks\/([\w-]+)\/changes(?:\/(add|undo|discard|more|check|try|stop|flow))?$/);
@@ -1032,12 +1100,14 @@ server.on('error',e=>{
   if(server.listening)server.close();
 });
 server.listen(port,host,async()=>{
-  try {await initialize();meshy=createMeshy({dir:path.join(dataDir,'meshy'),jobs:state.makes||=[],save,keep:(job,from)=>{const [root,project]=libraryPlace(job.to);return saveToLibrary(root,project,{name:job.name+'.glb',from,madeWith:'Meshy, for '+job.credits+' credits',about:'Asked for: '+job.prompt});}});if(state.makes.length)await meshy.resume();ready=true;}
+  try {await initialize();meshy=createMeshy({dir:path.join(dataDir,'meshy'),jobs:state.makes||=[],save,keep:(job,from)=>{const [root,project]=libraryPlace(job.to);return saveToLibrary(root,project,{name:job.name+'.glb',from,madeWith:'Meshy, for '+job.credits+' credits',about:'Asked for: '+job.prompt});}});if(state.makes.length)await meshy.resume();ready=true;void sayAround();}
   catch(e){console.error('BlockDevStudio could not start: '+e.message);process.exitCode=1;server.close();return;}
   desktop?.postMessage({type:'ready',theme:settings().theme});
   console.log('BlockDevStudio: '+origin+'\nKeep this terminal open. Press Ctrl+C to stop.');
   if(process.platform==='win32'&&process.argv.includes('--open')){const browser=spawn('explorer.exe',[origin],{detached:true,stdio:'ignore',windowsHide:true});browser.on('error',()=>{});browser.unref();}
 });
-function shutdown(){meshy?.stop();for(const r of running.values())r.controller.abort();for(const t of trials.values())t.abort();presence.stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();}
+// Tells the others at once that this computer is leaving.
+function sayBye(){const v=hub(),me=state.me;if(v&&me?.told)try{const f=teamFile(v.path,me.id),r=JSON.parse(readFileSync(f,'utf8'));writeFileSync(f,JSON.stringify({...r,at:now(),off:true,work:[],edits:[]}));}catch{}}
+function shutdown(){sayBye();meshy?.stop();for(const r of running.values())r.controller.abort();for(const t of trials.values())t.abort();presence.stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();}
 for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.on(sig,shutdown);
 desktop?.on('message',e=>{if(e.data==='stop')shutdown();if(e.data?.type==='picked')picking?.(typeof e.data.path==='string'?e.data.path:'');});

@@ -59,6 +59,13 @@ The launcher accepts native CLI executables or the official Codex npm JavaScript
 ## Home page
 Describe a task, pick a project and an agent, then choose **Start** or **Save for later**. Up to three agents work at the same time; **Settings, General** changes that from one to six. A task started when every place is taken waits its turn. After a restart, nothing starts by itself. Below are the tasks that need you, the ones running, and finished answers. Every page has the same menu at the top.
 
+## Board
+**Board** (http://127.0.0.1:4317/board) is one list of work across your projects: backlog, working on it, in review, playtesting, done. A card has a person, priority, date, files and systems it touches, a branch or pull request, what it waits for, comments and history. **Give it to an agent** opens the home page with the task filled in, and the card moves along when the agent starts.
+- **Sharing.** A project under **Shared notes** keeps its board in the studio vault (`Projects/<game>/Board`). Whoever syncs that vault sees the same board. Other projects keep theirs in the data folder. The project needs the same name on both computers.
+- **No sync conflicts.** Each computer writes only its own file there, and the newest change to each field counts. A copy of your own file is kept in the data folder.
+- **Overlaps.** A card warns when another card in progress, an agent's change, someone's unsaved changes or an open pull request touches the same files. Pull requests are read with the GitHub CLI, at most every five minutes and the 25 newest. If GitHub cannot be read, the page says so. A warning never blocks anything.
+- **Who is online.** After you gave your name, the open app writes `Everyone/Team/<id>.json` when something changed, and otherwise every five minutes: your name, the titles of your agents' tasks in shared projects, and names of changed files there. Never file contents. Someone whose PC stopped without closing the app shows as online for up to 12 minutes. Turn it off in **Settings, General**.
+
 ## Guide and Get more
 **Guide** (http://127.0.0.1:4317/guide) has numbered steps for every part, with a button to the right place. **How this works** on each page opens its steps. When you change a page, change its steps in `public/guide.js`; a test checks that every link in it leads somewhere.
 
