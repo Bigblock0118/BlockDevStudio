@@ -274,7 +274,7 @@ export async function tryKind(dir){const has=async f=>{try{return (await stat(pa
 export const tryCommands=(kind,executable,dir)=>kind==='godot'?[['--headless','--path',dir,'--import'],['--headless','--path',dir,'--quit-after','300']].map(args=>({executable,args})):[{executable,args:['--test']}];
 export const godotErrors=text=>text.split(/\r?\n/).filter(l=>/^\s*(SCRIPT ERROR|ERROR|USER ERROR|USER SCRIPT ERROR):/.test(l));
 // Clean up output from manual checks and handoffs alike, only in a clean agent copy.
-export const hasLeftovers=async(git,w)=>!!(await git.inCopy(w,['status','--porcelain','--untracked-files=normal'])).out;
+export const hasLeftovers=async(git,w)=>!!(await git.inCopy(w,['status','--porcelain','--untracked-files=all'])).out;
 export async function cleanTrial(git,w,confirmedHead){
   if(w.state!=='review'||!w.head||(confirmedHead||w.trialHead)!==w.head||
     (await git.inCopy(w,['symbolic-ref','HEAD'])).out.trim()!=='refs/heads/'+w.branch||

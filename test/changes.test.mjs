@@ -166,9 +166,13 @@ test('replay finishes interrupted cleanup even if the generated file disappeared
 }));
 test('trial cleanup verifies removal of nested repositories before clearing the marker',()=>withVersion(async({git,job})=>{
   const {w,edit}=await job('nested01'),dir=path.join(w.dir,'fixture');
-  await edit('fixture.test.mjs',"import {execFileSync} from 'node:child_process';execFileSync('git',['init','-q','fixture']);");
-  const skipped={...git,inCopy:(copy,args,o)=>args[0]==='clean'?{code:0,out:''}:git.inCopy(copy,args,o)};
-  await assert.rejects(tryCopy(skipped,w,'node',process.execPath).then(async r=>console.log(r,await there(dir),await git.inCopy(w,['clean','-nffd']))),/leftover/i);
+  await edit('fixture.test.mjs',"import {existsSync} from 'node:fs';if(existsSync('fixture'))throw Error('nested repository survived cleanup');");
+  w.trialHead=w.head;
+  await git.at(w.dir,['init','-q','fixture']);
+  await writeFile(path.join(dir,'output.txt'),'test output');
+  // A single force flag leaves nested repositories behind without reporting failure.
+  const skipped={...git,inCopy:(copy,args,o)=>git.inCopy(copy,args[0]==='clean'?['clean','-fdq']:args,o)};
+  await assert.rejects(cleanTrial(skipped,w),/leftover/i);
   assert.equal(w.trialHead,w.head);assert.equal(await there(dir),true);
   const result=await tryCopy(git,w,'node',process.execPath);
   assert.equal(result.ok,true,result.text);assert.equal(await there(dir),false);assert.equal(w.trialHead,undefined);
