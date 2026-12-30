@@ -6,7 +6,11 @@ import {networkInterfaces} from 'node:os';
 const statuses=new Set(['queued','running','cancelling','cancelled','completed','failed','waiting','answered','review','interrupted']);
 const time=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value?value:null;
 function label(value){
-  if(typeof value!=='string'||value.length>120||/\b[A-Za-z]:[\\/]|\\\\|(?:^|[\s"'=(])~?\/[^\s/]|[A-Za-z0-9_-]{32}|(?:key|token|password)\s*[:=]|-----BEGIN .*KEY/i.test(value))return null;
+  if(typeof value!=='string'||value.length>120)return null;
+  const path=/\b[A-Za-z]:[\\/]|\\\\|file:\/{2}|^\/\S|(?:^|[\s"'=(\x60\[])~?\/[^\s/]+(?:\/|\.\w+)/i;
+  const key=/\b(?:key|token|password)\s*[:=]|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|-----BEGIN .*KEY|\b(?:sk-|gh[pousr]_|github_pat_)[\w-]{12,}|[a-f0-9]{32,}/i;
+  const random=(value.match(/[\w-]{32,}/g)||[]).some(s=>/[A-Z]/.test(s)&&/[a-z]/.test(s)&&/\d/.test(s));
+  if(path.test(value)||key.test(value)||random)return null;
   return value;
 }
 export function phoneView({projects,tasks}){
@@ -20,12 +24,13 @@ export function phoneView({projects,tasks}){
 const privateIP=ip=>isIPv4(ip)&&/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 const number=ip=>ip.split('.').reduce((n,b)=>n*256+Number(b),0);
 export function homeNetwork(info){
-  if(!info||info.category!=='Private'||info.physical!==true||!info.id||
+  if(!info||info.category!=='Private'||info.physical!==true||!info.id||!info.adapter||
     !privateIP(info.address)||!Number.isInteger(info.prefix)||info.prefix<8||info.prefix>30)return null;
   const size=2**(32-info.prefix),base=Math.floor(number(info.address)/size)*size;
   const inside=ip=>privateIP(ip)&&number(ip)>base&&number(ip)<base+size-1;
   if(!inside(info.address))return null;
-  return {address:info.address,name:info.name,identity:JSON.stringify(info),allows:ip=>ip!==info.address&&inside(ip)};
+  const identity=JSON.stringify([info.id,info.adapter,base,info.prefix]);
+  return {address:info.address,name:info.name,identity,allows:ip=>ip!==info.address&&inside(ip)};
 }
 
 // Encode just the fixed X.509 template. Node generates and signs with an ephemeral P-256 key.
@@ -87,9 +92,16 @@ export function phoneAccess(snapshot,now=Date.now,grants=[],save=()=>{}){
   };
 }
 
+export async function bindPhone(bind,port){
+  try{await bind(port||0);}catch(e){
+    if(!port||!['EADDRINUSE','EACCES'].includes(e.code))throw e;
+    await bind(0);
+  }
+}
+
 export async function listenPhone(network,probe,snapshot,saved={},save){
   const {cert,key,pin}=saved.identity??identity(),access=phoneAccess(snapshot,Date.now,saved.grants,save),sockets=new Set();
-  let checking,stopped=false,address,failures=0;
+  let checking,stopped=false,address,failures=0,reason='';
   const server=createServer({cert,key,minVersion:'TLSv1.3',handshakeTimeout:5000,headersTimeout:5000},async(req,res)=>{
     const socket=req.socket;
     if(!network.allows(socket.remoteAddress)||socket.localAddress!==network.address)return socket.destroy();
@@ -105,36 +117,36 @@ export async function listenPhone(network,probe,snapshot,saved={},save){
     if(stopped||!network.allows(s.remoteAddress))return s.destroy();
     sockets.add(s);s.once('close',()=>sockets.delete(s));s.setTimeout(10000,()=>s.destroy());
   });
-  function stop(){
+  function stop(message=''){
     if(stopped)return;
+    reason=message;
     stopped=true;clearInterval(timer);clearTimeout(expiry);access.clear();
     server.close();for(const s of sockets)s.destroy();
   }
+  function missed(){
+    if(++failures>=3)stop('Could not verify the home network three times. Reconnect and turn access on again.');
+    return false;
+  }
   function check(){
     return checking??=probe().then(n=>{
+      if(!n)return missed();
       failures=0;
-      if(n?.identity!==network.identity)stop();
+      if(n.identity!==network.identity||n.address!==network.address)stop('The network or PC address changed. Turn access on again.');
       return !stopped;
-    }).catch(()=>{
-      if(++failures>=3)stop();
-      return false;
-    }).finally(()=>{checking=null;});
+    }).catch(missed).finally(()=>{checking=null;});
   }
   const bind=port=>new Promise((resolve,reject)=>{
     server.once('error',reject);
     server.listen({host:network.address,port,exclusive:true},()=>{server.off('error',reject);resolve();});
   });
-  try{await bind(saved.port||0);}catch(e){
-    if(!saved.port||e.code!=='EADDRINUSE')throw e;
-    await bind(0);
-  }
+  await bindPhone(bind,saved.port);
   address=network.address+':'+server.address().port;
   let ticks=0;
   const timer=setInterval(()=>{
     try{
       if(++ticks%6===0||failures||!Object.values(networkInterfaces()).flat().some(i=>i.address===network.address))void check();
     }catch{void check();}
-  },10000),expiry=setTimeout(stop,23*3600000);
-  server.on('error',stop);
-  return {access,address,pin,stop,active:()=>!stopped};
+  },10000),expiry=setTimeout(()=>stop('The 23-hour session ended. Turn access on again.'),23*3600000);
+  server.on('error',()=>stop('The phone listener failed. Check your connection and turn access on again.'));
+  return {access,address,pin,stop,active:()=>!stopped,reason:()=>reason||(!stopped&&failures?'Access paused while checking the home network.':'')};
 }

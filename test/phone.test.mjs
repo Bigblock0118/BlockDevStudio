@@ -7,17 +7,89 @@ import path from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
 import tls from 'node:tls';
-import {homeNetwork,identity,listenPhone,phoneAccess,phoneView} from '../desktop/phone.mjs';
+import {bindPhone,homeNetwork,identity,listenPhone,phoneAccess,phoneView} from '../desktop/phone.mjs';
 import {phoneSettings,connectPhones,phoneStore} from '../desktop/phone-settings.mjs';
-import {pairingQR} from '../desktop/pairing-qr.mjs';
 
-const info={category:'Private',physical:true,id:'home',name:'Home',address:'192.168.1.34',prefix:25};
+const info={category:'Private',physical:true,id:'home',adapter:'wifi',name:'Home',address:'192.168.1.34',prefix:25};
 const home=homeNetwork(info);
+// Decode version 8-L directly from coordinates, including the parity of both blocks.
+function decodePairing(grid){
+  assert.equal(grid.length,49);
+  const centers=[[24,6],[6,24],[24,24],[42,24],[24,42],[42,42]];
+  let bits='';
+  for(let c=48,dir=-1;c>0;c-=2,dir=-dir){
+    if(c===6)c--;
+    for(let i=0;i<49;i++)for(const x of [c,c-1]){
+      const y=dir<0?48-i:i;
+      if(x===6||y===6||x<9&&y<9||x<9&&y>=41||x>=41&&y<9||x<6&&y>=38||x>=38&&y<6)continue;
+      if(centers.some(([u,v])=>Math.abs(x-u)<=2&&Math.abs(y-v)<=2))continue;
+      bits+=grid[y][x]^Number((x+y)%2===0);
+    }
+  }
+  assert.equal(bits.length,242*8);
+  const words=bits.match(/.{8}/g).map(v=>parseInt(v,2)),data=[];
+  for(let b=0;b<2;b++){
+    const block=words.filter((_,i)=>i%2===b);data.push(...block.slice(0,97));
+    for(let n=0;n<24;n++){
+      let sum=0;
+      for(const byte of block){
+        for(let i=0;i<n;i++)sum=(sum<<1)^((sum&128)?285:0);
+        sum^=byte;
+      }
+      assert.equal(sum,0);
+    }
+  }
+  const stream=data.map(x=>x.toString(2).padStart(8,'0')).join('');
+  assert.equal(stream.slice(0,4),'0100');
+  const length=parseInt(stream.slice(4,12),2);
+  return String.fromCharCode(...stream.slice(12,12+8*length).match(/.{8}/g).map(x=>parseInt(x,2)));
+}
+
+test('a Windows reserved port retries once on a free port',async()=>{
+  const tried=[];
+  const denied=Object.assign(Error(),{code:'EACCES'});
+  await bindPhone(async port=>{tried.push(port);if(port)throw denied;},4321);
+  assert.deepEqual(tried,[4321,0]);
+  await assert.rejects(bindPhone(async()=>{throw denied;},0),denied);
+});
+
+const settingsAction=(app,action)=>app.open({url:'http://localhost/phone-settings?action='+action,
+  frame:{url:'http://localhost/settings'},method:'POST',webContentsId:1},'http://localhost',1);
+test('off and remove take effect during restore and manual startup',async()=>{
+  for(const auto of [true,false])for(const action of ['off','remove-1']){
+    let saved={resume:auto?home.identity:null,grants:[['hash',1]]},release,starts=0;
+    const store={load:()=>saved,save:s=>{saved=s;}};
+    const app=phoneSettings(async()=>2,null,store,()=>new Promise(resolve=>{release=resolve;}),()=>{starts++;});
+    const pending=auto?app.restore():settingsAction(app,'on');
+    await settingsAction(app,action);release([home]);await pending;
+    assert.equal(starts,0);
+    if(action==='off')assert.equal(saved.resume,null);
+    else assert.deepEqual(saved.grants,[]);
+  }
+});
+
+test('unreadable pairings require native confirmation before replacement',async t=>{
+  const dir=await mkdtemp(path.resolve('.phone-test-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const store=phoneStore(dir,{isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from(s),decryptString:b=>String(b)});
+  store.save({grants:'damaged'});
+  let answer=0;
+  const app=phoneSettings(async()=>answer,null,store);
+  await app.restore();
+  assert.ok((await settingsAction(app,'status')).recover);
+  await settingsAction(app,'reset');assert.throws(()=>store.load(),/Cannot read/);
+  answer=1;assert.equal((await settingsAction(app,'reset')).on,false);
+  assert.deepEqual(store.load(),{grants:[]});
+});
+
 test('only a private physical subnet',()=>{
   for(const change of [{category:'Public'},{physical:false},{id:''},{prefix:0},
     ...['0.0.0.0','localhost','127.0.0.1','::','172.32.1.1','169.254.1.2','203.0.113.1'].map(address=>({address}))])
     assert.equal(homeNetwork({...info,...change}),null);
   assert.ok(home.allows('192.168.1.126'));
+  assert.equal(home.identity,homeNetwork({...info,index:9,address:'192.168.1.45'}).identity);
+  for(const change of [{id:'away'},{adapter:'wired'},{address:'192.168.1.160'}])
+    assert.notEqual(home.identity,homeNetwork({...info,...change}).identity);
   for(const ip of ['192.168.1.127','192.168.1.128','192.168.1.0',info.address,'10.0.0.1','::ffff:192.168.1.3','8.8.8.8'])
     assert.equal(home.allows(ip),false);
 });
@@ -61,7 +133,7 @@ test('encrypted restart, network selection, QR fallback, off and durable revocat
   assert.ok((await action('on')).resume);
   const {pair}=await action('pair');
   const uri='blockdevstudio://pair?address=192.168.1.34&port=9876&sha256='+pair.pin.replaceAll(':','')+'&code='+pair.code;
-  assert.deepEqual(pair.grid,pairingQR(uri));assert.equal(pair.grid.length,49);
+  assert.equal(decodePairing(pair.grid),uri);
   const [,grant]=await send(pair.code,true);
   assert.ok(!records.at(-1).includes(grant.key));assert.ok(!records.at(-1).includes(pair.code));
   assert.equal((await readFile(path.join(dir,'phones.bin'),'utf8')),String(records.length));
@@ -70,9 +142,13 @@ test('encrypted restart, network selection, QR fallback, off and durable revocat
   networks=[home];app=create();await app.restore();assert.equal(starts,2);
   assert.deepEqual(store.load().identity,first.identity);
   assert.equal((await send(grant.key))[0],200);
+  const pending=(await action('pair')).pair;
+  assert.equal((await action('remove-1')).pair.code,pending.code);
+  assert.equal((await send(grant.key))[0],403);
+  assert.equal((await send(pending.code,true))[0],201);
   await action('off');assert.equal(store.load().resume,null);
   assert.equal(store.load().grants.length,1);
-  await action('remove-1');assert.deepEqual(store.load().grants,[]);
+  await action('remove-'+pending.id);assert.deepEqual(store.load().grants,[]);
   app=create();await app.restore();assert.equal(starts,2);
 });
 
@@ -81,7 +157,7 @@ test('exact allowlist including stored first-line titles',()=>{
   const project={id:1,name:'Game',path:'private',key:'secret'};
   const task={projectId:1,title:'Review',status:'running',createdAt,prompt:'private',answer:'private',log:'private',files:['private'],key:'private'};
   const view=tasks=>phoneView({projects:[project],tasks});
-  for(const title of ['Rain: fix','Fix: controls','UI/UX pass','Review']){
+  for(const title of ['Rain: fix','Fix: controls','UI/UX pass','Review','Hotkey: rebind jump','Donkey: add idle','Fix /settings layout','test_player_inventory_crafting_menu']){
     const row=view([{...task,title,log:title,answer:title,prompt:'Please '+title}]).tasks[0];
     assert.equal(row.title,title);
   }
@@ -91,7 +167,7 @@ test('exact allowlist including stored first-line titles',()=>{
     const row=view([{...task,title,prompt:title+'\nsecret details',checkOf:'other'}]).tasks[0];
     assert.equal(row.title,title);assert.ok(!JSON.stringify(row).includes('secret details'));
   }
-  for(const title of ['C:\\private','/private','token=abc','x'.repeat(121),{value:'private'}])
+  for(const title of ['C:\\private','/private','token=abc','x'.repeat(121),{value:'private'},'Read `/home/me/secret.txt`','[/home/me/file]','file:///home/private','AKIA'+'Z'.repeat(16)])
     assert.deepEqual(view([{...task,title,projectId:null,status:'private',startedAt:'private'}]).tasks[0],
       {project:null,title:null,status:null,createdAt,startedAt:null,finishedAt:null});
 });
@@ -147,6 +223,10 @@ test('isolated TLS listener, pinned first and later connections, network change 
   fail=true;
   assert.match(await pinned(address,pin,read),/^HTTP\/1.1 503/);
   fail=false;
+  current=undefined;
+  assert.match(await pinned(address,pin,read),/^HTTP\/1.1 503/);
+  assert.match(session.reason(),/paused/);
+  current=local;
   assert.match(await pinned(address,pin,read),/"projects":\[\],"tasks":\[\]/);
   assert.match(await pinned(address,pin,'GET /api/bootstrap HTTP/1.1'),/^HTTP\/1.1 404/);
   await assert.rejects(fetch('http://'+address+'/v1/tasks'));
@@ -171,6 +251,17 @@ test('real TLS listener reuses identity, port and phone grant, with busy port fa
   const third=await start();assert.notEqual(third.address,second.address);
 });
 
+test('three missing network readings stop access without serving a snapshot',async t=>{
+  const local={address:'127.0.0.1',identity:'home',allows:ip=>ip==='127.0.0.1'};
+  const session=await listenPhone(local,async()=>undefined,assert.fail);
+  t.after(session.stop);
+  const pair='POST /v1/pair HTTP/1.1\r\nAuthorization: Bearer '+session.access.issue().code;
+  for(let i=0;i<2;i++)assert.match(await pinned(session.address,session.pin,pair),/^HTTP\/1.1 503/);
+  assert.equal(await pinned(session.address,session.pin,pair).catch(()=>''),'');
+  assert.equal(session.active(),false);
+  assert.match(session.reason(),/three times/);
+});
+
 test('TLS listener drops a peer outside the selected subnet before handshake',async t=>{
   const session=await listenPhone({...home,address:'127.0.0.1'},async()=>home,assert.fail);
   t.after(session.stop);
@@ -183,6 +274,7 @@ test('session expires after 23 hours',async t=>{
   t.after(session.stop);
   t.mock.timers.tick(23*3600000-1);assert.equal(session.active(),true);
   t.mock.timers.tick(1);assert.equal(session.active(),false);
+  assert.match(session.reason(),/23-hour/);
 });
 
 test('desktop intercept cancels navigation, requests only phoneView and stops on exit',async()=>{
