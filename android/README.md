@@ -1,6 +1,6 @@
 # BlockDevStudio Android
 
-The Android companion opens to a read-only task list. Until a phone is paired it shows four bundled examples and works offline, including in airplane mode. After pairing it reads project names, task titles, statuses and times from the desktop listener. Pairing needs Android 10 or newer for TLS 1.3. The app asks only for internet access. It does not use the camera: paste the pairing link, open that link, or enter the address, fingerprint and code from Settings.
+The Android companion opens to a read-only task list. Until a phone is paired it shows four bundled examples and works offline, including in airplane mode. After pairing it reads project names, task titles, statuses and times from the desktop listener. Pairing needs Android 10 or newer for TLS 1.3. The app asks for the `INTERNET` permission so it can reach the desktop on the home network. It does not use the camera: paste the pairing link, open that link, or enter the address, port, fingerprint and code from Settings.
 
 ## Build and check
 
@@ -8,7 +8,7 @@ Use JDK 17, Gradle 8.9, and the Android SDK with platform 35 and Build Tools 34.
 
 From this directory, run `gradle :app:lintDebug :app:assembleDebug`. The debug APK lands at `app/build/outputs/apk/debug/app-debug.apk`. On an Android 6.0 or newer emulator or test device, run `adb install -r app/build/outputs/apk/debug/app-debug.apk`. Open BlockDevStudio in airplane mode. Check that the offline preview label and all four tasks show their project and status, and that the list scrolls in landscape or at a large text size.
 
-To try pairing, turn on **Settings > General > Android pairing** in the Windows desktop app, choose **Pair phone**, then paste the link or enter the shown values on the phone. Confirm the desktop address. The phone should list the same task titles the desktop pairing feed allows. **Forget this desktop** clears the phone only; remove the phone in desktop Settings to revoke it.
+To try pairing, turn on **Settings > General > Android pairing** in the Windows desktop app, choose **Pair phone**, then paste the link or enter the shown address, port, fingerprint and code on the phone. Confirm the desktop address and SHA-256 fingerprint. The phone should list the same task titles, statuses and times the desktop pairing feed allows. **Forget this desktop** clears the phone only; remove the phone in desktop Settings to revoke it.
 
 ## Private GitHub repository
 

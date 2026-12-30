@@ -35,24 +35,33 @@ final class PhoneStore {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE, secret(), new GCMParameterSpec(128, iv));
         String key = new String(cipher.doFinal(wrapped), StandardCharsets.US_ASCII);
+        if (!key.matches("[A-Za-z0-9_-]{43}")) {
+            clear(context);
+            throw new Exception("Saved pairing is incomplete. Pair this phone again.");
+        }
         return new Session(address, port, pin, key);
     }
 
     static void save(Context context, PairingLink link, String key) throws Exception {
+        if (key == null || !key.matches("[A-Za-z0-9_-]{43}")) {
+            throw new Exception("The desktop did not return a phone key.");
+        }
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, secret());
         byte[] wrapped = cipher.doFinal(key.getBytes(StandardCharsets.US_ASCII));
-        prefs(context).edit()
+        if (!prefs(context).edit()
             .putString("address", link.address)
             .putInt("port", link.port)
             .putString("pin", link.pin)
             .putString("iv", Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
             .putString("wrapped", Base64.encodeToString(wrapped, Base64.NO_WRAP))
-            .apply();
+            .commit()) {
+            throw new Exception("Could not save the phone key.");
+        }
     }
 
     static void clear(Context context) {
-        prefs(context).edit().clear().apply();
+        prefs(context).edit().clear().commit();
     }
 
     private static SharedPreferences prefs(Context context) {

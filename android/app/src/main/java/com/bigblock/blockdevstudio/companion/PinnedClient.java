@@ -6,6 +6,7 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.Locale;
 import javax.net.ssl.SSLContext;
@@ -38,8 +39,12 @@ final class PinnedClient {
             throw new Exception("Pairing needs TLS 1.3, which this Android version does not provide.");
         }
         context.init(null, new TrustManager[] { new X509TrustManager() {
-            public void checkClientTrusted(X509Certificate[] chain, String authType) {}
-            public void checkServerTrusted(X509Certificate[] chain, String authType) {}
+            public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                throw new CertificateException("This phone does not accept client certificates.");
+            }
+            public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                pinLeaf(chain, pin);
+            }
             public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
         } }, null);
 
@@ -52,12 +57,7 @@ final class PinnedClient {
             if (!"TLSv1.3".equals(socket.getSession().getProtocol())) {
                 throw new Exception("The desktop did not use TLS 1.3.");
             }
-            X509Certificate leaf = (X509Certificate) socket.getSession().getPeerCertificates()[0];
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(leaf.getEncoded());
-            if (!MessageDigest.isEqual(hex(digest).getBytes(StandardCharsets.US_ASCII),
-                pin.getBytes(StandardCharsets.US_ASCII))) {
-                throw new Exception("The desktop fingerprint does not match. Check Settings and pair again.");
-            }
+            pinLeaf(socket.getSession().getPeerCertificates(), pin);
 
             String host = address + ":" + port;
             String headers = method + " " + path + " HTTP/1.1\r\nHost: " + host
@@ -105,6 +105,22 @@ final class PinnedClient {
             return i;
         }
         return -1;
+    }
+
+    private static void pinLeaf(java.security.cert.Certificate[] chain, String pin) throws CertificateException {
+        try {
+            if (chain == null || chain.length == 0) throw new CertificateException("The desktop sent no certificate.");
+            X509Certificate leaf = (X509Certificate) chain[0];
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(leaf.getEncoded());
+            if (!MessageDigest.isEqual(hex(digest).getBytes(StandardCharsets.US_ASCII),
+                pin.getBytes(StandardCharsets.US_ASCII))) {
+                throw new CertificateException("The desktop fingerprint does not match. Check Settings and pair again.");
+            }
+        } catch (CertificateException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new CertificateException("The desktop fingerprint could not be checked.");
+        }
     }
 
     private static String hex(byte[] bytes) {

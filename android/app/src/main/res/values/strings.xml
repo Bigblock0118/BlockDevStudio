@@ -12,8 +12,13 @@
     <string name="pair_code">Single-use code</string>
     <string name="pair">Pair</string>
     <string name="pair_confirm_title">Pair this phone?</string>
-    <string name="pair_confirm">Connect to %1$s? This phone can read project names, task titles, statuses and times. Titles can include the first line of a prompt.</string>
+    <string name="pair_confirm">Connect to %1$s with fingerprint %2$s? This phone can read project names, task titles, statuses and times. Titles can include the first line of a prompt.</string>
     <string name="pairing">Pairing…</string>
+    <string name="pair_android_10">Pairing needs Android 10 or newer.</string>
+    <string name="pair_save_failed">The desktop paired this phone, but the key could not be saved. Remove this phone in desktop Settings, then pair again.</string>
+    <string name="pair_again">Saved pairing is incomplete. Pair this phone again.</string>
+    <string name="task_times">Created %1$s · Started %2$s · Finished %3$s</string>
+    <string name="time_none">—</string>
     <string name="loading">Loading tasks…</string>
     <string name="refresh">Refresh</string>
     <string name="unpair">Forget this desktop</string>

@@ -23,6 +23,7 @@ final class TaskFeed {
             if (project.length() != 1 || !project.has("name")) {
                 throw new Exception("The desktop task list was not in the expected form.");
             }
+            text(project, "name");
         }
         JSONArray rows = root.getJSONArray("tasks");
         List<Row> tasks = new ArrayList<Row>();
@@ -32,7 +33,8 @@ final class TaskFeed {
                 || !task.has("createdAt") || !task.has("startedAt") || !task.has("finishedAt")) {
                 throw new Exception("The desktop task list was not in the expected form.");
             }
-            tasks.add(new Row(text(task, "title"), text(task, "project"), text(task, "status")));
+            tasks.add(new Row(text(task, "title"), text(task, "project"), text(task, "status"),
+                time(task, "createdAt"), time(task, "startedAt"), time(task, "finishedAt")));
         }
         return new TaskFeed(tasks);
     }
@@ -45,15 +47,32 @@ final class TaskFeed {
         return text.length() > 120 ? null : text;
     }
 
+    private static String time(JSONObject task, String key) throws Exception {
+        if (task.isNull(key)) return null;
+        Object value = task.get(key);
+        if (!(value instanceof String)) throw new Exception("The desktop task list was not in the expected form.");
+        String text = (String) value;
+        if (!text.matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z")) {
+            throw new Exception("The desktop task list was not in the expected form.");
+        }
+        return text;
+    }
+
     static final class Row {
         final String title;
         final String project;
         final String status;
+        final String createdAt;
+        final String startedAt;
+        final String finishedAt;
 
-        Row(String title, String project, String status) {
+        Row(String title, String project, String status, String createdAt, String startedAt, String finishedAt) {
             this.title = title;
             this.project = project;
             this.status = status;
+            this.createdAt = createdAt;
+            this.startedAt = startedAt;
+            this.finishedAt = finishedAt;
         }
     }
 }

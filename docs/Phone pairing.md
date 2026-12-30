@@ -22,7 +22,7 @@ Choose **Pair phone**. Scan the locally generated QR directly from the trusted S
 blockdevstudio://pair?address=<IPv4>&port=<decimal>&sha256=<64 uppercase hex digits>&code=<20 lowercase hex digits>
 ```
 
-The Android client registers the link, validates each field and asks for confirmation. Camera scanning is not included. Alternatively paste the link or enter the HTTPS endpoint, full SHA-256 fingerprint and code shown alongside the QR. Never share or log the link. Pairing needs Android 10 or newer.
+The Android client registers the link, validates each field and asks for confirmation of the address, port and SHA-256 fingerprint. Camera scanning is not included. Alternatively paste the link or enter the HTTPS endpoint, port, full SHA-256 fingerprint and code shown alongside the QR. Never share or log the link. Pairing needs Android 10 or newer.
 
 Require TLS 1.3. Before sending HTTP bytes on **every** connection, compare the DER leaf certificate SHA-256 digest to the desktop pin, ignoring display colons. Scope the client to the exact IP and port. No redirects, proxies, plaintext fallback, trust on first use or global trust changes. Stop on mismatch and verify directly in Settings. The self-signed X.509 v3 certificate is valid for ten years.
 

@@ -31,6 +31,7 @@ public final class TaskListActivity extends Activity {
     private LinearLayout content;
     private TextView notice;
     private boolean busy;
+    private int work;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -86,7 +87,7 @@ public final class TaskListActivity extends Activity {
 
         notice.setText(getString(R.string.sample_notice));
         for (SampleTask task : SAMPLE_TASKS) {
-            addCard(getString(task.title), getString(task.project), getString(task.status));
+            addCard(getString(task.title), getString(task.project), getString(task.status), null);
         }
         content.addView(label(getString(R.string.pair_help), 16, MUTED));
         EditText link = field(getString(R.string.pair_link));
@@ -125,7 +126,7 @@ public final class TaskListActivity extends Activity {
     private void confirm(PairingLink link) {
         new AlertDialog.Builder(this)
             .setTitle(R.string.pair_confirm_title)
-            .setMessage(getString(R.string.pair_confirm, link.host()))
+            .setMessage(getString(R.string.pair_confirm, link.host(), link.pin))
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.pair, (dialog, which) -> pair(link))
             .show();
@@ -133,19 +134,30 @@ public final class TaskListActivity extends Activity {
 
     private void pair(PairingLink link) {
         if (busy) return;
+        if (Build.VERSION.SDK_INT < 29) {
+            notice.setText(getString(R.string.pair_android_10));
+            return;
+        }
         busy = true;
+        final int ticket = ++work;
         notice.setText(getString(R.string.pairing));
         new Thread(() -> {
             try {
                 String key = PinnedClient.pair(link);
-                PhoneStore.save(this, link, key);
+                try {
+                    PhoneStore.save(this, link, key);
+                } catch (Exception e) {
+                    throw new Exception(getString(R.string.pair_save_failed));
+                }
                 runOnUiThread(() -> {
+                    if (!alive(ticket)) return;
                     busy = false;
                     showHome();
                     refresh();
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
+                    if (!alive(ticket)) return;
                     busy = false;
                     notice.setText(message(e));
                 });
@@ -156,19 +168,28 @@ public final class TaskListActivity extends Activity {
     private void refresh() {
         if (busy || !PhoneStore.paired(this)) return;
         busy = true;
+        final int ticket = ++work;
         notice.setText(getString(R.string.loading));
         new Thread(() -> {
             try {
                 PhoneStore.Session session = PhoneStore.load(this);
+                if (session == null) throw new Exception(getString(R.string.pair_again));
                 TaskFeed feed = TaskFeed.parse(PinnedClient.tasks(
                     session.address, session.port, session.pin, session.key));
                 runOnUiThread(() -> {
+                    if (!alive(ticket)) return;
                     busy = false;
                     showLive(feed);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
+                    if (!alive(ticket)) return;
                     busy = false;
+                    if (!PhoneStore.paired(this)) {
+                        showHome();
+                        notice.setText(message(e));
+                        return;
+                    }
                     notice.setText(message(e));
                 });
             }
@@ -176,6 +197,10 @@ public final class TaskListActivity extends Activity {
     }
 
     private void showLive(TaskFeed feed) {
+        if (!PhoneStore.paired(this)) {
+            showHome();
+            return;
+        }
         showHome();
         notice.setText(getString(R.string.live_notice));
         if (feed.tasks.isEmpty()) {
@@ -185,16 +210,27 @@ public final class TaskListActivity extends Activity {
         for (TaskFeed.Row task : feed.tasks) {
             addCard(task.title == null ? getString(R.string.untitled) : task.title,
                 task.project == null ? getString(R.string.no_project) : task.project,
-                statusLabel(task.status));
+                statusLabel(task.status),
+                getString(R.string.task_times, shown(task.createdAt), shown(task.startedAt), shown(task.finishedAt)));
         }
     }
 
     private void unpair() {
+        work++;
+        busy = false;
         PhoneStore.clear(this);
         showHome();
     }
 
-    private void addCard(String title, String project, String status) {
+    private boolean alive(int ticket) {
+        return ticket == work && !isFinishing() && !isDestroyed();
+    }
+
+    private String shown(String value) {
+        return value == null ? getString(R.string.time_none) : value;
+    }
+
+    private void addCard(String title, String project, String status, String times) {
         LinearLayout card = column();
         card.setBackgroundColor(CARD);
         card.setPadding(dp(16), dp(12), dp(16), dp(12));
@@ -206,6 +242,7 @@ public final class TaskListActivity extends Activity {
         name.setTypeface(null, Typeface.BOLD);
         card.addView(name);
         card.addView(label(getString(R.string.task_details, project, status), 15, MUTED));
+        if (times != null) card.addView(label(times, 14, MUTED));
     }
 
     private String statusLabel(String status) {
