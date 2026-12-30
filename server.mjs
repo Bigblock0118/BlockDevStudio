@@ -35,6 +35,8 @@ import {chooseTool,findTools,godotGap,launch,openTool,shownFile,TOOLS} from './t
 import {brief,createGodot,hasTemplates,readGame} from './godot.mjs';
 import {backUp,checkUpdate,fetchUpdate} from './updates.mjs';
 import {createMeshy} from './meshy.mjs';
+import {createMedia,MAKERS,SHAPES} from './media.mjs';
+import {createComfy,fillWorkflow,readWorkflow} from './comfy.mjs';
 import {decide,inspect,LICENSES,STATUSES} from './assets.mjs';
 import {badName,keepNote,layOut,notesFor,shareProject} from './hub.mjs';
 import {checkFolder,saveBuild,saved} from './testfolder.mjs';
@@ -87,9 +89,9 @@ process.on('exit',()=>{if(ownsLock){try{releaseLock(lockFile,port);}catch(e){con
 const now=()=>new Date().toISOString();
 function error(message,status=400){return Object.assign(new Error(message),{status});}
 function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
-async function body(req){
+async function body(req,max=128000){
   let chunks=[], size=0;
-  for await(const chunk of req){size+=chunk.length;if(size>128000) throw error('Request is too large',413);chunks.push(chunk);}
+  for await(const chunk of req){size+=chunk.length;if(size>max) throw error('Request is too large',413);chunks.push(chunk);}
   try{return JSON.parse(Buffer.concat(chunks).toString()||'{}');}catch{throw error('Invalid JSON');}
 }
 function textField(v,max=10000){if(typeof v!=='string'||!v.trim()||v.length>max)throw error('Invalid text field');return v.trim();}
@@ -156,7 +158,7 @@ async function lookForUpdate(force){
   const found=await checkUpdate(gh,version);fresh={at:Date.now(),found};return found;
 }
 const updateView=f=>({version,installed,found:f?{newer:f.newer,version:f.version||'',at:f.at||'',notes:f.notes||'',size:f.file?.size||0,problem:f.problem||''}:null,fetching:fetching&&{percent:fetching.percent,error:fetching.error}});
-const inTheWay=()=>[...savings.values()].some(s=>!s.error)?'A test build is being saved. Update when it is done.':running.size?'An agent is working. Update when it is done.':trials.size?'A change is being tried. Update when that is done.':meshy?.busy()?'A Meshy model is being made. Update when it is done.':godot.busy()?'A game is running from the Run and test page. Update when it is done.':'';
+const inTheWay=()=>[...savings.values()].some(s=>!s.error)?'A test build is being saved. Update when it is done.':running.size?'An agent is working. Update when it is done.':trials.size?'A change is being tried. Update when that is done.':meshy?.busy()?'A Meshy model is being made. Update when it is done.':makers?.busy()?'A picture, sound or video is being made. Update when it is done.':godot.busy()?'A game is running from the Run and test page. Update when it is done.':'';
 async function installUpdate(){
   if(!installed||!desktop)throw error('Only the installed desktop app can update itself.',409);if(fetching&&!fetching.error)throw error('The update is already on its way.',409);const wait=inTheWay();if(wait)throw error(wait,409);
   const me=fetching={percent:0,error:''};
@@ -167,6 +169,19 @@ async function installUpdate(){
   }catch(e){me.error=e.message;}})();
 }
 let meshy=null; // Makes 3D models. Set once the saved data is read.
+// ---- Pictures, sound and video. Set once the saved data is read.
+let makers=null;const comfy=createComfy(),flowFile=id=>path.join(dataDir,'workflows',id+'.json');
+const grokExe=()=>{const f=findProviderExecutable(providers.find(p=>p.id==='grok'));return nativeExecutable(f)?f:null;};
+const mediaOff=tool=>tool==='codex'?holdBack('codex'):control(tool).off?MAKERS[tool].name+' is switched off. Switch it on under Settings, Agents.':'';
+async function mediaTools(){
+  const codex=!!resolveCodexLaunch(),grok=!!grokExe(),[local,limit,off]=await Promise.all([comfy.state(),codex?getLimits().then(l=>l.codex,()=>null):null,codex?mediaOff('codex'):'']);
+  return {codex:{found:codex,off,windows:limit?.windows||[],out:!!limit?.out},grok:{found:grok,off:grok?mediaOff('grok'):''},comfy:{found:local.state==='ready',off:'',...local}};
+}
+async function keepMedia(job,type,from){
+  const [root,project]=libraryPlace(job.to),m=MAKERS[job.tool],flow=job.recipe&&job.recipeName?', with '+job.recipeName:'';
+  return saveToLibrary(root,project,{name:job.name+'.'+type,from,madeWith:m.made+flow,source:m.source+flow,license:m.license||job.license||'',about:'Asked for: '+job.prompt+(m.note?'\n\n'+m.note:'')});
+}
+const mediaTold=job=>{if(job.tool==='codex')limits.codex.checkedAt=null;tell(job.status==='done'?{kind:'finished',title:MAKERS[job.tool].name+' made '+job.name,question:'It is in the file library, waiting for your look.',to:'/studio#'+new URLSearchParams({from:'library/'+job.to,kind:job.kind,path:job.paths[0]}),seen:['/studio']}:{kind:'failed',title:MAKERS[job.tool].name+' could not make '+job.name,question:job.error||'',to:'/studio#'+new URLSearchParams({from:'library/'+job.to,kind:job.kind}),seen:['/studio']});};
 // Where the file library of a project is. "everyone" is the one that every shared project may use.
 function libraryPlace(id){
   const vault=hub();if(!vault)throw error('Make the studio vault first. The library is kept inside it.',409);if(id==='everyone')return [vault.path,null];
@@ -787,7 +802,7 @@ async function undoStep(chat,card){
 }
 const staticRoutes={'/search.js':['search.js','text/javascript; charset=utf-8'],'/search.css':['search.css','text/css; charset=utf-8'],'/flow.js':['flow.js','text/javascript; charset=utf-8'],'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/attach.js':['attach.js','text/javascript; charset=utf-8'],'/steps.js':['steps.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 Object.assign(staticRoutes,{'/godot':['godot.html','text/html; charset=utf-8'],'/godot.css':['godot.css','text/css; charset=utf-8'],'/godot.js':['godot.js','text/javascript; charset=utf-8']});
-for(const [name,type] of [['rooms.js','text/javascript'],['rooms.css','text/css'],['review.js','text/javascript']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];
+for(const [name,type] of [['rooms.js','text/javascript'],['rooms.css','text/css'],['review.js','text/javascript'],['make.js','text/javascript'],['synth.js','text/javascript']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];
 Object.assign(staticRoutes,{'/board':['board.html','text/html; charset=utf-8'],'/board.css':['board.css','text/css; charset=utf-8'],'/board.js':['board.js','text/javascript; charset=utf-8']});
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -949,6 +964,25 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&route==='/api/meshy/price')return json(res,200,await meshy.price(textField((await body(req)).prompt,800)));
     if(req.method==='POST'&&route==='/api/meshy/make'){const b=await body(req);if(b.confirm!==true)throw error('Agree to the cost first.');const name=textField(b.name,80);await openLibrary(...libraryPlace(b.to));return json(res,201,await meshy.start({quote:b.quote,credits:b.credits,name,to:b.to}));}
     const made=req.method==='POST'&&route.match(/^\/api\/meshy\/([\w-]+)\/(again|forget)$/);if(made){await meshy[made[2]](made[1]);return json(res,200,{ok:true});}
+    if(req.method==='GET'&&route==='/api/media')return json(res,200,{...(url.searchParams.get('only')==='jobs'?{}:{tools:await mediaTools(),shapes:SHAPES}),recipes:state.recipes||[],jobs:state.media});
+    if(req.method==='POST'&&route==='/api/media/make'){
+      const b=await body(req);if(b.confirm!==true)throw error('Agree to what it uses first.');const name=textField(b.name,80),prompt=textField(b.prompt,2000);oneOf(b.tool,Object.keys(MAKERS));await openLibrary(...libraryPlace(b.to));
+      const off=await mediaOff(b.tool);if(off)throw error(off,409);let first=null,r=null;
+      if(b.tool==='comfy'){r=(state.recipes||[]).find(r=>r.id===b.recipe);if(!r||r.kind!==b.kind)throw error('Choose a workflow first.');}
+      if(b.first){if(b.tool!=='grok'||b.kind!=='video')throw error('Only a Grok video can start from a picture.');const found=await vaultFile(await shownFolder(b.first.from),b.first.path);if(found?.kind!=='picture'||!/\.(png|jpe?g|webp)$/i.test(found.file))throw error('A video can start only from a PNG, JPG or WebP picture.');first=found.file;}
+      const job=await makers.start({tool:b.tool,kind:b.kind,prompt,name,to:b.to,shape:b.shape,clear:b.clear===true,seconds:b.seconds,recipe:r?.id||null,recipeName:r?.name||'',license:r?.license||'',first});return json(res,201,job);
+    }
+    // A workflow made in ComfyUI. It is read first, so the person can say which box takes their words.
+    if(req.method==='POST'&&route==='/api/media/workflow'){
+      const {text,name,box,kind,license}=await body(req,2e6),read=readWorkflow(textField(text,2e6));if(name===undefined)return json(res,200,{boxes:read.boxes,box:read.box,kind:read.kind});
+      const title=textField(name,60);if(!read.boxes.some(b=>b.id===box))throw error('Choose which box takes your words.');oneOf(kind,MAKERS.comfy.kinds);oneOf(license,['',...Object.keys(LICENSES)]);if((state.recipes||[]).length>=50)throw error('That is the most workflows the app keeps. Remove one first.',409);
+      const id=randomUUID();await mkdir(path.dirname(flowFile(id)),{recursive:true});await writeFile(flowFile(id),JSON.stringify(read.flow),{mode:0o600});(state.recipes||=[]).push({id,name:title,box,kind,license});await save();return json(res,201,{id});
+    }
+    const making=req.method==='POST'&&route.match(/^\/api\/media\/([\w-]+)\/(stop|forget|drop)$/);
+    if(making){
+      if(making[2]!=='drop'){await makers[making[2]](making[1]);return json(res,200,{ok:true});}
+      const at=(state.recipes||[]).findIndex(r=>r.id===making[1]);if(at<0)throw error('That workflow is not in the list.',404);state.recipes.splice(at,1);await rm(flowFile(making[1]),{force:true});await save();return json(res,200,{ok:true});
+    }
     // One library file: what is known about it, and what a person decides.
     const asset=req.method==='POST'&&route.match(/^\/api\/asset\/([\w-]+)(\/decide)?$/);
     if(asset){
@@ -1170,7 +1204,9 @@ server.on('error',e=>{
   if(server.listening)server.close();
 });
 server.listen(port,host,async()=>{
-  try {await initialize();meshy=createMeshy({dir:path.join(dataDir,'meshy'),jobs:state.makes||=[],save,keep:(job,from)=>{const [root,project]=libraryPlace(job.to);return saveToLibrary(root,project,{name:job.name+'.glb',from,madeWith:'Meshy, for '+job.credits+' credits',source:'Meshy',about:'Asked for: '+job.prompt});}});if(state.makes.length)await meshy.resume();ready=true;void sayAround();}
+  try {await initialize();meshy=createMeshy({dir:path.join(dataDir,'meshy'),jobs:state.makes||=[],save,keep:(job,from)=>{const [root,project]=libraryPlace(job.to);return saveToLibrary(root,project,{name:job.name+'.glb',from,madeWith:'Meshy, for '+job.credits+' credits',source:'Meshy',about:'Asked for: '+job.prompt});}});if(state.makes.length)await meshy.resume();
+    makers=createMedia({dir:path.join(dataDir,'media'),jobs:state.media||=[],save,keep:keepMedia,codex:resolveCodexLaunch,grok:grokExe,comfy,told:mediaTold,
+      recipe:async job=>{const r=(state.recipes||[]).find(r=>r.id===job.recipe),text=r&&await readFile(flowFile(r.id),'utf8').catch(()=>null);if(!text)throw error('This workflow was removed. Add it again.',409);return fillWorkflow(JSON.parse(text),r.box,job.prompt);}});await makers.resume();ready=true;void sayAround();}
   catch(e){console.error('BlockDevStudio could not start: '+e.message);process.exitCode=1;server.close();return;}
   desktop?.postMessage({type:'ready',theme:settings().theme});
   console.log('BlockDevStudio: '+origin+'\nKeep this terminal open. Press Ctrl+C to stop.');
@@ -1178,6 +1214,6 @@ server.listen(port,host,async()=>{
 });
 // Tells the others at once that this computer is leaving.
 function sayBye(){const v=hub(),me=state.me;if(v&&me?.told)try{const f=teamFile(v.path,me.id),r=JSON.parse(readFileSync(f,'utf8'));writeFileSync(f,JSON.stringify({...r,at:now(),off:true,work:[],edits:[]}));}catch{}}
-function shutdown(){sayBye();meshy?.stop();for(const r of running.values())r.controller.abort();for(const t of trials.values())t.abort();godot.stopAll();presence.stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();}
+function shutdown(){sayBye();meshy?.stop();makers?.close();for(const r of running.values())r.controller.abort();for(const t of trials.values())t.abort();godot.stopAll();presence.stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();}
 for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.on(sig,shutdown);
 desktop?.on('message',e=>{if(e.data==='stop')shutdown();if(e.data?.type==='picked')picking?.(typeof e.data.path==='string'?e.data.path:'');});
