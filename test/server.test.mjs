@@ -18,6 +18,7 @@ test('local server rejects cross-origin requests, queues and executes a mocked r
   cat >/dev/null
   printf '%s\\n' '{"type":"item.completed","item":{"type":"error","message":"Mock notice"}}'
   printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"Mock audit completed."}}'
+  printf '%s\\n' '{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":7}}'
   `,{mode:0o755});
   const claudeArgs=JSON.stringify(['--safe-mode','--print','--input-format','text','--output-format','stream-json','--verbose','--permission-mode','plan','--tools','Read,Glob,Grep','--disallowedTools','mcp__*','--strict-mcp-config','--no-chrome','--no-session-persistence']);
   await writeFile(path.join(bin,'claude'),`#!${process.execPath}
@@ -28,8 +29,9 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
   let prompt='';process.stdin.on('data',x=>prompt+=x);process.stdin.on('end',()=>{
     if(!prompt.includes('Review repository'))process.exit(8);
     console.error('SENSITIVE_MOCK_STDERR');
-    console.log(JSON.stringify({type:'assistant',message:{content:[{type:'text',text:'Interim'}]}}));
-    console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:'Mock Claude review completed.'}));
+    console.log(JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',name:'Read',input:{file_path:process.cwd()+'/src/player.gd'}}]}}));
+    setTimeout(()=>{
+    console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:'Mock Claude review completed.',usage:{input_tokens:5,cache_creation_input_tokens:20,cache_read_input_tokens:75,output_tokens:9}}));},600);
   });
 }else process.exit(9);
 `,{mode:0o755});
@@ -59,13 +61,17 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     assert.equal((await request('/api/tasks/'+task.id+'/run','POST',{confirm:true})).status,200);
     let result;
     for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,100));result=await (await request('/api/state')).json();if(result.state.tasks[0].status==='completed')break;}
-    assert.equal(result.state.tasks[0].status,'completed');assert.match(result.state.tasks[0].answer,/Mock audit completed/);assert.match(result.state.tasks[0].log,/Codex reported: Mock notice/);
+    assert.equal(result.state.tasks[0].status,'completed');assert.match(result.state.tasks[0].answer,/Mock audit completed/);assert.match(result.state.tasks[0].log,/Codex reported: Mock notice/);assert.deepEqual(result.state.tasks[0].usage,{input:100,cached:40,output:7});
     const claudeResponse=await request('/api/tasks','POST',{title:'Claude test',prompt:'Review repository',provider:'claude',projectId:p.id});
     assert.equal(claudeResponse.status,201);const claude=await claudeResponse.json();
     assert.equal((await request('/api/tasks/'+claude.id+'/run','POST',{})).status,400);
     assert.equal((await request('/api/tasks/'+claude.id+'/run','POST',{confirm:true})).status,200);
-    for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,100));result=await (await request('/api/state')).json();if(result.state.tasks[0].status==='completed')break;}
+    let seen=null;
+    for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,100));result=await (await request('/api/state')).json();if(result.activity?.kind==='read')seen=result.activity;if(result.state.tasks[0].status==='completed')break;}
     assert.equal(result.state.tasks[0].status,'completed');assert.equal(result.state.tasks[0].answer,'Mock Claude review completed.');
+    assert.equal(seen?.detail,path.join('src','player.gd'));assert.equal(result.activity,null);
+    assert.deepEqual(result.state.tasks[0].usage,{input:100,cached:75,output:9});
+    for(const page of ['/live','/live.css','/live.js','/office.js'])assert.equal((await fetch(url+page)).status,200);
     assert.doesNotMatch(JSON.stringify(result),/SENSITIVE_MOCK/);
     await stop();await launch();
     ({token}=await (await fetch(url+'/api/bootstrap')).json());result=await (await request('/api/state')).json();assert.equal(result.state.tasks[0].status,'completed');
@@ -76,7 +82,7 @@ test('Ollama discovery and stream completion via mock local endpoint', async t=>
   const mock=http.createServer(async(req,res)=>{
     res.setHeader('Content-Type','application/json');
     if(req.url==='/api/tags')return res.end(JSON.stringify({models:[{name:'mock:9b',size:123},{name:'mock:cloud',size:0}]}));
-    if(req.url==='/api/chat'){let data='';for await(const c of req)data+=c;assert.equal(JSON.parse(data).model,'mock:9b');res.write('{"message":{"content":"Mock "},"done":false}\n');return res.end('{"message":{"content":"local response"},"done":true}\n');}
+    if(req.url==='/api/chat'){let data='';for await(const c of req)data+=c;assert.equal(JSON.parse(data).model,'mock:9b');res.write('{"message":{"content":"Mock "},"done":false}\n');return res.end('{"message":{"content":"local response"},"done":true,"prompt_eval_count":12,"eval_count":3}\n');}
     res.statusCode=404;res.end();
   });
   const bound=await new Promise(resolve=>{mock.once('error',()=>resolve(false));mock.listen(11434,'127.0.0.1',()=>resolve(true));});
@@ -104,7 +110,7 @@ test('Ollama discovery and stream completion via mock local endpoint', async t=>
     assert.equal((await req('/api/tasks/'+task.id+'/run','POST',{confirm:true})).status,200);
     let result;
     for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,100));result=await (await req('/api/state')).json();if(result.state.tasks[0].status==='completed')break;}
-    assert.equal(result.state.tasks[0].answer,'Mock local response');assert.equal(result.state.tasks[0].status,'completed');
+    assert.equal(result.state.tasks[0].answer,'Mock local response');assert.deepEqual(result.state.tasks[0].usage,{input:12,cached:0,output:3});assert.equal(result.state.tasks[0].status,'completed');
   }finally{child.kill();await new Promise(r=>child.once('close',r));await new Promise(r=>mock.close(r));await rm(tmp,{recursive:true,force:true});}
 });
 

@@ -56,6 +56,19 @@ async function gitInfo(dir){
   }catch{return {available:false,branch:null,dirty:null};}
 }
 function append(task,chunk){task.log=(task.log+chunk).slice(-MAX_LOG);}
+// What the agent is doing now. Kept in memory only, never written to disk.
+function setActivity(task,kind,detail=''){if(active?.id===task.id)active.activity={kind,detail:String(detail).replace(/\s+/g,' ').slice(0,160)};}
+// input includes cached tokens for every provider.
+function addUsage(task,{input,cached,output}){
+  const n=v=>Number.isFinite(v)&&v>0?Math.round(v):0,u=task.usage||{input:0,cached:0,output:0};
+  task.usage={input:u.input+n(input),cached:u.cached+n(cached),output:u.output+n(output)};
+}
+function codexActivity(task,item){
+  if(item?.type==='command_execution')setActivity(task,'run',item.command||'');
+  else if(item?.type==='file_change')setActivity(task,'write');
+  else if(item?.type==='agent_message')setActivity(task,'write','a response');
+  else setActivity(task,'think');
+}
 async function startTask(task){
   if(active)throw error('One agent is already running. Wait or cancel it.',409);
   if(task.status!=='queued')throw error('Only queued tasks can run',409);
@@ -76,7 +89,7 @@ async function startTask(task){
   }
   if(active||task.status!=='queued'||!state.tasks.includes(task))throw error('Task state changed; try again.',409);
   const controller=new AbortController();
-  active={id:task.id,controller};
+  active={id:task.id,controller,activity:{kind:'think',detail:''}};
   task.status='running';task.startedAt=now();task.log='';task.answer='';task.finishedAt=null;
   try {await save();}
   catch(e){active=null;task.status='failed';task.finishedAt=now();append(task,'Task was not started because it could not be saved: '+e.message+'\n');throw e;}
@@ -94,7 +107,9 @@ async function executeTask(task,project,exe,controller){
         buffer+=s;
         let i;while((i=buffer.indexOf('\n'))>=0){
           const line=buffer.slice(0,i);buffer=buffer.slice(i+1);
-          try{const e=JSON.parse(line);if(e.type==='item.completed'&&e.item?.type==='agent_message'){task.answer=(task.answer+'\n'+e.item.text).trim().slice(-MAX_LOG);append(task,'Assistant response received.\n');}
+          try{const e=JSON.parse(line);if(e.type==='item.started')codexActivity(task,e.item);if(e.type==='item.completed')setActivity(task,'think');
+          if(e.type==='turn.completed'&&e.usage)addUsage(task,{input:e.usage.input_tokens,cached:e.usage.cached_input_tokens,output:e.usage.output_tokens});
+          if(e.type==='item.completed'&&e.item?.type==='agent_message'){task.answer=(task.answer+'\n'+e.item.text).trim().slice(-MAX_LOG);append(task,'Assistant response received.\n');}
           else if(e.item?.type==='error')append(task,'Codex reported: '+(e.item.message||JSON.stringify(e.item))+'\n');
           else if(e.type==='item.started'||e.type==='item.completed'){append(task,e.type+' · '+(e.item?.type||'event')+'\n');}
           else if(e.type==='error'||e.type==='turn.failed'){append(task,JSON.stringify(e)+'\n');}
@@ -110,23 +125,25 @@ async function executeTask(task,project,exe,controller){
       if(!task.answer&&!controller.signal.aborted)throw Error('Codex finished without a response. Check its sign-in and the events above.');
     } else if(task.provider==='claude'){
       await runClaudeReview(exe,project.path,task.prompt,controller.signal,{
-        progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);}
+        progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
+        activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u)
       });
     } else {
+      setActivity(task,'write','a response');
       const response=await fetch(OLLAMA+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:task.model,messages:[{role:'system',content:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:task.prompt}],stream:true,options:{num_ctx:32768}}),signal:controller.signal,redirect:'error'});
       if(!response.ok)throw Error('Ollama returned '+response.status);
       let buffer='';const decoder=new TextDecoder();
       for await(const chunk of response.body){
         buffer+=decoder.decode(chunk,{stream:true});
-        let i;while((i=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,i).trim();buffer=buffer.slice(i+1);if(!line)continue;const event=JSON.parse(line);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);if(event.done)append(task,'Model completed.\n');}
+        let i;while((i=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,i).trim();buffer=buffer.slice(i+1);if(!line)continue;const event=JSON.parse(line);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);if(event.done){append(task,'Model completed.\n');addUsage(task,{input:event.prompt_eval_count,output:event.eval_count});}}
       }
-      buffer+=decoder.decode();if(buffer.trim()){const event=JSON.parse(buffer);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);}
+      buffer+=decoder.decode();if(buffer.trim()){const event=JSON.parse(buffer);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);if(event.done)addUsage(task,{input:event.prompt_eval_count,output:event.eval_count});}
     }
     task.status=controller.signal.aborted?'cancelled':'completed';
   }catch(e){task.status=controller.signal.aborted?'cancelled':'failed';append(task,e.message+'\n');}
   finally{task.finishedAt=now();active=null;await save().catch(e=>console.error('Failed to save task',e));}
 }
-const staticRoutes={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8']};
+const staticRoutes={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('X-Frame-Options','DENY');
@@ -140,7 +157,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&staticRoutes[route]){const [name,mime]=staticRoutes[route];res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store'});return res.end(await readFile(path.join(base,'public',name)));}
     if(req.method==='GET'&&route==='/api/bootstrap')return json(res,200,{token,state,active:active?.id||null});
     if(!route.startsWith('/api/')||req.headers['x-forge-token']!==token)throw error('Unauthorized',403);
-    if(req.method==='GET'&&route==='/api/state')return json(res,200,{state,active:active?.id||null});
+    if(req.method==='GET'&&route==='/api/state')return json(res,200,{state,active:active?.id||null,activity:active?.activity||null});
     if(req.method==='GET'&&route==='/api/providers')return json(res,200,await detect());
     if(req.method==='GET'&&route==='/api/project-status'){const p=state.projects.find(p=>p.id===url.searchParams.get('id'));if(!p)throw error('Project not found',404);return json(res,200,await gitInfo(p.path));}
     if(req.method==='POST'&&route==='/api/projects'){

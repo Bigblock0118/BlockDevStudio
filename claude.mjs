@@ -1,4 +1,5 @@
 import {execFile, spawn} from 'node:child_process';
+import path from 'node:path';
 import {promisify} from 'node:util';
 import {killTree} from './processes.mjs';
 const exec=promisify(execFile);
@@ -34,7 +35,7 @@ export async function checkClaudeSubscription(executable,cwd,env=process.env,sig
   if(!subscriptionStatus(status))throw Error('Claude did not report a first-party subscription login. No model request was started.');
 }
 
-export async function runClaudeReview(executable,cwd,prompt,signal,{progress,answer},env=process.env) {
+export async function runClaudeReview(executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{}},env=process.env) {
   await checkClaudeSubscription(executable,cwd,env,signal);
   if(signal.aborted)return;
   progress('Claude reported a first-party subscription login. Starting plan-mode review.\n');
@@ -52,8 +53,17 @@ export async function runClaudeReview(executable,cwd,prompt,signal,{progress,ans
   function handle(line){
     if(!line.trim())return;
     let event;try{event=JSON.parse(line);}catch{return;}
-    if(event.type==='assistant')progress('Claude response or read-tool event received.\n');
+    if(event.type==='assistant'){
+      progress('Claude response or read-tool event received.\n');
+      const blocks=Array.isArray(event.message?.content)?event.message.content:[],tool=blocks.findLast(b=>b?.type==='tool_use');
+      if(tool){
+        const target=tool.input?.file_path||tool.input?.pattern||'';
+        activity('read',typeof target==='string'?(path.isAbsolute(target)?path.relative(cwd,target):target):'');
+      }else activity(blocks.some(b=>b?.type==='text')?'write':'think',blocks.some(b=>b?.type==='text')?'a response':'');
+    }
     if(event.type==='result'){
+      const u=event.usage;
+      if(u)usage({input:(u.input_tokens||0)+(u.cache_creation_input_tokens||0)+(u.cache_read_input_tokens||0),cached:u.cache_read_input_tokens,output:u.output_tokens});
       if(event.is_error!==false||event.subtype!=='success'||typeof event.result!=='string'){
         errorResult=true;return;
       }

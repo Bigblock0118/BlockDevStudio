@@ -29,6 +29,12 @@ Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local
 
 The launcher accepts native CLI executables or the official Codex npm JavaScript entrypoint, invoked through the current Node executable with a fixed argument array. Windows .cmd/.bat wrappers are never executed. Automatic Windows discovery checks the confirmed Claude, Antigravity and standalone Copilot locations plus the standard Codex installation and npm directories before or alongside PATH. It does not change PATH or sign-in settings. This release uses your actual existing Codex configuration, does **not** change it, and does not infer or enforce subscription billing versus API billing. Verify routing and account settings before every first run. Read-only is the requested Codex sandbox; verify its support on your platform. Existing Codex configuration and tools can have additional capabilities, so review those settings before using it on sensitive projects. Never enter secrets into prompts.
 
+## Live agents page
+
+Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. Each project is a pixel-art room. Agents stand at the shelves when reading files, at the terminal rack when running commands, at a desk when thinking or writing, and on the couch for ten minutes after they finish. Queued tasks are notes on the board.
+
+The Usage section adds up the tokens that Claude, Codex and Ollama report for tasks started here. It does not cover work done in other apps or the remaining allowance of a subscription, and tasks from before this page existed have no numbers. What an agent is doing right now is kept in memory only. One task runs at a time, so for now at most one agent is working.
+
 ## Not implemented yet
 
 Separate Claude/Ollama execution, Antigravity, GitHub Copilot, Cursor and Grok execution adapters; approval prompts beyond the initial task launch; Git worktree creation, PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.

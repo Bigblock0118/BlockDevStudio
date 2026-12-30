@@ -36,6 +36,8 @@
 - [ ] Scoped Obsidian knowledge access and per-provider sharing controls.
 - [ ] Game-specific task templates: graphics, animation, progression, multiplayer, QA.
 - [ ] Resource-aware scheduling and local GPU telemetry.
+- [x] Live agents page: a room per project, current activity, and token usage by agent and project.
+- [ ] Several agents at once, agents waiting for an answer, and sessions started outside BlockDevStudio.
 
 ## Milestone 4 — distribution
 - [ ] Standalone Windows installer, updates and first-run onboarding.
