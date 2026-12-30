@@ -17,7 +17,7 @@ export const providers = [
 ];
 export function findCommand(names, env=process.env, win=process.platform==='win32') {
   const suffixes=win?['.exe','.com','.cmd','.bat']:[''];
-  for(const name of names) for(const dir of (env.PATH||env.Path||'').split(path.delimiter)) {
+  for(const name of names) for(const dir of [...(env.PATH||env.Path||'').split(path.delimiter),...(win&&env.LOCALAPPDATA?[path.join(env.LOCALAPPDATA,'Microsoft','WinGet','Links')]:[])]) {
     if(!dir) continue;
     for(const suffix of suffixes) {
       const candidate=path.resolve(dir.replace(/^"|"$/g,''),name+suffix);
@@ -75,7 +75,9 @@ export function resolveCodexLaunch(env=process.env, win=process.platform==='win3
   try {
     const manifest=JSON.parse(readFileSync(path.join(pkg,'package.json'),'utf8'));
     if(manifest.name!=='@openai/codex'||!['bin/codex.js','./bin/codex.js'].includes(manifest.bin?.codex)||!statSync(entry).isFile())return null;
-    return {command:process.execPath,prefix:[entry],kind:'npm'};
+    // Inside the desktop app this program is not Node, so use the installed one.
+    const node=process.versions.electron?findCommand(['node'],env,win):process.execPath;
+    return nativeExecutable(node)?{command:node,prefix:[entry],kind:'npm'}:null;
   } catch {return null;}
 }
 export async function detect() {

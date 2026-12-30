@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Set up BlockDevStudio</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="live.css"><link rel="stylesheet" href="setup.css"></head>
+<body><header><div><h1>Set up</h1><p>Add your projects, connect your agents and decorate the building.</p></div><nav id="back"><a href="/live">See the building</a><a href="/">Back to dashboard</a></nav></header>
+<p id="sample" hidden></p><p id="notice" role="alert" hidden></p>
+<main>
+<section id="projects"><h2>Projects</h2><div id="mine"></div>
+<div id="add"><h3>Add a project</h3><div id="ways"><button id="pick" class="go" type="button" hidden>Choose a folder</button><form id="by-path"><input id="path" placeholder="Paste a folder path" aria-label="Folder path" required maxlength="2000"><button type="submit">Add</button></form></div>
+<div class="found-head"><h4>Found on this computer</h4><input id="filter" type="search" placeholder="Filter" aria-label="Filter found projects"></div><div id="found"><p class="note">Looking for Git projects.</p></div></div></section>
+<section id="agents"><h2>Agents</h2><div id="agent-list"><p class="note">Checking your agents.</p></div></section>
+<section id="look"><h2>Building style</h2><div class="split"><div class="scroll"><div id="stage"><canvas id="preview" role="img" aria-label="Preview of your building"></canvas></div></div><div id="options"></div></div></section>
+</main><script src="office.js"></script><script src="setup.js"></script></body></html>

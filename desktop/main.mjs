@@ -1,0 +1,88 @@
+// The desktop window around the local server. The page gets no Electron access.
+import {app,BrowserWindow,Menu,Notification,dialog,session,shell,utilityProcess} from 'electron';
+import {mkdirSync} from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {copyState,hasState,isAppPage,isWebLink} from './rules.mjs';
+const root=path.join(path.dirname(fileURLToPath(import.meta.url)),'..');
+// A copy run from source keeps using its own data folder, like the browser version.
+const dataDir=process.env.FORGE_DATA_DIR||(app.isPackaged?path.join(app.getPath('userData'),'data'):path.join(root,'.forge-data'));
+let win=null,server=null,origin='',busy=false,closing=false,stderr='';
+
+const free=port=>new Promise(resolve=>{const s=net.createServer();s.once('error',()=>resolve(0));s.listen(port,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p));});});
+const go=route=>{if(win&&origin)win.loadURL(origin+route);};
+const show=()=>{if(!win)return;if(win.isMinimized())win.restore();win.show();win.focus();};
+
+function startServer(port){
+  return new Promise((resolve,reject)=>{
+    server=utilityProcess.fork(path.join(root,'server.mjs'),[],{env:{...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:dataDir},cwd:app.getPath('home'),stdio:['ignore','ignore','pipe'],serviceName:'BlockDevStudio server'});
+    server.stderr.on('data',s=>{stderr=(stderr+s).slice(-2000);});
+    server.on('message',m=>{
+      if(m?.type==='ready')resolve();
+      if(m?.type==='busy')busy=m.busy===true;
+      if(m?.type==='waiting')tell(m);
+      if(m?.type==='pick')dialog.showOpenDialog(win,{title:'Choose a project folder',properties:['openDirectory']}).then(r=>r.filePaths[0]||'',()=>'').then(path=>server?.postMessage({type:'picked',path}));
+    });
+    server.once('exit',()=>{server=null;busy=false;reject(Error(stderr.trim()||'The local server stopped.'));if(!closing&&origin)failed(stderr.trim()||'The local server stopped.');});
+  });
+}
+// Stop the server first, so a running agent ends with it.
+function stopServer(){
+  return new Promise(resolve=>{
+    if(!server)return resolve();
+    const child=server,timer=setTimeout(()=>child.kill(),5000);
+    child.once('exit',()=>{clearTimeout(timer);resolve();});child.postMessage('stop');
+  });
+}
+function failed(message){dialog.showErrorBox('BlockDevStudio had to stop',message);app.quit();}
+function tell({title,question,id}){
+  if(!win||win.isFocused()&&win.webContents.getURL().includes('/live'))return;
+  win.flashFrame(true);if(!Notification.isSupported())return;
+  const n=new Notification({title:String(title).slice(0,100),body:String(question).slice(0,240)});
+  n.on('click',()=>{show();go('/live');win.webContents.once('did-finish-load',()=>go('/live#'+encodeURIComponent(id)));});n.show();
+}
+function menu(){
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {label:'File',submenu:[{label:'Open data folder',click:()=>shell.openPath(dataDir)},{type:'separator'},{role:'quit'}]},
+    {label:'Edit',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},
+    {label:'Go',submenu:[{label:'Dashboard',accelerator:'CmdOrCtrl+1',click:()=>go('/')},{label:'Live agents',accelerator:'CmdOrCtrl+2',click:()=>go('/live')},{label:'Toolbox',accelerator:'CmdOrCtrl+3',click:()=>go('/toolbox')},{label:'Set up',accelerator:'CmdOrCtrl+4',click:()=>go('/setup')}]},
+    {label:'View',submenu:[{role:'reload'},{type:'separator'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'},...(app.isPackaged?[]:[{role:'toggleDevTools'}])]}
+  ]));
+}
+// The first start of the installed app can bring over projects and tasks from the browser version.
+async function firstStart(){
+  if(!app.isPackaged||process.env.FORGE_DATA_DIR||hasState(dataDir))return;
+  for(;;){
+    const {response}=await dialog.showMessageBox({type:'question',title:'BlockDevStudio',message:'Bring over your projects and tasks?',detail:'If you used BlockDevStudio in the browser, choose the folder you ran it from. Your old copy stays as it is.',buttons:['Choose folder','Start fresh'],defaultId:0,cancelId:1,noLink:true});
+    if(response!==0)return;
+    const pick=await dialog.showOpenDialog({title:'Choose the old BlockDevStudio folder',properties:['openDirectory','showHiddenFiles']});
+    if(pick.canceled)continue;
+    try{const n=copyState(pick.filePaths[0],dataDir);await dialog.showMessageBox({message:'Brought over '+n.projects+' projects and '+n.tasks+' tasks.',buttons:['Open BlockDevStudio']});return;}
+    catch(e){await dialog.showMessageBox({type:'warning',message:'That folder did not work',detail:e.message,buttons:['OK']});}
+  }
+}
+async function start(){
+  menu();session.defaultSession.setPermissionRequestHandler((_,__,done)=>done(false));session.defaultSession.setPermissionCheckHandler(()=>false);
+  await firstStart();mkdirSync(dataDir,{recursive:true});
+  const port=await free(4317)||await free(0);await startServer(port);origin='http://127.0.0.1:'+port;
+  win=new BrowserWindow({width:1440,height:940,minWidth:420,minHeight:500,show:false,backgroundColor:'#101214',title:'BlockDevStudio',icon:path.join(root,'desktop','icon.png'),webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false}});
+  win.once('ready-to-show',()=>win.show());win.on('focus',()=>win.flashFrame(false));
+  win.on('close',e=>{
+    if(closing||!busy)return;
+    if(dialog.showMessageBoxSync(win,{type:'question',message:'An agent is still working',detail:'Closing BlockDevStudio stops its task.',buttons:['Keep open','Stop and close'],defaultId:0,cancelId:0,noLink:true})===0)e.preventDefault();
+  });
+  win.on('closed',()=>{win=null;});await win.loadURL(origin+'/');
+}
+app.on('web-contents-created',(_,page)=>{
+  page.setWindowOpenHandler(({url})=>{if(isWebLink(url))setImmediate(()=>shell.openExternal(url));return {action:'deny'};});
+  const guard=(e,url)=>{if(!isAppPage(url,origin))e.preventDefault();};
+  page.on('will-navigate',guard);page.on('will-redirect',guard);page.on('will-attach-webview',e=>e.preventDefault());
+});
+if(!app.requestSingleInstanceLock())app.quit();
+else{
+  app.setAppUserModelId('com.bigblock.blockdevstudio');
+  app.on('second-instance',show);app.on('window-all-closed',()=>app.quit());
+  app.on('will-quit',e=>{if(closing)return;closing=true;if(server){e.preventDefault();stopServer().then(()=>app.quit());}});
+  app.whenReady().then(start).catch(e=>{closing=true;dialog.showErrorBox('BlockDevStudio could not start',e.message);stopServer().then(()=>app.exit(1));});
+}

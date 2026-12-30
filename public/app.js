@@ -63,9 +63,6 @@ function render(){
 }
 async function action(t,a,body={}){try{await api('/api/tasks/'+t.id+'/'+a,'POST',body);selectedTask=a==='delete'?'':t.id;await poll();render();}catch(e){notify(e.message);}}
 async function poll(){if(pollBusy)return;pollBusy=true;try{const result=await api('/api/state');const changed=JSON.stringify(state)!==JSON.stringify(result.state)||active!==result.active;state=result.state;active=result.active;if(changed)render();}catch(e){notify(e.message);}finally{pollBusy=false;}}
-$('new-project').onclick=()=>$('project-dialog').showModal();
-$('close-dialog').onclick=()=>$('project-dialog').close();
-$('project-form').onsubmit=async e=>{e.preventDefault();try{const p=await api('/api/projects','POST',{name:$('project-name').value,path:$('project-path').value});projectId=p.id;const result=await api('/api/state');state=result.state;renderProjects();await gitStatus();$('project-dialog').close();e.target.reset();}catch(err){notify(err.message);}};
 $('task-form').onsubmit=async e=>{e.preventDefault();try{const t=await api('/api/tasks','POST',{title:$('task-title').value,prompt:$('prompt').value,projectId,provider:$('provider').value,model:$('model').value});selectedTask=t.id;$('task-title').value='';$('prompt').value='';await poll();notify('Task added. Use Run when you are ready.');}catch(err){notify(err.message);}};
 $('project-select').onchange=()=>{projectId=$('project-select').value;gitStatus();};
 $('provider').onchange=setAgent;

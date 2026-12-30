@@ -101,6 +101,12 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     assert.deepEqual(result.state.tasks[0].usage,{input:100,cached:75,output:9});
     for(const page of ['/live','/live.css','/live.js','/office.js'])assert.equal((await fetch(url+page)).status,200);
     assert.doesNotMatch(JSON.stringify(result),/SENSITIVE_MOCK/);
+    // Projects can be restyled, renamed and moved, and only known looks are saved.
+    const edit=async(what,data)=>(await request('/api/projects/'+p.id+'/'+what,'POST',data)).status;
+    assert.equal(await edit('update',{name:'Renamed',style:'cabin',layout:'files-top-flip'}),200);assert.equal(await edit('update',{style:'<b>'}),400);assert.equal(await edit('move',{by:-1}),200);
+    assert.equal((await request('/api/look','POST',{sky:'day',office:'castle'})).status,200);assert.equal((await request('/api/look','POST',{sky:'x'})).status,400);
+    result=await (await request('/api/state')).json();assert.deepEqual([result.state.projects[0].name,result.state.projects[0].style,result.state.look],['Renamed','cabin',{sky:'day',office:'castle'}]);
+    assert.equal((await request('/api/projects/pick','POST',{})).status,501);assert.equal((await request('/api/agents/claude/install','POST',{})).status,400);
     // Both agents ask, wait, and carry on with the answer. An answer given while another agent works is queued.
     const make=async(provider,prompt)=>{const t=await (await request('/api/tasks','POST',{title:provider,prompt,provider,projectId:p.id})).json();assert.equal((await request('/api/tasks/'+t.id+'/run','POST',{confirm:true})).status,200);return t.id;};
     const until=async(id,...want)=>{let t;for(let i=0;i<60;i++){t=(await (await request('/api/state')).json()).state.tasks.find(t=>t.id===id);if(want.includes(t.status))return t;await new Promise(r=>setTimeout(r,100));}assert.fail('Task stayed '+t.status+': '+t.log);};
@@ -120,6 +126,9 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     assert.equal((await request('/api/tasks/'+broken+'/answer','POST',{text:'x'})).status,409);assert.equal((await request('/api/tasks/'+broken+'/delete','POST',{})).status,200);
     await stop();await launch();
     ({token}=await (await fetch(url+'/api/bootstrap')).json());result=await (await request('/api/state')).json();assert.equal(result.state.tasks[0].status,'completed');
+    await request('/api/tasks','POST',{title:'open',prompt:'x',provider:'codex',projectId:p.id});assert.equal((await request('/api/projects/'+p.id+'/remove','POST',{})).status,409);
+    result=await (await request('/api/state')).json();await request('/api/tasks/'+result.state.tasks[0].id+'/delete','POST',{});
+    assert.equal((await request('/api/projects/'+p.id+'/remove','POST',{})).status,200);assert.deepEqual((await (await request('/api/state')).json()).state.projects,[]);
   }finally{await stop();await rm(tmp,{recursive:true,force:true});}
 });
 test('Ollama discovery and stream completion via mock local endpoint', async t=>{
