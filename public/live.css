@@ -16,6 +16,7 @@ article{background:var(--panel);border:1px solid var(--line);border-radius:12px;
 .tag::after{content:'';position:absolute;inset:100% -4px auto;height:52px}
 .tag span{display:block;padding:1px 6px;border-radius:4px;background:#0b0d0fd9;color:#fff;font:600 13px/1.4 Inter,'Segoe UI',system-ui,sans-serif;white-space:nowrap}
 .tag.sub{z-index:1}.tag.sub::after{height:28px}.tag.sub span{visibility:hidden}.tag.sub:hover span,.tag.sub:focus-visible span,.tag.sub.on span{visibility:visible}
+.tag.tight span{visibility:hidden}.tag.tight:hover,.tag.tight:focus-visible{z-index:4}.tag.tight:hover span,.tag.tight:focus-visible span{visibility:visible}
 .tag.on{z-index:2}.tag.on span{background:#e9a35c;color:#20160e}
 .tag.out{z-index:3}.tag.out span{background:#8e2718;color:#fff}
 #out{display:grid;gap:10px;width:min(var(--page),100%);margin:0 auto 14px;padding-inline:max(16px,2.5vw);grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
