@@ -84,6 +84,8 @@ let typing;$('find').oninput=()=>{clearTimeout(typing);typing=setTimeout(()=>{sh
   if(window.VaultSample){$('sample').hidden=false;$('back').hidden=true;$('sample').textContent=VaultSample.label;api=VaultSample.api;fileUrl=VaultSample.file;}
   else{let token='';fileUrl=(id,p)=>'/vault-files/'+id+'?path='+encodeURIComponent(p);api=async(url,b)=>{if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;const res=await fetch(url,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,...(b?{'Content-Type':'application/json'}:{})},body:b?JSON.stringify(b):undefined}),data=await res.json();if(!res.ok)throw Error(data.error||'That did not work.');return data;};}
   try{await refresh();}catch{say('BlockDevStudio is not responding. Check that it is still running.');return;}
-  if(vaults.length)pick(vaults.find(v=>v.id===location.hash.slice(1))||vaults.find(v=>v.id===hub)||vaults[0]);else adding(true);
+  // An address may name one file: the vault, a slash, then the path.
+  const asked=async()=>{const [id,file]=location.hash.slice(1).split('/'),v=vaults.find(v=>v.id===id);if(!v||!file)return false;let want='';try{want=decodeURIComponent(file);}catch{}if(vault!==v||!$('adding').hidden||!items.some(i=>i.path===want))await pick(v);if(vault!==v)return true;let n=list.findIndex(i=>i.path===want);if(n<0){const i=items.find(i=>i.path===want);if(!i){say('That file is not in this vault any more.');return true;}list=[i,...list];n=0;}show(n);return true;};addEventListener('hashchange',()=>void asked());
+  if(await asked())return;if(vaults.length)pick(vaults.find(v=>v.id===location.hash.slice(1))||vaults.find(v=>v.id===hub)||vaults[0]);else adding(true);
 })();
 }

@@ -35,3 +35,4 @@ main{grid-template-columns:220px minmax(0,1fr);gap:0 34px;align-items:start}#pag
 .tick{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}.tick input{width:20px;height:20px;flex:none;accent-color:var(--accent)}#branch-said:empty{display:none}
 .roles select{min-width:92px;padding:0 6px}
 .roles td{position:relative}
+#s-notices .kinds{display:grid;gap:4px}#s-notices label{display:flex;gap:12px;align-items:center;min-height:44px;cursor:pointer}#s-notices button{flex:none}#s-notices[hidden]{display:none}@media(max-width:620px){#s-notices{flex-wrap:wrap}}

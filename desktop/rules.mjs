@@ -2,6 +2,8 @@
 import {copyFileSync,existsSync,mkdirSync,readFileSync} from 'node:fs';
 import path from 'node:path';
 export function isAppPage(url,origin){try{return !!origin&&new URL(url).origin===origin;}catch{return false;}}
+// A page of this app, as a notification may name it.
+export const isAppRoute=to=>typeof to==='string'&&/^\/[a-z]*(#[\w%./-]*)?$/.test(to);
 export function isWebLink(url){try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password;}catch{return false;}}
 export const hasState=dir=>existsSync(path.join(dir,'state.json'));
 // Copies projects and tasks from an older folder. Never changes the old one or replaces newer data.
