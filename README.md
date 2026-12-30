@@ -72,6 +72,15 @@ Every page has a light and a dark mode. It follows your computer until you choos
 - **Room labels**: every room has a standard name until you type your own, for the whole building or for one project. Clear the box to go back.
 - **Building style**: seven room styles for each project and your office, four layouts per project, project order, and the sky outside.
 
+## Gemini and Copilot
+
+Both can take tasks that read a project and report back. They cannot change files here or answer in the chat room yet.
+
+- **Copilot** gets three tools: view, grep and glob. Writing, commands, web addresses and connectors are off.
+- **Gemini** runs in Antigravity's plan mode with its sandbox. Plan mode is not a hard lock, so the app also gives it a temporary copy of your last saved version, and removes the copy when the task ends. Unsaved changes are not in it. It cannot list files itself, so its instructions include the file names. Rules in your own Antigravity settings still apply, so do not set it to always proceed.
+- Both use your own plan. If a key or another provider is set in the environment (for example `GEMINI_API_KEY` or `COPILOT_PROVIDER_BASE_URL`), the task does not start. Extra use beyond a plan follows the budget in your Google or GitHub account, which the app cannot see.
+- Copilot has no command that only reports its sign-in, so Settings shows it as installed, not connected.
+
 ## Live agents page
 
 Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is one building:
@@ -122,7 +131,7 @@ It reads the settings folders `.claude` and `.codex` in your home folder and in 
 
 ## Not implemented yet
 
-Separate Claude/Ollama execution, Antigravity, GitHub Copilot, Cursor and Grok execution adapters; approval prompts beyond the initial task launch; PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
+Cursor and Grok execution adapters; approval prompts beyond the initial task launch; PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
 
 ## Claude review limitations
 

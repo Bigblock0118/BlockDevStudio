@@ -51,22 +51,23 @@ const gitless=new Map();
 // Agents only work in Git folders, so say when a project is not one yet.
 async function gitCheck(){let changed=false;for(const p of state.projects)if(!gitless.has(p.id))try{gitless.set(p.id,!(await api('/api/project-status?id='+encodeURIComponent(p.id))).available);changed=true;}catch{}if(changed)projects();}
 async function find(){try{found=await api('/api/projects/find');hits();}catch{$('found').replaceChildren(el('p','note','Could not look for projects. Paste the folder path instead.'));}}
-const says={ready:'Connected',signin:'Needs sign-in',missing:'Not installed',other:'Not using your subscription',found:'Installed',empty:'Running, no models yet'};
+const says={ready:'Connected',unchecked:'Installed',signin:'Needs sign-in',missing:'Not installed',other:'Not using your subscription',found:'Installed',empty:'Running, no models yet'};
 const why={
   signin:()=>'A terminal opens with the official sign-in. Finish it there and this card updates by itself.',
   missing:a=>a.id==='ollama'?'Install Ollama and start it to use free models on your own PC.':'A terminal opens and runs the official installer. This card updates when it is done.',
-  other:a=>a.id==='codex'?'Codex is signed in with an API key, which is billed per use. Sign in with ChatGPT to use your plan.':'Claude is set up with a key or another provider. BlockDevStudio only runs it on your subscription.',
-  found:()=>'BlockDevStudio cannot give it tasks yet.',empty:()=>'Download a model in Ollama, for example with: ollama pull qwen3',ready:a=>a.id==='ollama'?a.models.length+(a.models.length===1?' model':' models')+' on this PC. It answers from what you paste.':'Uses your own subscription. It only reads your project, unless you let a task change files in its own copy.'};
+  unchecked:()=>'It cannot be asked whether you are signed in. If a task fails, sign in here first. It only reads your project.',
+  other:a=>['gemini','copilot'].includes(a.id)?a.name+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.':a.id==='codex'?'Codex is signed in with an API key, which is billed per use. Sign in with ChatGPT to use your plan.':'Claude is set up with a key or another provider. BlockDevStudio only runs it on your subscription.',
+  found:()=>'BlockDevStudio cannot give it tasks yet.',empty:()=>'Download a model in Ollama, for example with: ollama pull qwen3',ready:a=>a.id==='ollama'?a.models.length+(a.models.length===1?' model':' models')+' on this PC. It answers from what you paste.':['gemini','copilot'].includes(a.id)?'Uses your own plan. It only reads your project.':'Uses your own subscription. It only reads your project, unless you let a task change files in its own copy.'};
 function agents(){
   const list=setup.agents,rank=a=>a.runs?0:1;
   $('agent-list').replaceChildren(...[...list].sort((a,b)=>rank(a)-rank(b)).map(a=>{
-    const card=el('article','agent '+(a.state==='ready'?'ready':['found','missing'].includes(a.state)&&!a.runs?'':'todo')),face=el('canvas'),row=el('div','do');Office.portrait(face,a.id,{off:a.state==='missing'});face.setAttribute('aria-hidden','true');
+    const card=el('article','agent '+(['ready','unchecked'].includes(a.state)?'ready':['found','missing'].includes(a.state)&&!a.runs?'':'todo')),face=el('canvas'),row=el('div','do');Office.portrait(face,a.id,{off:a.state==='missing'});face.setAttribute('aria-hidden','true');
     const text=a.state==='missing'&&(!a.canInstall||!setup.terminal)&&a.id!=='ollama'?a.runs?'Follow the official instructions to install it.':'BlockDevStudio cannot give it tasks yet.':why[a.state](a);
     const step=(label,what)=>button(label,async()=>{say('');try{await api('/api/agents/'+a.id+'/'+what,{confirm:true});waitingFor=a.id;agents();}catch(e){say(e.message);}},'go');
     if(setup.terminal&&a.state==='missing'&&a.canInstall)row.append(step('Install','install'));
-    if(setup.terminal&&['signin','other'].includes(a.state)&&a.runs)row.append(step('Sign in','signin'));
+    if(setup.terminal&&['signin','other','unchecked'].includes(a.state)&&a.runs)row.append(step('Sign in','signin'));
     if(a.state!=='ready'&&a.docs){const l=el('a','','Official instructions');l.href=a.docs;l.target='_blank';l.rel='noopener noreferrer';row.append(l);}
-    card.append(face,el('b','',a.name),el('span','st',waitingFor===a.id&&a.state!=='ready'?'Waiting for the terminal':says[a.state]),el('p','',text));if(row.children.length)card.append(row);return card;}));
+    card.append(face,el('b','',a.name),el('span','st',waitingFor===a.id&&!['ready','unchecked'].includes(a.state)?'Waiting for the terminal':says[a.state]),el('p','',text));if(row.children.length)card.append(row);return card;}));
 }
 let seen='';
 async function check(){try{const next=await api('/api/setup');setup=next;const now=JSON.stringify(next);if(now!==seen){seen=now;agents();}$('pick').hidden=$('new-pick').hidden=!next.desktop;}catch{}}

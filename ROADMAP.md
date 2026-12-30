@@ -19,7 +19,8 @@
 - [x] Validate Claude execution on the owner’s Windows PC (one short read-only task).
 - [ ] Implement separate Claude/Ollama profiles, honoring managed settings.
 - [x] Prioritize setup guidance and CLI detection for Claude Code, Codex, Antigravity and GitHub Copilot.
-- [ ] Antigravity (verify available Gemini model IDs) and GitHub Copilot integrations using supported official CLI flags.
+- [x] Read-only tasks for Gemini (Antigravity) and GitHub Copilot through their official CLIs. Tested with stand-ins only; not yet run with real accounts on Windows.
+- [ ] Gemini and Copilot: model choice, chats, and changing files in their own copy.
 - [ ] Cursor and Grok Build integrations after the priority providers.
 - [ ] Stream structured tool events, errors, cancellation and session resume; distinguish detection from auth.
 - [ ] Confirm cost and account route explicitly; no paid fallback.

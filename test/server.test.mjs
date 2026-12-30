@@ -79,7 +79,7 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     const projectResponse=await request('/api/projects','POST',{name:'Test project',path:project});assert.equal(projectResponse.status,201);const p=await projectResponse.json();
     assert.equal((await request('/api/projects','POST',{name:'duplicate',path:project})).status,409);
     const git=await (await request('/api/project-status?id='+p.id)).json();assert.equal(git.available,true);
-    assert.equal((await request('/api/tasks','POST',{title:'Unavailable',prompt:'review',provider:'gemini',projectId:p.id})).status,400);
+    assert.equal((await request('/api/tasks','POST',{title:'Unavailable',prompt:'review',provider:'grok',projectId:p.id})).status,400);
     const taskResponse=await request('/api/tasks','POST',{title:'Test review',prompt:'Review repository',provider:'codex',projectId:p.id});assert.equal(taskResponse.status,201);const task=await taskResponse.json();
     assert.equal((await request('/api/tasks/'+task.id+'/run','POST',{})).status,400);
     assert.equal((await request('/api/tasks/'+task.id+'/run','POST',{confirm:true})).status,200);
@@ -109,6 +109,7 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     // Room labels: only real rooms, tidied text, and an empty one goes back to the standard name.
     const label=async b=>(await request('/api/labels','POST',b)).status;
     assert.deepEqual([await label({room:'pr',name:'  Loading\n bay '}),await label({room:'work',name:'Forge'}),await label({projectId:p.id,room:'work',name:'W'.repeat(60)}),await label({projectId:p.id,room:'files',name:'Attic'}),await label({projectId:p.id,room:'files',name:' '})],[200,200,200,200,200]);
+    assert.equal(await label({room:'chat',name:'C'.repeat(23)+'🚀'}),200);assert.equal((await (await request('/api/state')).json()).state.look.labels.chat,'C'.repeat(23));assert.equal(await label({room:'chat',name:''}),200);
     assert.deepEqual([await label({room:'__proto__',name:'x'}),await label({room:'pr',name:4}),await label({projectId:p.id,room:'pr',name:'x'}),await label({projectId:'nope',room:'work',name:'x'})],[400,400,400,404]);
     result=await (await request('/api/state')).json();assert.deepEqual([result.state.look.labels,result.state.projects[0].labels],[{pr:'Loading bay',work:'Forge'},{work:'W'.repeat(24)}]);
     const icon=await fetch(url+'/favicon.ico');assert.equal(icon.status,200);assert.equal(icon.headers.get('content-type'),'image/png');
@@ -224,7 +225,7 @@ test('priority provider setup instructions and Copilot discovery',async()=>{
     assert.match(p.setup.docs,/^https:\/\//);
   }
   const copilot=providers.find(p=>p.id==='copilot');
-  assert.equal(copilot.runnable,false);
+  assert.equal(copilot.runnable,true);
   const dir=await mkdtemp(path.join(os.tmpdir(),'forge-copilot-'));
   try{
     const file=path.join(dir,'copilot'+(process.platform==='win32'?'.exe':''));

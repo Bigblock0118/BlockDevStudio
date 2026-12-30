@@ -3,6 +3,7 @@ import {existsSync} from 'node:fs';
 import {readFile,readdir,stat} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {paidRoute} from './reviewers.mjs';
 import {hasAlternateRoute,subscriptionStatus} from './claude.mjs';
 import {findCommand,findProviderExecutable,getModels,nativeExecutable,providers,resolveCodexLaunch} from './providers.mjs';
 
@@ -62,6 +63,9 @@ export async function agentStates({env=process.env,exec=run,launch=launchOf,mode
       let status;try{status=JSON.parse((await exec(go.command,[...go.prefix,'auth','status'])).out);}catch{return {...base,state:'signin'};}
       return {...base,state:subscriptionStatus(status)?'ready':status?.loggedIn?'other':'signin'};
     }
+    if(paidRoute[p.id]?.(env))return {...base,state:'other'};
+    if(p.id==='copilot')return {...base,state:'unchecked'}; // Its CLI has no command that only reports the sign-in.
+    if(p.id==='gemini')return {...base,state:(await exec(go.command,[...go.prefix,'login','--status'])).ok?'ready':'signin'};
     const r=await exec(go.command,[...go.prefix,'login','status']),said=r.out+r.err;
     return {...base,state:!r.ok||/not logged in/i.test(said)?'signin':/chatgpt/i.test(said)?'ready':'other'};
   }));
@@ -96,7 +100,7 @@ export const LOOKS=Object.freeze({styles:['classic','cabin','castle','space','ar
 export const ROOMS=Object.freeze({shared:['chat','vault','studio','model','pr','spare','wait'],project:['work','meeting','files','lounge']});
 export function setLabel(labels,room,name,project=false){
   if(!(ROOMS.project.includes(room)||!project&&ROOMS.shared.includes(room))||typeof name!=='string')throw Object.assign(Error('That room label cannot be changed.'),{status:400});
-  const next={...labels},text=name.replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,24).trim();if(text)next[room]=text;else delete next[room];return next;
+  const next={...labels},text=name.replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,24).replace(/[\uD800-\uDBFF]$/,'').trim();if(text)next[room]=text;else delete next[room];return next;
 }
 // ---- Characters. The manager can be changed the most. Values are checked here because the page only suggests them.
 const LOOKS_OF_PEOPLE={hair:['none','short','spiky','curly','long','bun','ponytail','mohawk'],beard:['none','stubble','moustache','goatee','full','long'],glasses:['none','square','round','shades'],hat:['none','cap','beanie','cowboy','crown','wizard','headset'],outfit:['tee','jacket','hoodie','flannel','suit','overalls'],item:['none','mug','plant','cat','trophy','pad']};

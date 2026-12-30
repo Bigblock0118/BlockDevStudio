@@ -65,7 +65,7 @@ function talk(){
   const more=(title,text)=>{if(!text)return [];const d=el('details');d.append(el('summary','',title),el('pre','',text));d.ontoggle=()=>placeTalk();return [d];};
   if(t.status==='review'){const a=el('a','go','Look at the changes');a.href='/#'+t.id;foot.append(a);box.replaceChildren(who,el('p','ask','I changed '+t.work.files+(t.work.files===1?' file':' files')+' in my own copy. Will you take a look?'),...more('What I did',(t.answer||'').slice(-3000)),foot);return;}
   if(t.status==='failed'){
-    const out=outOf(t.provider);const can=['claude','codex','ollama'].includes(t.provider);if(can)foot.append(button('go','Try again',()=>send('retry',{confirm:true})),' ');foot.append(button('quiet','Dismiss',()=>send('dismiss',{})));
+    const out=outOf(t.provider);const can=['claude','codex','gemini','copilot','ollama'].includes(t.provider);if(can)foot.append(button('go','Try again',()=>send('retry',{confirm:true})),' ');foot.append(button('quiet','Dismiss',()=>send('dismiss',{})));
     box.replaceChildren(who,el('p','ask',out?'I ran out of usage. I will be '+backAt(out)+'.':can?'I stopped with an error. Should I try again?':'BlockDevStudio cannot run '+(names[t.provider]||'this agent')+' yet, so you can dismiss this.'),...more('What happened',(t.log||'').trim().slice(-3000)),foot,err);if(can)foot.firstChild.style.marginRight='18px';return;
   }
   const cards=el('div','cards'),form=el('form'),input=el('textarea'),go=el('button','go','Send');
