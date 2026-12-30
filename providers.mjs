@@ -3,12 +3,17 @@ import path from 'node:path';
 
 export const OLLAMA = 'http://127.0.0.1:11434';
 export const providers = [
-  { id:'codex', name:'Codex', command:'codex', mode:'Repository review', description:'Read-only CLI audit using your existing configuration.', runnable:true },
-  { id:'claude', name:'Claude Code', command:'claude', mode:'Connection planned', description:'Team account; routing and permissions must be verified first.', runnable:false },
-  { id:'gemini', name:'Antigravity', command:'agy', mode:'Connection planned', description:'Gemini Carbon via authenticated Antigravity CLI.', runnable:false },
-  { id:'cursor', name:'Cursor Agent', command:'cursor-agent', mode:'Connection planned', description:'Cursor subscription and available models.', runnable:false },
-  { id:'grok', name:'Grok Build', command:'grok', mode:'Connection planned', description:'CLI detection only; mobile session sync is not implemented.', runnable:false },
-  { id:'ollama', name:'Ollama', mode:'Local chat', description:'Prompt-only chat with locally listed models; no repository tools.', runnable:true }
+  { id:'claude', name:'Claude Code', command:'claude', mode:'Adapter pending', description:'Keep your existing Claude Team account and its managed policies.', runnable:false,
+    setup:{install:'winget install Anthropic.ClaudeCode',verify:'claude --version',signIn:'Run claude and use your existing team sign-in. Confirm the account and provider before running tasks.',docs:'https://code.claude.com/docs/en/setup'} },
+  { id:'codex', name:'Codex', command:'codex', mode:'Repository review adapter', description:'Read-only CLI audit using your existing configuration.', runnable:true,
+    setup:{install:'Use the official Windows release (native codex.exe on PATH).',verify:'codex --version',signIn:'Run codex login if needed and choose ChatGPT sign-in. Check the configured provider before use.',docs:'https://github.com/openai/codex/releases'} },
+  { id:'gemini', name:'Gemini · Antigravity', command:'agy', mode:'Adapter pending', description:'Use your existing Antigravity account; available models depend on your plan.', runnable:false,
+    setup:{install:'Install the Windows CLI using the official Antigravity CLI setup guide.',verify:'agy --version',signIn:'Run agy and follow its sign-in prompts. Confirm model availability before enabling a dashboard profile.',docs:'https://antigravity.google/docs/getting-started/?app=antigravity&tab=cli'} },
+  { id:'copilot', name:'GitHub Copilot', command:'copilot', mode:'Adapter pending', description:'Use an eligible Copilot account, subject to organization CLI policy.', runnable:false,
+    setup:{install:'winget install GitHub.Copilot',verify:'copilot --version',signIn:'Run copilot and enter /login if required. Use your existing GitHub account.',docs:'https://docs.github.com/en/copilot/get-started/cli-quickstart'} },
+  { id:'ollama', name:'Ollama', mode:'Local chat', description:'Prompt-only chat with locally listed models; no repository tools.', runnable:true },
+  { id:'cursor', name:'Cursor Agent', command:'cursor-agent', mode:'Adapter pending', description:'Cursor subscription and available models.', runnable:false },
+  { id:'grok', name:'Grok Build', command:'grok', mode:'Adapter pending', description:'CLI detection only; mobile session sync is not implemented.', runnable:false }
 ];
 export function findCommand(names, env=process.env, win=process.platform==='win32') {
   const suffixes=win?['.exe','.com','.cmd','.bat']:[''];
@@ -41,7 +46,10 @@ export async function detect() {
   return providers.map(p=>{
     const executable=findProviderExecutable(p);
     const detected=p.id==='ollama'?online:!!executable;
-    const ready=p.id==='ollama'?online&&models.length>0:p.runnable&&nativeExecutable(executable);
-    return {...p,detected,ready,models:p.id==='ollama'?models:undefined,status:ready?'Ready':detected?(p.runnable?'Needs setup':'Detected'):'Not detected',wrapper:!!executable&&!nativeExecutable(executable)};
+    const ready=p.id==='ollama'&&online&&models.length>0;
+    const wrapper=!!executable&&!nativeExecutable(executable);
+    const status=ready?'Ready':!detected?'Not detected':p.id==='ollama'?'No models':wrapper?'Wrapper only':'CLI found';
+    // CLI discovery does not establish account identity, authentication or billing.
+    return {...p,detected,ready,models:p.id==='ollama'?models:undefined,status,wrapper,authentication:p.id==='ollama'?'not required':'unverified'};
   });
 }

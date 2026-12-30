@@ -14,7 +14,9 @@
 - [ ] Detect native Windows binaries and supported trusted launcher wrappers.
 - [ ] Verify Codex account/provider and Ollama locally; test with small harmless tasks.
 - [ ] Implement separate Claude Team and Claude/Ollama profiles, honoring managed settings.
-- [ ] Antigravity (Gemini Carbon), Cursor, then Grok Build integrations using supported official CLI flags.
+- [x] Prioritize setup guidance and CLI detection for Claude Code, Codex, Antigravity and GitHub Copilot.
+- [ ] Antigravity (verify available Gemini model IDs) and GitHub Copilot integrations using supported official CLI flags.
+- [ ] Cursor and Grok Build integrations after the priority providers.
 - [ ] Stream structured tool events, errors, cancellation and session resume; distinguish detection from auth.
 - [ ] Confirm cost and account route explicitly; no paid fallback.
 

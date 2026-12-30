@@ -68,6 +68,15 @@ test('Ollama discovery and stream completion via mock local endpoint', async t=>
     const req=(route,method='GET',body)=>fetch(url+route,{method,headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
     const providers=await (await req('/api/providers')).json();
     assert.deepEqual(providers.find(p=>p.id==='ollama').models.map(m=>m.name),['mock:9b']);
+    assert.equal(providers.find(p=>p.id==='ollama').ready,true);
+    for(const id of ['codex','claude','gemini','copilot']){
+      const provider=providers.find(p=>p.id===id);
+      assert.equal(provider.ready,false);
+      assert.equal(provider.authentication,'unverified');
+    }
+    for(const id of ['gemini','copilot']){
+      assert.equal((await req('/api/tasks','POST',{title:'Not enabled',prompt:'Review',provider:id})).status,400);
+    }
     const task=await (await req('/api/tasks','POST',{title:'Mock Ollama',prompt:'Hello',provider:'ollama',model:'mock:9b'})).json();
     assert.equal((await req('/api/tasks/'+task.id+'/run','POST',{confirm:true})).status,200);
     let result;
@@ -108,4 +117,20 @@ test('duplicate startup cannot rewrite the first instance state',async()=>{
       assert.equal(exit,1);assert.match(errors,expected);assert.equal(await readFile(statePath,'utf8'),before);
     }
   }finally{first.kill();await new Promise(r=>first.once('close',r));await rm(tmp,{recursive:true,force:true});}
+});
+
+test('priority provider setup instructions and Copilot discovery',async()=>{
+  assert.deepEqual(providers.slice(0,4).map(p=>p.id),['claude','codex','gemini','copilot']);
+  for(const p of providers.slice(0,4)){
+    assert.ok(p.setup.verify.endsWith('--version'));
+    assert.match(p.setup.docs,/^https:\/\//);
+  }
+  const copilot=providers.find(p=>p.id==='copilot');
+  assert.equal(copilot.runnable,false);
+  const dir=await mkdtemp(path.join(os.tmpdir(),'forge-copilot-'));
+  try{
+    const file=path.join(dir,'copilot'+(process.platform==='win32'?'.exe':''));
+    await writeFile(file,'mock',{mode:0o755});
+    assert.equal(findProviderExecutable(copilot,{PATH:dir}),file);
+  }finally{await rm(dir,{recursive:true,force:true});}
 });

@@ -9,8 +9,19 @@ async function api(url,method='GET',payload){
 function label(id){return connections.find(p=>p.id===id)?.name||id;}
 function badge(status){return el('span','status '+status.toLowerCase(),status);}
 function renderProviders(){
-  const grid=$('provider-grid');grid.replaceChildren();
-  for(const p of connections){const card=el('article'),head=el('div','provider-top');head.append(el('span','provider-icon',p.name.slice(0,1)),el('strong','',p.name),badge(p.status));card.append(head,el('p','',p.description),el('div','provider-mode',p.wrapper?'Wrapper detected; native executable needed':p.mode+(p.models?.length?' · '+p.models.length+' local models':'')));grid.append(card);}
+  const grid=$('provider-grid');
+  const expanded=new Set([...grid.querySelectorAll('details[open]')].map(d=>d.dataset.provider));grid.replaceChildren();
+  for(const p of connections){
+    const card=el('article'),head=el('div','provider-top');
+    head.append(el('span','provider-icon',p.name.slice(0,1)),el('strong','',p.name),badge(p.status));
+    card.append(head,el('p','',p.description),el('div','provider-mode',p.wrapper?'Wrapper detected; native executable needed':p.mode+(p.models?.length?' · '+p.models.length+' local models':'')));
+    if(p.setup){
+      const details=el('details','provider-setup');details.dataset.provider=p.id;details.open=expanded.has(p.id);
+      details.append(el('summary','','Connection setup'),el('p','',p.detected?'CLI found. Account and billing route are not verified.':'Install the CLI, then restart BlockDevStudio to refresh PATH.'),el('code','setup-command',p.setup.install),el('code','setup-command',p.setup.verify),el('p','',p.setup.signIn));
+      const docs=el('a','','Official setup instructions');docs.href=p.setup.docs;docs.target='_blank';docs.rel='noopener noreferrer';details.append(docs);card.append(details);
+    }
+    grid.append(card);
+  }
   $('ready-count').textContent=connections.filter(p=>p.ready).length;
   const saved=$('model').value;$('model').replaceChildren();for(const m of connections.find(p=>p.id==='ollama')?.models||[]){const opt=el('option','',m.name);opt.value=m.name;$('model').append(opt);}if([...$('model').options].some(o=>o.value===saved))$('model').value=saved;
 }
