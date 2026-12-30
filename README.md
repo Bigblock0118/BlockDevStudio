@@ -34,9 +34,11 @@ The launcher accepts native CLI executables or the official Codex npm JavaScript
 Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is one building:
 
 - **Shared rooms in the center**: a vault, a studio meeting room, a 3D workshop and a PR dock around your office. The PR dock is used when a command pushes or opens a pull request. The other three are drawn but nothing sends agents there yet.
-- **Your office and waiting area** in the middle. A failed task's agent sits in the waiting area for ten minutes. Tasks cannot pause to ask a question yet, so waiting for an answer and replying from the office are still to come.
+- **Your office and waiting area** in the middle. An agent that asks you a question or fails sits here. Click it to open its chat bubble: pick an answer card or write your own, and the agent carries on. A failed agent offers **Try again** or **Dismiss**, and leaves after a day.
 - **A wing per project** on either side, with a file room (reading), a work room (thinking, writing, running commands), a meeting room (questions and talking to subagents; queued tasks are notes on its board) and a break room (finished in the last ten minutes).
 - **Subagents** are smaller versions of their main agent and walk back to it to report. Claude tasks started here currently have no access to subagents, so expect them only from Codex.
+
+**How questions work**: Codex and Claude are told to end with one question when only you can decide something. The task then stops, so it uses nothing while it waits, and your answer resumes the same conversation with the same read-only limits. If another agent is busy, your answer is sent when it ends. After a restart, questions are still there but nothing resumes until you answer. Resuming needs the conversation saved by the CLI, so Claude tasks started here now appear in Claude Code's own history on this computer, as Codex tasks already did. Ollama tasks cannot ask.
 
 **Your character** sits at the desk while you use the computer. On Windows, a small PowerShell process reads how many seconds have passed since the last keyboard or mouse input, only while the page is open. It does not read keys, windows or apps. Under five minutes counts as here. Elsewhere, or if that is blocked, only activity on the page counts.
 

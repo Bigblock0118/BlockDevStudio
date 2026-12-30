@@ -2,3 +2,4 @@
 
 .provider-top{flex-wrap:wrap}.provider-top .status{white-space:normal}.provider-setup{margin-top:12px;padding-top:10px;border-top:1px solid var(--border);font-size:12px;line-height:1.55}.provider-setup summary{cursor:pointer;color:var(--accent)}.provider-setup p{min-height:0}.setup-command{display:block;margin:8px 0;background:#111315;border-radius:5px;padding:8px;overflow-wrap:anywhere;color:var(--text);font-size:11px;user-select:all}.provider-setup a{color:var(--accent)}
 .status.out-of-usage{color:#ffb4a6;border-color:#a33d2b;background:#4a1d16}
+.status.waiting,.status.answered{color:var(--accent);border-color:#725332}.task-actions a{padding:6px 10px;font-size:12px;border-radius:7px;font-weight:650;text-decoration:none}

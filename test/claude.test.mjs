@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {subscriptionStatus,hasAlternateRoute,reviewArgs,checkClaudeSubscription} from '../claude.mjs';
+import {subscriptionStatus,hasAlternateRoute,resumeArgs,reviewArgs,checkClaudeSubscription} from '../claude.mjs';
 
 test('Claude subscription preflight fails closed for missing, API, local, and third-party routes',async()=>{
   const status={loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',subscriptionType:'pro'};
@@ -22,4 +22,6 @@ test('Claude review uses only fixed read-only flags and disables external tool r
   assert.ok(reviewArgs.includes('--safe-mode'));
   assert.ok(reviewArgs.includes('--strict-mcp-config'));
   assert.ok(!reviewArgs.includes('--dangerously-skip-permissions'));
+  const id='0a1b2c3d-1111-4222-8333-444455556666';
+  assert.deepEqual(resumeArgs(id),[...reviewArgs,'--resume',id]);for(const bad of [undefined,'','--dangerously-skip-permissions',id+' x'])assert.throws(()=>resumeArgs(bad));
 });

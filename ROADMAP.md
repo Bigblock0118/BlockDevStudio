@@ -38,7 +38,7 @@
 - [ ] Resource-aware scheduling and local GPU telemetry.
 - [x] Live agents page: one building with shared rooms and the manager's office in the center, a wing per project, subagents, subscription limits, out-of-usage display, and token usage.
 - [x] Toolbox page: installed add-ons as cards, with where each is used.
-- [ ] Let agents wait in the office for an answer, and answer them there.
+- [x] Agents wait in the office for an answer, with answer cards and a reply box.
 - [ ] Shared vault plus a vault per project, with read access per agent; Meshy workshop through the official Meshy CLI; talk between projects.
 - [ ] Several agents at once, agents waiting for an answer, and sessions started outside BlockDevStudio.
 

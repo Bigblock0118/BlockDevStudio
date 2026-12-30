@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.cre
 const names={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Ollama',cursor:'Cursor',grok:'Grok'};
 const verbs={read:'Reading',run:'Running',write:'Writing',think:'Thinking',talk:'Talking',pr:'Opening a pull request:',vault:'Searching the shared vault:',model:'Making a model:',studio:'Sharing with other projects:'},RECENT=10*60e3,NO_PROJECT='none';
 const building=new Office.Building($('building')),tags=new Map(),signs=new Map();
-let model={projects:[],tasks:[]},you=null,limits=null,selected='',group='provider',days=1,failure='';
+let model={projects:[],tasks:[]},you=null,limits=null,selected='',open='',shown='',group='provider',days=1,failure='';
 const total=t=>(t.usage?.input||0)+(t.usage?.output||0),floorOf=t=>t.projectId||NO_PROJECT;
 const short=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?Math.round(n/1e3)+'k':String(n);
 const clock=ms=>{const s=Math.max(0,Math.floor(ms/1000)),m=Math.floor(s/60);return (m>59?Math.floor(m/60)+':'+String(m%60).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0');};
@@ -12,8 +12,8 @@ const outOf=id=>{const i=limits?.[id];return i?.out&&(!i.until||i.until>Date.now
 const backAt=i=>i.until?(i.until-Date.now()<20*3600e3?'back at ':'back ')+new Date(i.until).toLocaleString([],i.until-Date.now()<20*3600e3?{hour:'numeric',minute:'2-digit'}:{weekday:'short',hour:'numeric',minute:'2-digit'}):'no reset time given';
 function people(tasks){
   const stuck=new Set(); // The last task each agent failed while out of usage stays in view until it resets.
-  const isStuck=t=>{if(t.status!=='failed'||!outOf(t.provider)||stuck.has(t.provider)||Date.now()-Date.parse(t.finishedAt)>864e5)return false;stuck.add(t.provider);return true;};
-  return tasks.map(t=>[t,isStuck(t)]).filter(([t,out])=>out||['running','cancelling','waiting'].includes(t.status)||t.finishedAt&&Date.now()-Date.parse(t.finishedAt)<RECENT).map(([t,out])=>({
+  const isStuck=t=>{if(t.status!=='failed'||t.dismissed||!outOf(t.provider)||stuck.has(t.provider)||Date.now()-Date.parse(t.finishedAt)>864e5)return false;stuck.add(t.provider);return true;};
+  return tasks.map(t=>[t,isStuck(t)]).filter(([t,out])=>out||['running','cancelling','waiting','answered'].includes(t.status)||t.finishedAt&&!t.dismissed&&Date.now()-Date.parse(t.finishedAt)<(t.status==='failed'?864e5:RECENT)).map(([t,out])=>({
     id:t.id,task:t,provider:t.provider,floor:floorOf(t),name:names[t.provider]||t.provider,kind:t.activity?.kind||'think',
     status:out?'out':t.status==='waiting'?'waiting':t.status==='failed'?'failed':['running','cancelling'].includes(t.status)?'running':'done',
     crew:(t.crew||[]).map(s=>({id:t.id+'/'+s.id,parent:t.id,provider:t.provider,floor:floorOf(t),name:s.name,status:'running',kind:s.kind,detail:s.detail,reporting:s.state==='reporting'}))}));
@@ -22,12 +22,51 @@ function doing(p){
   if(p.reporting)return 'Reporting back';
   if(p.status==='out')return 'Out of usage, '+backAt(outOf(p.provider)||{});
   const detail=p.parent?p.detail:p.task.activity?.detail;
-  if(p.status==='waiting')return detail||'Needs your answer';
+  if(p.status==='waiting')return 'Asks: '+(p.task.ask?.question||'needs your answer');
   if(p.status==='failed')return 'Stopped with an error';
+  if(p.task?.status==='answered')return 'Has your answer, starts next';
   if(p.status==='done')return p.task.status==='completed'?'Finished':'Stopped';
   return (verbs[p.kind]||'Working')+(detail?' '+detail:'');
 }
-function select(id){selected=selected===id?'':id;for(const b of document.querySelectorAll('[data-agent]'))b.classList.toggle('on',b.dataset.agent===selected);}
+const canTalk=p=>p&&!p.parent&&(p.task.status==='waiting'&&p.task.ask||p.task.status==='failed');
+function select(id){
+  const task=model.tasks.find(t=>t.id===id),talks=canTalk({task:task||{}});selected=selected===id&&!(talks&&open!==id)?'':id;open=talks&&selected?id:'';talk();
+  for(const b of document.querySelectorAll('[data-agent]'))b.classList.toggle('on',b.dataset.agent===selected);
+  if(open){placeTalk();$('talk').scrollIntoView({block:'nearest'});($('talk').querySelector('.cards button,textarea,.go')||$('talk')).focus({preventScroll:true});}
+}
+// The chat bubble over an agent that is waiting for you.
+let act=async()=>{};
+function talk(){
+  const box=$('talk'),t=model.tasks.find(x=>x.id===open);if(!t||!canTalk({task:t})){open=shown='';box.hidden=true;return;}
+  const key=t.id+t.status+(t.ask?.at||t.finishedAt);if(key===shown&&!box.hidden)return;shown=key;box.hidden=false; // Leave a half-written answer alone.
+  const who=el('div','who'),face=el('canvas'),words=el('div'),name=el('b','',names[t.provider]||t.provider),x=el('button','x','×'),err=el('p','err');
+  Office.portrait(face,t.provider,{off:!!outOf(t.provider)&&t.status==='failed'});face.setAttribute('aria-hidden','true');name.id='talk-name';x.type='button';x.setAttribute('aria-label','Close');x.onclick=()=>select(t.id);words.append(name,el('small','',t.title));who.append(face,words,x);err.setAttribute('role','alert');err.hidden=true;
+  const send=async(what,body)=>{
+    for(const b of box.querySelectorAll('button,textarea'))b.disabled=true;err.hidden=true;
+    try{await act(t.id,what,body);open=selected='';talk();render();}catch(e){for(const b of box.querySelectorAll('button,textarea'))b.disabled=false;err.textContent=e.message||'That did not go through. Try again.';err.hidden=false;}
+  };
+  const button=(cls,text,fn)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;},foot=el('div');
+  const more=(title,text)=>{if(!text)return [];const d=el('details');d.append(el('summary','',title),el('pre','',text));d.ontoggle=()=>placeTalk();return [d];};
+  if(t.status==='failed'){
+    const out=outOf(t.provider);foot.append(button('go','Try again',()=>send('retry',{confirm:true})),' ',button('quiet','Dismiss',()=>send('dismiss',{})));
+    box.replaceChildren(who,el('p','ask',out?'I ran out of usage. I will be '+backAt(out)+'.':'I stopped with an error. Should I try again?'),...more('What happened',(t.log||'').trim().slice(-3000)),foot,err);foot.firstChild.style.marginRight='18px';return;
+  }
+  const cards=el('div','cards'),form=el('form'),input=el('textarea'),go=el('button','go','Send');
+  for(const o of t.ask.options||[]){const b=button('',o.label,()=>send('answer',{text:o.label}));if(o.detail)b.append(el('small','',o.detail));cards.append(b);}
+  input.placeholder=cards.children.length?'Or write your own answer':'Write your answer';input.setAttribute('aria-label','Your answer');input.maxLength=8000;input.value=t.reply||'';
+  input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit();}};
+  form.onsubmit=e=>{e.preventDefault();const text=input.value.trim();if(text)send('answer',{text});};form.append(input,go);
+  foot.append(button('quiet','Stop this task',()=>send('cancel',{})));
+  box.replaceChildren(who,el('p','ask',t.ask.question),...more('What it found so far',t.ask.context),...(cards.children.length?[cards]:[]),form,foot,err);
+}
+// Keeps the bubble next to its agent while the agent walks or the page changes size.
+function placeTalk(){
+  const box=$('talk'),at=open&&building.at(open);if(box.hidden||!at)return;
+  const stage=$('stage').getBoundingClientRect(),scene=$('scene').getBoundingClientRect(),x=stage.left-scene.left+stage.width*at.left/100,y=stage.top-scene.top+stage.height*at.top/100-26;
+  const w=box.offsetWidth,h=box.offsetHeight,left=Math.max(8,Math.min(scene.width-w-8,x-w/2)),above=y-h-14>-scene.top-scrollY+8;
+  box.classList.toggle('above',above);box.classList.toggle('below',!above);box.style.left=left+'px';box.style.top=(above?y-h-10:y+96)+'px';box.style.setProperty('--tip',Math.max(24,Math.min(w-24,x-left))+'px');
+}
+addEventListener('keydown',e=>{if(e.key==='Escape'&&open)select(open);});
 function row(p){
   const li=el('li',p.parent?'sub':''),b=el('button',p.id===selected?'on':''),face=el('canvas'),time=el('span','time');
   b.dataset.agent=p.id;b.onclick=()=>select(p.id);Office.portrait(face,p.provider,{small:!!p.parent,off:p.status==='out'});face.setAttribute('aria-hidden','true');
@@ -59,6 +98,7 @@ function render(){
   const n=s=>main.filter(p=>p.status===s).length,subs=main.reduce((k,p)=>k+p.crew.length,0),parts=[n('running')+' working'];
   if(subs)parts.push(subs+(subs===1?' subagent':' subagents'));parts.push(model.tasks.filter(t=>t.status==='queued').length+' queued');
   const need=n('waiting')+n('failed');if(need)parts.unshift(need+(need===1?' agent is':' agents are')+' waiting for you');
+  document.title=(need?'('+need+') ':'')+'Live agents';talk();
   $('summary').textContent=failure||parts.join(' · ');usage();times();
 }
 function plans(){
@@ -90,24 +130,27 @@ const press=(on,off,fn)=>{$(on).onclick=()=>{$(on).setAttribute('aria-pressed','
 press('by-provider','by-project',()=>group='provider');press('by-project','by-provider',()=>group='project');press('day','week',()=>days=1);press('week','day',()=>days=7);
 let last=performance.now();
 function frame(now){
-  const dt=Math.min(.1,(now-last)/1000);if(dt>=.03){last=now;building.draw(now/1000,dt,selected);for(const [id,tag] of tags){const at=building.at(id);if(at){tag.style.left=at.left+'%';tag.style.top=at.top+'%';}}}
+  const dt=Math.min(.1,(now-last)/1000);if(dt>=.03){last=now;building.draw(now/1000,dt,selected);for(const [id,tag] of tags){const at=building.at(id);if(at){tag.style.left=at.left+'%';tag.style.top=at.top+'%';}}placeTalk();}
   requestAnimationFrame(frame);
 }
 async function boot(){
-  if(window.LiveSample){$('sample').hidden=false;$('back').hidden=true;LiveSample((m,l,y)=>{model=m;limits=l;you=y;render();plans();});}
+  if(window.LiveSample){$('sample').hidden=false;$('back').hidden=true;act=(...a)=>LiveSample.act(...a);LiveSample((m,l,y)=>{model=m;limits=l;you=y;render();plans();});}
   else{
     let token='',was='';const get=async url=>{const res=await fetch(url,{headers:{'X-Forge-Token':token}});if(res.status===403)token='';if(!res.ok)throw Error();return res.json();};
-    const poll=async()=>{try{
+    act=async(id,what,body)=>{const res=await fetch('/api/tasks/'+id+'/'+what,{method:'POST',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)});if(!res.ok)throw Error((await res.json()).error);await load();};
+    const load=async()=>{
       if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;
       const data=await get('/api/state'),now=JSON.stringify(data)+Math.floor(Date.now()/60e3);
       if(now!==was||failure){was=now;failure='';model={projects:data.state.projects,tasks:data.state.tasks.map(t=>t.id===data.active?{...t,activity:data.activity,crew:data.crew}:t)};render();}
-    }catch{failure='BlockDevStudio is not responding. Check that it is still running.';render();}setTimeout(poll,1000);};await poll();
+    };
+    const poll=async()=>{try{await load();}catch{failure='BlockDevStudio is not responding. Check that it is still running.';render();}setTimeout(poll,1000);};await poll();
     // On Windows the app reports whether the keyboard or mouse was used lately. Elsewhere, use of this page counts.
     let touched=Date.now();for(const e of ['pointermove','keydown','pointerdown'])addEventListener(e,()=>touched=Date.now(),{passive:true});
     const look=async()=>{let now=Date.now()-touched<300e3;try{const p=await get('/api/presence');if(p.known)now=p.active;}catch{}if(now!==you){you=now;render();}setTimeout(look,5000);};look();
     const check=async()=>{try{limits=await get('/api/limits');render();plans();}catch{}setTimeout(check,30000);};check();
   }
   const view=$('stage').parentElement;view.scrollLeft=(view.scrollWidth-view.clientWidth)/2; // On a phone, start at the office.
+  if(location.hash.length>1&&model.tasks.some(t=>t.id===location.hash.slice(1)))select(location.hash.slice(1));
   setInterval(times,1000);requestAnimationFrame(frame);
 }
 boot();

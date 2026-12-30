@@ -4,7 +4,7 @@
 <body><header><div><h1>Live agents</h1><p id="summary" role="status"></p></div><a id="back" href="/">Back to dashboard</a></header>
 <p id="sample" hidden>Preview with sample projects, tasks and numbers. Click an agent to find it in the building.</p>
 <div id="out" role="alert" hidden></div>
-<main><div class="scroll"><div id="stage" class="stage"><canvas id="building" role="img"></canvas></div><p id="empty-note" class="empty" hidden>Add a project on the dashboard and it gets a wing here.</p></div><div id="people"></div></main>
+<main><div id="scene"><div class="scroll"><div id="stage" class="stage"><canvas id="building" role="img"></canvas></div><p id="empty-note" class="empty" hidden>Add a project on the dashboard and it gets a wing here.</p></div><div id="talk" role="dialog" aria-labelledby="talk-name" hidden></div></div><div id="people"></div></main>
 <section><h2>Subscription limits</h2><div id="plans"><p class="note">Checking what your plans report.</p></div></section>
 <section id="usage"><div class="head"><h2>Tokens used here</h2><div class="switch" role="group" aria-label="Group usage by"><button id="by-provider" aria-pressed="true">By agent</button><button id="by-project" aria-pressed="false">By project</button></div><div class="switch" role="group" aria-label="Period"><button id="day" aria-pressed="true">Today</button><button id="week" aria-pressed="false">7 days</button></div></div><div id="bars"></div><p class="note">Counts tokens reported by tasks started from BlockDevStudio. It does not include work done in other apps.</p></section>
 <script src="office.js"></script><script src="live.js"></script></body></html>
