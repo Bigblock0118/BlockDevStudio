@@ -74,7 +74,8 @@
 - [ ] Control panel, next part: add-ons in tasks.
 - [ ] Shared vault plus a vault per project, with read access per agent; talk between projects.
 - [x] Show Claude Code, Codex and Copilot sessions started outside BlockDevStudio, without their words.
-- [ ] The same for Gemini, Grok Build and Cursor, where they save something readable.
+- [x] The same for Gemini, Grok Build and Cursor.
+- [ ] Show Gemini's subagents next to it; its files link them only in the conversation's words.
 - [x] Claude: commands and tests, the web, subagents and add-ons, with a live yes or no for each step.
 - [x] Pictures and files in tasks and chats.
 - [x] Several agents at once, one to six.
