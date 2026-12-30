@@ -1,0 +1,39 @@
+// Shows what an agent changed in its own copy, and what you can do with it.
+const Changes=(()=>{
+const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
+const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
+const opened=new Map(),drafts=new Map();let seen={};
+function fileBox(t,f){
+  const d=el('details'),s=el('summary');s.append(el('span','',f.path+'  '));if(f.added===null)s.append(el('span','','not text'));else s.append(el('span','plus','+'+f.added+' '),el('span','minus','−'+f.removed));if(f.acts)s.append(el('div','flag','Look closely: this file can run things or steer agents.'));d.append(s);
+  const key=t.id+f.path,fill=()=>{if(d.children.length>1)return;const p=el('div','diff');p.tabIndex=0;for(const l of f.diff.replace(/\n$/,'').split('\n'))p.append(el('span',l[0]==='+'?'add':l[0]==='-'?'del':l[0]==='@'||l[0]==='\\'?'at':'',l||' '));if(!f.diff)p.append(el('span','at',f.added===null?'A picture or other file. Open it in the copy to see it.':f.cut?'Too long to show here.':'Nothing to show, only the file itself or its settings changed.'));else if(f.cut)p.append(el('span','at','The rest is too long to show here.'));d.append(p);};
+  d.ontoggle=()=>{opened.set(key,d.open);if(d.open)fill();};if(opened.get(key)){fill();d.open=true;}return d;
+}
+function show(t,{api,load,say,checks,names,open,md,project,confirm}){
+  const box=el('div','changes'),url='/api/tasks/'+t.id+'/changes',w=t.work;if(['none','discarded'].includes(w.state)){box.append(el('p','note',w.state==='none'?'It changed no files.':'You threw its changes away. Your project was not touched.'));return box;}
+  const place=project?.name||'your project',err=el('p','flag');err.setAttribute('role','alert');err.hidden=true;box.append(el('h3','',w.state==='added'?'Added to '+place:'What it changed'));
+  const act=async(what,body)=>{err.hidden=true;for(const b of box.querySelectorAll('button'))b.disabled=true;try{await api(url+'/'+what,body);if(what==='more')drafts.delete(t.id);seen={};await load();return true;}catch(e){err.textContent=e.message;err.hidden=false;for(const b of box.querySelectorAll('button'))b.disabled=false;return false;}};
+  const body=el('div','changes');body.append(el('p','note','Reading the changes.'));box.append(body,err);
+  const draw=d=>{
+    const files=el('div','files'),row=el('div','row'),parts=[];files.append(...d.files.map(f=>fileBox(t,f)));if(d.more)files.append(el('p','note',d.more+' more files are not shown.'));
+    if(d.state==='added'){row.append(button('Take it back out',()=>confirm('Take this change back out of '+place+'? You can add it again later.')&&act('undo',{confirm:true})));parts.push(el('p','','It is in '+place+' on this computer, on '+w.into+'. Nothing was pushed to GitHub.'),files,row);body.replaceChildren(...parts);return;}
+    if(d.state!=='review'){body.replaceChildren(el('p','note','It changed no files.'));return;}
+    parts.push(el('p','note',place+' is unchanged until you add this.'+(w.unsaved?' The copy was made without the '+w.unsaved+(w.unsaved===1?' unsaved change':' unsaved changes')+' in your project.':'')),files);
+    for(const c of checks){const fresh=c.checked===w.head,b=el('div','box');b.append(el('b','',names[c.provider]+(c.status==='completed'?(fresh?' checked this':' checked an earlier version'):c.status==='failed'?' could not check this':['cancelled','interrupted'].includes(c.status)?' did not finish checking':c.status==='running'?' is checking this':' will check this when it is its turn')));if(c.status==='completed')b.append(md(c.answer));if(c.status==='failed')b.append(el('div'),button('See what happened',()=>open(c.id)));parts.push(b);}
+    if(w.check){const b=el('div','box '+(w.check.ok?'good':'bad'));b.append(el('b','',w.check.why));if(w.check.text){const x=el('details');x.append(el('summary','','What it printed'),el('pre','plain',w.check.text));b.append(x);}parts.push(b);}
+    if(d.trying){row.append(el('span','note',d.trial==='godot'?'Running the game without a window. The first time can take several minutes.':'Running its tests.'),button('Stop',()=>act('stop',{})));setTimeout(()=>{if(box.isConnected)get();},2000);}
+    else{
+      row.append(button('Add to '+place,()=>confirm('Add this change to '+place+' on this computer? Nothing is pushed to GitHub.')&&act('add',{confirm:true,head:d.head}),'go'));
+      if(d.trial&&d.trialReady)row.append(button(d.trial==='godot'?'Check that the game starts':'Run its tests',()=>confirm('This runs the changed code on your computer, so look through the changes first. Run it now?')&&act('try',{confirm:true}).then(ok=>ok&&get())));
+      if(!checks.some(c=>c.checked===w.head&&!['failed','cancelled','interrupted'].includes(c.status))){const other=t.provider==='codex'?'claude':'codex';row.append(button('Ask '+names[other]+' to check it',()=>confirm('This sends the change to '+(other==='codex'?'OpenAI':'Anthropic')+' and uses your plan. Start?')&&act('check',{confirm:true,provider:other})));}
+      row.append(button('Throw away',()=>confirm('Throw away everything this agent changed? This cannot be undone.')&&act('discard',{confirm:true}),'quiet'));
+    }
+    parts.push(row);
+    if(d.trial==='godot'&&!d.trialReady){const f=el('form'),l=el('label','note','To check that the game starts, tell BlockDevStudio where Godot is'),i=el('input'),b=el('button','','Save');i.placeholder='C:\\Godot\\Godot_v4_console.exe';i.required=true;l.append(i);f.append(l,b);f.onsubmit=async e=>{e.preventDefault();try{await api('/api/godot',{path:i.value.trim()});await get();}catch(x){err.textContent=x.message;err.hidden=false;}};parts.push(f);}
+    if(!d.trying&&t.session){const f=el('form'),l=el('label','note','Want something different?'),i=el('textarea'),b=el('button','','Send back to '+names[t.provider]);i.rows=2;i.maxLength=8000;i.value=drafts.get(t.id)||'';i.oninput=()=>drafts.set(t.id,i.value);l.append(i);f.append(l,b);f.onsubmit=e=>{e.preventDefault();if(i.value.trim())act('more',{text:i.value.trim()});};parts.push(f);}
+    body.replaceChildren(...parts);
+  };
+  const get=async()=>{try{const d=await api(url);seen={key:t.id+w.head+w.state,data:d};draw(d);}catch(e){body.replaceChildren(el('p','note',e.message));}};
+  if(seen.key===t.id+w.head+w.state)draw(seen.data);get();return box;
+}
+return {show};
+})();

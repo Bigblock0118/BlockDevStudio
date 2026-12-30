@@ -49,6 +49,14 @@ The launcher accepts native CLI executables or the official Codex npm JavaScript
 ## Home page
 Describe a task, pick a project and an agent, then choose **Start** or **Save for later**. A task started while another agent is busy waits its turn. After a restart, nothing starts by itself. Below are the tasks that need you, the ones running, and finished answers. Every page has the same menu at the top.
 
+## Letting an agent change files
+Turn on **Let it change files** on the home page before you start a Claude or Codex task. It is off for every new task.
+- The agent works in its own copy (a Git worktree in the data folder). Your unsaved changes are not in that copy.
+- Claude gets file tools only, no terminal. Codex uses its `workspace-write` sandbox with network access off.
+- When it is done, look through each changed file. You can send it back with a note, have the other agent check it, try it, add it to your project, or throw it away.
+- **Add** merges exactly the version you looked at into your current branch on this computer. Conflicts are found before any file is touched. Nothing is pushed.
+- Trying it runs the changed code on your computer with your normal rights, outside any sandbox, so look through the changes first.
+
 ## Set up page
 
 Open **Set up** in the sidebar, or http://127.0.0.1:4317/setup.
