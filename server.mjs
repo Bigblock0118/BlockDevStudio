@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {phoneView} from './desktop/phone.mjs';
 import { readFile, writeFile, mkdir, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { createReadStream, readFileSync, writeFileSync } from 'node:fs';
@@ -421,6 +422,9 @@ function noteClaudeLimit(info){
 }
 // Only present inside the desktop app.
 const desktop=process.parentPort;
+desktop?.on('message',e=>{
+  if(e.data==='phoneView'&&ready)desktop.postMessage({type:'phoneView',view:phoneView(state)});
+});
 const presence=createPresence();
 // Sessions started in other windows. Looked for only while the building is open, at most every five seconds.
 let others=null;const mine=new Set();

@@ -30,7 +30,7 @@ With **Add to test version**, later jobs use the local test changes. Under **Hom
 
 ### Planned
 
-- Pair the Android companion with the desktop app using authentication.
+- Connect the Android client to the desktop's read-only pairing service.
 
 ## Start the Windows desktop app
 
@@ -62,6 +62,8 @@ The window starts its own local server. Closing it stops the server and any runn
 - **Browser.** Run `npm start` from the repository root and open <http://127.0.0.1:4317>, or double-click `Start BlockDevStudio.cmd`. This mode needs no npm dependencies. Set `FORGE_PORT` to change the browser server port. Press Ctrl+C in the terminal to stop it. Keep the server on loopback.
 
 ## Android companion
+
+Desktop pairing starts off. In **Settings > General > Android pairing**, choose a trusted Private home network and confirm access. Pairings are encrypted locally. Automatic restart on that network is optional. Stored task titles may contain the first line of a prompt. Never forward the port. See the [pairing protocol](docs/Phone%20pairing.md) or run `node --test test/phone.test.mjs` with loopback access.
 
 The [Android prototype](android/README.md) shows four bundled sample tasks in a read-only list. It works offline, requests no Android permissions, and has no connection to desktop tasks. The roadmap still lists building and verifying the debug APK as open.
 

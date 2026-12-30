@@ -10,6 +10,8 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 
 ## What works now
 
+Desktop Android pairing is off by default. [Pairing design and setup](Phone%20pairing.md) covers Settings confirmation, encrypted paired phones, optional same-network restart, local QR codes and the read-only HTTPS listener. Stored titles can include paths and prompt text. Recognized credentials are masked. The Android prototype still uses offline examples.
+
 | Page | What it does |
 | --- | --- |
 | Home | Run up to 12 tasks and chats at once (3 by default). Give an agent a task, have its change checked, fixed and tested by itself, answer its questions, look through its changes, see usage left |
@@ -69,6 +71,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 3. A new `version` in `package.json` on `main` makes GitHub build the installer and publish a release. **Update and restart** in Settings then offers it.
 
 ## Not tested yet
+
+- Live Windows pairing dialogs, encrypted storage, network changes and Android camera scanning. Tests use stand-ins for Windows, decode the pairing QR payload and exercise loopback TLS, rejected peers, network interruptions and session expiry.
 
 - Local test versions with the live desktop UI, queued agents and Godot playback. Git operations have been tested in temporary repositories.
 - **Add approved changes automatically** with the real Claude and Codex, and with a real Godot project. Only stand-ins were used. Godot's start check sees only scripts that the game loads, so a broken script that nothing uses yet passes.
