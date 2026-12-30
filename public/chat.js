@@ -35,7 +35,7 @@ function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
     log.replaceChildren();if(!c){log.append(el('p','c-about',about[role]));const s=el('div','c-start');for(const t of starters[role])s.append(button(t,()=>send(t)));if(s.children.length)log.append(s);}
     for(const m of c?.messages||[]){
       if(m.from==='note'){log.append(el('p','c-note',m.text));continue;}
-      const b=el('div','c-msg '+m.from);if(m.from==='you'){b.textContent=m.text;if(m.files?.length)b.append(el('small','c-files','Added: '+m.files.map(f=>f.name).join(', ')));}else b.append(Markdown(m.text,plain));log.append(b);
+      const b=el('div','c-msg '+m.from);if(m.from==='you'){b.textContent=m.text;if(m.files?.length){const keep=log.scrollHeight-log.scrollTop-log.clientHeight<60;b.append(Attach.show(c.id,m.files,()=>{if(keep)log.scrollTop=log.scrollHeight;}));}}else b.append(Markdown(m.text,plain));log.append(b);
       for(const k of m.cards||[]){const x=cardBox(m,k),d=x.querySelector('details');if(d){d.dataset.k=m.at+k.id;d.open=open.has(d.dataset.k);}log.append(x);}
       if(m.dropped)log.append(el('p','c-note',m.dropped===1?'One suggestion was left out because it is not allowed here or no longer fits.':m.dropped+' suggestions were left out because they are not allowed here or no longer fit.'));
     }
@@ -54,7 +54,7 @@ function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
     const now=JSON.stringify([id,role,!!c,c?0:data().agents,c?0:[data().vaults,data().projects.map(p=>p.id)]]);if(now===key)return;key=now;
     const had=document.activeElement===foot.querySelector('textarea'),form=el('form'),input=el('textarea'),go=el('button','go','Send'),spot=role+(c?id:'');
     input.placeholder=role==='secretary'?'Ask the secretary':role==='janitor'?'What should be cleaned up?':role==='designer'?'Describe your style':'Write a message';input.setAttribute('aria-label','Message');input.maxLength=24000;input.value=drafts.get(spot)||'';input.oninput=()=>drafts.set(spot,input.value);
-    input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit();}};form.onsubmit=e=>{e.preventDefault();send(input.value);};form.append(input,go);const tray=el('div');form.append(tray);files=role==='chat'?Attach.create(tray,{area:input,fail,changed:resized,store:trays.get(spot)||(trays.set(spot,{list:[]}),trays.get(spot))}):null;
+    input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit();}};form.onsubmit=e=>{e.preventDefault();send(input.value);};form.append(input,go);const tray=el('div');form.append(tray);files=Attach.create(tray,{area:input,fail,changed:resized,store:trays.get(spot)||(trays.set(spot,{list:[]}),trays.get(spot))});
     const row=el('div','c-row');
     if(c){row.append(el('span','',(c.provider==='ollama'?c.model:names[c.provider])+(c.place?' · '+(placeName(c.place)||'removed place'):'')));if(role!=='chat')row.append(button('New conversation',()=>{id='';key=logKey='';fail('');opened('');show();},'quiet'));}
     else{
