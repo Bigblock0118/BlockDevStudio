@@ -9,7 +9,7 @@ const short=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?Math.round(n/1e3)+'k':String
 const clock=ms=>{const s=Math.max(0,Math.floor(ms/1000)),m=Math.floor(s/60);return (m>59?Math.floor(m/60)+':'+String(m%60).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0');};
 // Tasks as people: running and waiting ones, plus those that ended a moment ago.
 const outOf=id=>{const i=limits?.[id];return i?.out&&(!i.until||i.until>Date.now())?i:null;};
-const backAt=i=>i.until?'back at '+new Date(i.until).toLocaleString([],i.until-Date.now()<20*3600e3?{hour:'numeric',minute:'2-digit'}:{weekday:'short',hour:'numeric',minute:'2-digit'}):'no reset time given';
+const backAt=i=>i.until?(i.until-Date.now()<20*3600e3?'back at ':'back ')+new Date(i.until).toLocaleString([],i.until-Date.now()<20*3600e3?{hour:'numeric',minute:'2-digit'}:{weekday:'short',hour:'numeric',minute:'2-digit'}):'no reset time given';
 function people(tasks){
   const stuck=new Set(); // The last task each agent failed while out of usage stays in view until it resets.
   const isStuck=t=>{if(t.status!=='failed'||!outOf(t.provider)||stuck.has(t.provider)||Date.now()-Date.parse(t.finishedAt)>864e5)return false;stuck.add(t.provider);return true;};

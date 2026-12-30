@@ -33,9 +33,14 @@ The launcher accepts native CLI executables or the official Codex npm JavaScript
 
 Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is one building:
 
-- **A floor per project** with a file room (reading), a work room (thinking, writing, running commands), a meeting room (questions and talking to subagents; queued tasks are notes on its board) and a break room (finished in the last ten minutes).
-- **A shared ground floor** with a vault, a studio meeting room, a 3D workshop and a PR dock. The PR dock is used when a command pushes or opens a pull request. The other three are drawn but nothing sends agents there yet.
+- **Shared rooms in the center**: a vault, a studio meeting room, a 3D workshop and a PR dock around your office. The PR dock is used when a command pushes or opens a pull request. The other three are drawn but nothing sends agents there yet.
+- **Your office and waiting area** in the middle. A failed task's agent sits in the waiting area for ten minutes. Tasks cannot pause to ask a question yet, so waiting for an answer and replying from the office are still to come.
+- **A wing per project** on either side, with a file room (reading), a work room (thinking, writing, running commands), a meeting room (questions and talking to subagents; queued tasks are notes on its board) and a break room (finished in the last ten minutes).
 - **Subagents** are smaller versions of their main agent and walk back to it to report. Claude tasks started here currently have no access to subagents, so expect them only from Codex.
+
+**Your character** sits at the desk while you use the computer. On Windows, a small PowerShell process reads how many seconds have passed since the last keyboard or mouse input, only while the page is open. It does not read keys, windows or apps. Under five minutes counts as here. Elsewhere, or if that is blocked, only activity on the page counts.
+
+**Out of usage**: when Codex or Claude reports a used-up limit, the page shows a red banner with the time it is back, its last failed task's agent turns gray in the break room, and the dashboard connection says "Out of usage". Claude reports limits only during a task, so the app learns this only from a task run here.
 
 **Subscription limits** come from the official CLIs. Codex is asked through its app server, at most every five minutes while the page is open, which starts no conversation. Claude Code reports limits only while a task runs, and not always with a percentage. Only percentages and reset times are kept, in memory. **Tokens used here** adds up what Claude, Codex and Ollama report for tasks started in BlockDevStudio.
 
@@ -43,7 +48,7 @@ One task runs at a time, so for now at most one main agent is working. Current a
 
 ## Toolbox page
 
-Open **Toolbox** in the sidebar, or http://127.0.0.1:4317/toolbox. It lists the plugins, skills, connectors, hooks and custom agents installed for Claude Code and Codex, for all projects or for one registered project, and counts where each was used in the last 30 days.
+Open **Toolbox** in the sidebar, or http://127.0.0.1:4317/toolbox. It shows the plugins, skills, connectors, hooks and custom agents installed for Claude Code and Codex as cards, grouped by what they help with (guessed from names). Each card shows which agents have it and how often each project used it in the last 30 days. Filter by project, group, type, or what needs a look (sign-in, turned off, not used), and open a card for details.
 
 It reads the settings folders `.claude` and `.codex` in your home folder and in registered projects, plus the sessions both tools save on this computer. Only names, counts, folders and times are kept, in memory; commands, inputs, results, addresses and conversation text are not. Codex does not record skill use, so those counts are estimates. Claude account connectors appear only after a session on this computer has loaded them.
 
