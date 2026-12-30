@@ -1,4 +1,5 @@
 import path from 'node:path';
+import {GIT_ACTS,harmless} from './harmless.mjs';
 
 // What an agent may do beyond reading and changing files in its copy. While it works, its program
 // asks this app before each such step. The app allows it, refuses it, or shows it to you.
@@ -32,7 +33,9 @@ export function abilityRules(able,edit,id='claude'){
   const list=Object.keys(ABILITIES).filter(w=>on(able,w));return list.length?'On top of the rules above, this is allowed:\n'+list.map(w=>'- '+say[w]).join('\n')+'\nSome steps wait for the person’s yes. If they say no, find another way or explain what is missing. Do not try the same step in another form.':'';
 }
 
-const READS=/^(?:git|"[^"]*[\\/]git\.exe")\s+(?:--no-pager\s+)?(?:status|diff|log|show|rev-parse|ls-files|blame|grep|describe)\b(?!.*(?:--output|--ext-diff|--textconv))/i;
+const READS=/^(?:git|"[^"]*[\\/]git\.exe")\s+(?:--no-pager\s+)?(?:status|diff|log|show|rev-parse|ls-files|blame|grep|describe)\b/i;
+// Git also takes these cut short. They write a file or start a program. Quotes are left out first, since a shell drops them too.
+const readsOnly=c=>READS.test(c)&&!c.replace(/["']/g,'').split(/\s+/).some(w=>GIT_ACTS.test(w)||/--(?:output|ext-diff|textconv)/i.test(w));
 // Commands that reach outside the copy or are hard to undo. This list catches the usual ones. It is not a sandbox.
 const RISKY=/(?:^|[\s;&|("'`\\/])(?:git|gh|hub|curl|wget|irm|iwr|invoke-(?:webrequest|restmethod|expression|command)|iex|ssh|scp|sftp|ftp|rm|rmdir|rd|del|erase|remove-item|ri|diskpart|reg|regedit|sc|schtasks|shutdown|taskkill|stop-process|kill|pkill|sudo|runas|start-process|setx|set-executionpolicy|takeown|icacls|chmod|chown|winget|choco|scoop|docker|wsl|mshta|rundll32|claude|codex|copilot|agy|grok|gemini)(?:\.exe|\.cmd)?(?=$|[\s;&|)"'`])|\b(?:npm|pnpm|yarn|bun|pip|pip3|cargo|dotnet|gem)\s+(?:i|install|add|ci|publish|login|adduser|update|upgrade|remove|uninstall|exec|dlx|tool)\b|\bnpx\b|-enc(?:odedcommand)?\b|(?:^|[\s"'=])(?:~|\.\.)(?=[\\/\s"']|$)|\$\{?(?:home|env:)|%\w+%/i;
 // Words that are a program only at the start of a command, since "npm start" is ordinary.
@@ -44,7 +47,7 @@ export function risky(command,cwd){
   let c=String(command||'').trim();if(!c)return true;
   // Merging the error output, and cutting a list short, change nothing.
   c=c.replace(/\s+(?:2>&1|2>\s*(?:\/dev\/null|\$null))(?=\s|$)/g,'').replace(/(?:\s*\|\s*(?:head|tail|more|out-string|select-object)(?:\s+-(?:first|last|n|skip)?\s*\d+)*)+$/i,'').replace(/^cd\s+("[^"]+"|[^\s;&|"]+)\s*(?:&&|;)\s*/i,(all,to)=>within(plain(to),cwd)?'':all);
-  if(!/[;&|`$<>\n]/.test(c)&&READS.test(c))return false;if(RISKY.test(c)||FIRST_WORD.test(c)||/\b(?:cd|chdir|pushd|set-location|sl)\s+(?:-\w+\s+|\/d\s+)*["']?(?:[a-z]:|[\\/])/i.test(c))return true;
+  if(!/[;&|`$<>\n]/.test(c)&&readsOnly(c))return false;if(RISKY.test(c)||FIRST_WORD.test(c)||/\b(?:cd|chdir|pushd|set-location|sl)\s+(?:-\w+\s+|\/d\s+)*["']?(?:[a-z]:|[\\/])/i.test(c))return true;
   // Quoted paths first, since they can hold spaces.
   const quoted=[];const rest=c.replace(/(["'])((?:[a-z]:)?[\\/][^"']*)\1/gi,(all,q,p)=>{quoted.push(p);return ' ';});
   const far=[...quoted,...[...rest.matchAll(/(?:^|[\s"'=(>])((?:[a-z]:)?[\\/][^\s"'|;&)]*)/gi)].map(m=>m[1])].map(plain).filter(p=>p!=='/dev/null'&&!/^\/[a-z?]{1,3}$/i.test(p));return far.some(p=>/^[a-z]:/i.test(p)&&path.sep==='/'||!within(p,cwd));
@@ -58,12 +61,12 @@ export function withoutGitHub(env,emptyDir){
 const host=u=>{try{return new URL(u).hostname;}catch{return '';}};
 const clip=(v,n)=>String(v??'').slice(0,n);
 // Decides one step: yes, no, or a card for the person. "again" names what "for the rest of this task" would cover.
-export function weigh(name,input,{able,cwd,edit,roots=[]}){
+export function weigh(name,input,{able,cwd,edit,roots=[],at=cwd,shell=''}){
   const i=input&&typeof input==='object'?input:{},by=(w,ask)=>!on(able,w)?{no:'This is switched off for this agent.'}:able[w]==='auto'&&!ask.always?{yes:true}:ask;
   if(['Edit','Write','MultiEdit','NotebookEdit'].includes(name)){const f=i.file_path||i.notebook_path;return !edit?{no:'This task only reads.'}:typeof f==='string'&&within(f,cwd)&&!/(^|[\\/])\.git([\\/]|$)/i.test(path.relative(cwd,path.resolve(cwd,f)))?{yes:true}:{no:'Only files inside the current folder may be changed.'};}
   if(['Read','Glob','Grep','LS'].includes(name)){const f=i.file_path||i.path||'';return !f||[cwd,...roots].some(r=>within(f,r))?{yes:true}:{what:'read a file outside the project',text:clip(f,1000),again:null};}
   if(['Bash','PowerShell'].includes(name)&&GITHUB.test(clip(i.command,1e5)))return {no:VIA};
-  if(['Bash','PowerShell'].includes(name))return by('commands',{what:'run a command',text:clip(i.command,6000),note:clip(i.description,200),again:name+' '+clip(i.command,6000),always:risky(i.command,cwd)||i.dangerouslyDisableSandbox===true||clip(i.command,6001).length>6000});
+  if(['Bash','PowerShell'].includes(name))return by('commands',{what:'run a command',text:clip(i.command,6000),note:clip(i.description,200),again:name+' '+clip(i.command,6000),always:(risky(i.command,cwd)||i.dangerouslyDisableSandbox===true||clip(i.command,6001).length>6000)&&(shell==='cmd'||!harmless(i.command,cwd,at))});
   if(name==='WebSearch')return by('web',{what:'search the web',text:clip(i.query,1000),again:'WebSearch'});
   if(name==='WebFetch')return by('web',{what:'open a web page',text:clip(i.url,2000),again:'WebFetch '+host(i.url)});
   if(name==='Agent'||name==='Task')return by('helpers',{what:'start a subagent',text:clip(i.description||i.prompt,1000),again:'Agent'});

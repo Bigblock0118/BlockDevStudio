@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, `README.md` is the short introduction, and `docs/PAGES.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: December 30, 2026, for version 0.10.0._
+_Last updated: December 30, 2026, for version 0.10.1._
 
 ## What it is
 
@@ -127,6 +127,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Grok Build refuses a tool in a run without a person unless `--allow` names it, and the name there is the tool's own (`image_gen`, not `GenerateImage`). Its results carry a watermark that may not be removed.
 - Codex offers its picture tool only with a ChatGPT sign-in, never with a key, and goes on with bought credits when the plan is used up. `media.mjs` checks both before it starts.
 - A notification goes through `tell()` in `server.mjs` with a kind from `notices.mjs`. The page it opens must listen for `hashchange`, or a press does nothing when that page is already open.
+- `harmless.mjs` finds commands that never need a question: chains that only look, and deletes of link-free things inside the agent’s own copy. It lets through only what Bash and PowerShell read the same way, so anything odd still asks. It never applies to `cmd`, to a connection to the internet, or to Git started in a folder below the copy, where another repository’s settings could name a program.
+- The start check stops a Godot game after 300 frames, so Godot can list resources it still held. `godotErrors` leaves those lines out, since they say nothing about the change.
 - A handoff (`flow.mjs`) moves on only when a check starts its answer with exactly "looks good" or "needs work". A report from an agent or a test run goes back with `passOn`, never as the person's words.
 - Claude Code runs a step without asking when a saved rule allows it. `abilities.mjs` adds its own ask rules on top and never loads a project's settings, because those can hold hooks.
 - Copilot runs a step without asking when a hook in the project's `.github/hooks` or an approval saved in `~/.copilot/permissions-config.json` allows it, and an approval for a repository also counts in its worktrees. Its setting `disableAllHooks` did not stop hooks (version 1.0.129). `saved.mjs` looks for both, and `acp.mjs` stops Copilot when a command ran without a question.
