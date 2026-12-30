@@ -8,6 +8,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {READ_RULES,runClaudeReview} from './claude.mjs';
 import {runLive} from './acp.mjs';
+import {look as lookAround,machineModels,myAddresses,newMachine,modelPlace,splitModel} from './machines.mjs';
 import {canUseTools,DIRECT_RULES,dropTalk,keeper,keepTalk,LOCAL_RULES,putBack,readTalk,runLocal} from './local.mjs';
 import {codexAbilityArgs,runCodex} from './codex.mjs';
 import {ownHooks,projectHooks,savedYes} from './saved.mjs';
@@ -128,6 +129,9 @@ const tellTask=task=>midway(task)||tell(taskNotice(task,nameFor(task.provider),o
 const search=createSearch({skip:path.resolve(dataDir)});
 // ---- The person's settings for each agent.
 const control=id=>state.settings?.agents?.[id]||{};
+// Ollama on other computers. A model there gets every file on this PC only when that is switched on for its computer too.
+const machines=()=>state.machines||[],everyFile=model=>{const {id}=splitModel(model||'');return control('ollama').reach==='pc'&&(!id||machines().find(m=>m.id===id)?.reach==='pc');};
+let around=null;const seeMachines=()=>{if(!around||Date.now()-around.at>4000)around={at:Date.now(),result:lookAround(machines())};return around.result;};
 const allowed=(id,what,projectId)=>may(state.settings?.agents,id,what,projectId);
 const WHAT={task:'do tasks',edit:'change files',check:'check another agent’s change',chat:'chat',secretary:'be the secretary',janitor:'be the janitor',designer:'design for the building'};
 // Says which permission is missing, or nothing.
@@ -463,10 +467,10 @@ async function startTask(task){
     if(!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id===task.provider))))throw error(nameFor(task.provider)+' was not found. Check it in Settings.');
     if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
   } else {
-    const models=await getModels().catch(()=>{throw error('Ollama is not responding at localhost:11434');});
-    if(!models.some(m=>m.name===task.model))throw error('Choose a locally listed model.');
+    const at=modelPlace(task.model,machines()),models=at.machine?await machineModels(at.machine):await getModels().catch(()=>{throw error('Ollama is not responding at localhost:11434');});
+    if(!models.some(m=>m.name===at.model))throw error(at.machine?at.machine.name+' does not have the model '+at.model+' any more.':'Choose a locally listed model.');
     // Whether it works in a copy or straight on your files follows the setting at the start, and stays so for this task.
-    const pc=control('ollama').reach==='pc';if((task.edit||task.direct)&&!openWork(task)&&!resume){delete task.edit;delete task.direct;task[pc?'direct':'edit']=true;}
+    const pc=everyFile(task.model);if((task.edit||task.direct)&&!openWork(task)&&!resume){delete task.edit;delete task.direct;task[pc?'direct':'edit']=true;}
     if(task.direct&&!pc)throw error('Local models may no longer use every file on this PC. Start a new task, or change that in Settings, Agents.',409);
     if(task.edit&&(!project||!(await gitInfo(project.path)).available))throw error('To change files, a local model needs a project that is in Git. It works in a copy of it.');
   }
@@ -602,7 +606,8 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>{if(u.total)task.usage=task.usageBefore;addUsage(task,u);}
     });
   } else {
-    const pc=control('ollama').reach==='pc'&&(!chat||task.role==='chat'),direct=!chat&&!!task.direct,root=chat?files?cwd:pc?os.homedir():null:cwd||(pc?os.homedir():null),tools=!!root&&await canUseTools(task.model);
+    const at=modelPlace(task.model,machines());if(chat&&at.machine&&!(await machineModels(at.machine)).some(m=>m.name===at.model))throw Error(at.machine.name+' does not have the model '+at.model+' any more.');
+    const pc=everyFile(task.model)&&(!chat||task.role==='chat'),direct=!chat&&!!task.direct,root=chat?files?cwd:pc?os.homedir():null:cwd||(pc?os.homedir():null),tools=!!root&&await canUseTools(at.model,at);if(at.machine&&!chat)append(task,'The model runs on '+at.machine.name+'. What it reads goes there over your network.\n');
     if(!tools&&(edit||direct||chat&&files))throw Error(task.model+' cannot open files, because it has no support for tools. Choose another model under Get more, Models.');
     const pics=added?.pictures.length?{images:added.pictures.map(p=>p.data)}:{},words=(edit||direct)&&able?abilityRules(able,true,'ollama')+'\n\n':'';
     if(tools&&!resume&&!chat)append(task,direct?'It may use every file on this PC, starting in '+root+'.\n':pc&&!edit?'It may read every file on this PC, starting in '+root+'.\n':'It works in the project’s folder.\n');
@@ -610,8 +615,8 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
     else if(resume){talk=await readTalk(talksDir,task.session);talk.push({role:'user',content:reply,...pics});}
     else talk=[{role:'system',content:tools?LOCAL_RULES+'\n\n'+(edit?EDIT_RULES:direct?DIRECT_RULES:RULES)+'\n\n'+words+ASK_RULES:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:extra+notes+task.prompt,...pics}];
     const keep=direct?keeper(path.join(undoDir,task.id),task.changed||=[]):null;
-    await runLocal({model:task.model,messages:talk,cwd:tools?root:null,edit:edit||direct,able:able||{},skills:tools&&able?.addons&&able.addons!=='never'?await findSkills():[],all:pc&&!edit,closed:pc&&!edit?[dataDir]:[],...(keep?{before:async f=>{await keep.before(f);await save();},after:keep.after}:{}),approve:step=>askStep(task,step,controller.signal),signal:controller.signal,godot:godotProgram,
-      progress:m=>append(task,m),answer:m=>{task.answer=m.slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u)});
+    await runLocal({model:at.model,messages:talk,cwd:tools?root:null,edit:edit||direct,able:able||{},skills:tools&&able?.addons&&able.addons!=='never'?await findSkills():[],all:pc&&!edit,closed:pc&&!edit?[dataDir]:[],...(keep?{before:async f=>{await keep.before(f);await save();},after:keep.after}:{}),approve:step=>askStep(task,step,controller.signal),signal:controller.signal,godot:godotProgram,
+      progress:m=>append(task,m),answer:m=>{task.answer=m.slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u)},{url:at.url,fetch:at.fetch});
     if(tools&&!chat&&!controller.signal.aborted){const id=isSession(task.session)?task.session:randomUUID();await keepTalk(talksDir,id,talk);task.session=id;}
   }
 }
@@ -891,7 +896,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&route==='/api/limits')return json(res,200,await getLimits());
     if(req.method==='GET'&&route==='/api/presence')return json(res,200,presence.read());
     if(req.method==='GET'&&route==='/api/outside')return json(res,200,await getOutside());
-    if(req.method==='GET'&&route==='/api/setup')return json(res,200,{agents:await getAgents(),desktop:!!desktop,terminal:process.platform==='win32'});
+    if(req.method==='GET'&&route==='/api/setup')return json(res,200,{agents:(await getAgents()).map(a=>a.id==='ollama'&&['missing','empty'].includes(a.state)&&machines().length?{...a,state:'away'}:a),desktop:!!desktop,terminal:process.platform==='win32'});
     if(req.method==='GET'&&route==='/api/projects/find')return json(res,200,await findProjects(state.projects.map(p=>p.path)));
     if(req.method==='POST'&&route==='/api/projects/pick')return json(res,200,{path:await pickFolder()});
     if(req.method==='GET'&&route==='/api/search'){
@@ -908,6 +913,18 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='GET'&&route==='/api/update')return json(res,200,updateView(url.searchParams.get('look')==='no'?fresh.found:await lookForUpdate(url.searchParams.get('look')==='now')));
     if(req.method==='POST'&&route==='/api/update'){if((await body(req)).confirm!==true)throw error('Confirm first.');await installUpdate();return json(res,202,updateView(fresh.found));}
+    if(req.method==='GET'&&route==='/api/machines')return json(res,200,{list:(await seeMachines()).map(m=>({...m,reach:m.reach||'project'})),here:myAddresses()});
+    if(req.method==='POST'&&route==='/api/machines'){
+      const b=await body(req);if(b.confirm!==true)throw error('Confirm first.');const m=newMachine(machines(),b),models=await machineModels(m);
+      newMachine(machines(),b);state.machines=[...machines(),m];around=null;await save();return json(res,201,{...m,models}); // Checked again, because looking took a moment.
+    }
+    const machine=req.method==='POST'&&route.match(/^\/api\/machines\/([\w-]+)$/);
+    if(machine){
+      const b=await body(req),m=machines().find(m=>m.id===machine[1]);if(!m)throw error('That computer is not in the list any more.',404);
+      if([...state.tasks,...(state.chats||[])].some(t=>running.has(t.id)&&t.provider==='ollama'&&splitModel(t.model).id===m.id))throw error('A model on '+m.name+' is working right now. Wait until it is done, or stop it first.',409);
+      if(b.remove===true)state.machines=machines().filter(x=>x!==m);else if(oneOf(b.reach,['project','pc'])==='pc')m.reach='pc';else delete m.reach;
+      around=null;await save();return json(res,200,{ok:true});
+    }
     if(req.method==='GET'&&route==='/api/controls')return json(res,200,{offered:await choices(),now:state.settings?.agents||{}});
     if(req.method==='POST'&&route==='/api/controls'){const b=await body(req),offered=await choices(),agents=setControl(state.settings?.agents,b.id,b.change,offered);state.settings={...state.settings,agents};await save();return json(res,200,agents);}
     if(req.method==='POST'&&route==='/api/look'){
@@ -1054,7 +1071,7 @@ const server=http.createServer(async(req,res)=>{
       if(req.method==='POST'&&vaultRoute[2]==='remove'){if(state.hub===v.id)delete state.hub;state.vaults=state.vaults.filter(x=>x!==v);await save();return json(res,200,{ok:true});} // The folder stays.
     }
     if(req.method==='GET'&&['/api/chat-agents','/api/task-agents'].includes(route)){
-      const models=await getModels().catch(()=>[]),offered=await choices(),handy=new Map(await Promise.all(models.map(async m=>[m.name,await canUseTools(m.name)])));return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot','grok'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(route==='/api/task-agents'&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.name+' (on this PC)'}))].filter(a=>route==='/api/task-agents'?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,...(a.provider==='ollama'?{tools:handy.get(a.model),reach:control('ollama').reach||'project'}:{}),edit:allowed(a.provider,'edit')&&(a.provider!=='ollama'||handy.get(a.model)),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))}));
+      const [own,others]=await Promise.all([getModels().catch(()=>[]),seeMachines()]),models=[...own.map(m=>({name:m.name,label:m.name+' (on this PC)'})),...others.flatMap(o=>(o.models||[]).map(m=>({name:m.name+'@'+o.id,label:m.name+' (on '+o.name+')',machine:o.name})))],offered=await choices(),handy=new Map(await Promise.all(models.map(async m=>{const at=modelPlace(m.name,machines());return [m.name,await canUseTools(at.model,at)];}))),onOther=new Map(models.map(m=>[m.name,m.machine]));return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot','grok'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(route==='/api/task-agents'&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.label}))].filter(a=>route==='/api/task-agents'?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,...(a.provider==='ollama'?{tools:handy.get(a.model),reach:everyFile(a.model)?'pc':'project',...(onOther.get(a.model)?{machine:onOther.get(a.model)}:{})}:{}),edit:allowed(a.provider,'edit')&&(a.provider!=='ollama'||handy.get(a.model)),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))}));
     }
     if(req.method==='POST'&&route==='/api/chats'){
       const b=await body(req),role=oneOf(b.role,ROLES),provider=oneOf(b.provider,['claude','codex','gemini','copilot','grok','ollama']),text=textField(b.text,24000);let place=null;
@@ -1118,8 +1135,8 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='GET'&&route==='/api/more/plugins'){const have=(await getToolbox().catch(()=>({items:[]}))).items.filter(i=>i.app==='Claude Code').flatMap(i=>i.kind==='plugin'?[i.name]:i.plugin?[i.plugin]:[]);return json(res,200,await marketPlugins({have}));}
     if(req.method==='GET'&&route==='/api/more/connectors')return json(res,200,await findConnectors(url.searchParams.get('q')));
-    if(req.method==='GET'&&route==='/api/more/models')return json(res,200,{models:await getModels().catch(()=>null),pull:pulling(),free:await freeSpace()});
-    if(req.method==='POST'&&route==='/api/more/models'){const b=await body(req);if(b.stop===true)stopPull();else{if(b.confirm!==true)throw error('Confirm first.');void startPull(typeof b.model==='string'?b.model.trim():'');}return json(res,200,{ok:true});}
+    if(req.method==='GET'&&route==='/api/more/models'){const list=machines().map(m=>({id:m.id,name:m.name})),on=machines().find(m=>m.id===url.searchParams.get('on'));if(on){const m=(await seeMachines()).find(m=>m.id===on.id);return json(res,200,{models:m?.models||null,problem:m?.problem||'',pull:pulling(),free:null,machines:list,on:on.id});}return json(res,200,{models:await getModels().catch(()=>null),pull:pulling(),free:await freeSpace(),machines:list,on:''});}
+    if(req.method==='POST'&&route==='/api/more/models'){const b=await body(req);if(b.stop===true)stopPull();else{if(b.confirm!==true)throw error('Confirm first.');const at=modelPlace('x'+(b.on?'@'+b.on:''),machines());void startPull(typeof b.model==='string'?b.model.trim():'',at.machine?{url:at.url,get:at.fetch,on:at.machine.name}:{});}return json(res,200,{ok:true});}
     if(req.method==='GET'&&route==='/api/switches')return json(res,200,await getSwitches());
     if(req.method==='POST'&&route==='/api/switches'){const b=await body(req);if(b.confirm!==true)throw error('Confirm first.');await turn(b.key,b.on);return json(res,200,{on:b.on});}
     if(req.method==='GET'&&route==='/api/toolbox')return json(res,200,await getToolbox());
@@ -1156,7 +1173,7 @@ const server=http.createServer(async(req,res)=>{
       if(b.provider!=='ollama'&&!state.projects.some(p=>p.id===b.projectId))throw error('Select a project.');
       const task={id:randomUUID(),title:textField(b.title,120),prompt:textField(b.prompt,24000),projectId:b.projectId||null,provider:b.provider,model:b.provider==='ollama'?textField(b.model,200):null,status:'queued',createdAt:now(),log:'',answer:'',...(b.edit===true?{edit:true}:{})};
       if(b.use&&b.provider!=='ollama'){const {model='',effort=''}=b.use,own=pickUse((await choices())[b.provider],{model:model||control(b.provider).model,effort});if(!model)delete own.model;if(own.model||own.effort)task.use=own;}
-      if(task.edit&&!PERMISSIONS.edit.includes(task.provider))throw error('That agent cannot change files.');if(task.edit&&task.provider==='ollama'){if(control('ollama').reach==='pc'){delete task.edit;task.direct=true;}else if(!task.projectId)throw error('Select a project.');}
+      if(task.edit&&!PERMISSIONS.edit.includes(task.provider))throw error('That agent cannot change files.');if(task.edit&&task.provider==='ollama'){if(everyFile(task.model)){delete task.edit;task.direct=true;}else if(!task.projectId)throw error('Select a project.');}
       if(b.flow){if(!task.edit)throw error('Only a task that may change files in a copy can be handed on.');task.flow=readFlow(b.flow);const no=barred(task.flow.check,'check',task.projectId);if(no)throw error(no,403);}
       if(b.card!==undefined){const p=boardProject(b.projectId);if(!(await readBoard(boardOf(p),state.me?.id,boardCopy(p))).cards.some(c=>c.id===b.card))throw error('That card is no longer on the board.',404);task.card=b.card;}
       const bar=taskBar(task);if(bar)throw error(bar,403);const files=await claim(filesDir,b.files,task.id);if(files.length)task.files=files;state.tasks.unshift(task);await save();return json(res,201,task);

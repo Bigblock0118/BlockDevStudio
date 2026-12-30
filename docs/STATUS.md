@@ -27,7 +27,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Search (Ctrl+K, every page) | Tasks, chats, notes by their words, and files by name, in every project and vault |
 | Settings | Projects, notifications, agents, roles, permissions, looks, labels, updates |
 
-Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which includes Cursor's agent) and local Ollama models. All may change files, each in a separate copy that a person looks through first. Local models with tool support can instead be given every file on the PC, a switch in Settings, Agents, that is off at first. They then change real files at once, and the task can put those back.
+Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which includes Cursor's agent) and local Ollama models. All may change files, each in a separate copy that a person looks through first. Local models with tool support can instead be given every file on the PC, a switch in Settings, Agents, that is off at first. They then change real files at once, and the task can put those back. Models can also run in Ollama on another computer of yours, added in Settings, Agents. Files and commands stay on this PC.
 
 ## Decisions that hold
 
@@ -59,6 +59,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Not tested yet
 
+- Ollama on a real second computer, its firewall steps, and downloading a model onto it. Only a stand-in was used, on one computer.
 - A full update from one installed version to the next through the button.
 - Gemini and Copilot looking at a picture you added, with a real account.
 - Making a brand new `playtest` branch from the app on the real GitHub.
@@ -120,6 +121,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - YouTube’s channel feed answers 404 or 500 for good channels on some days. It is not proof that a channel is gone.
 - YouTube’s player refuses to play without a referrer, and pages here send none, so the player frame sets its own `referrerPolicy`.
 - Small local models sometimes copy the line numbers they are shown into a file, or end without a word. `local.mjs` refuses the first and asks once more after the second. Tried on Windows with qwen3.5:9b and gemma4:12b.
+- A model on another computer is saved as `model@computer`, such as `qwen3.5:9b@old-server`. Use `modelPlace` from `machines.mjs` to split it. Its requests go through `caller` there and not `fetch`, because `fetch` gives up after five minutes without a first word, and a slow computer can need longer.
 - Claude Code reports its limits only while it works.
 - Windows keeps an old modified date on a file while a program holds it open and writes to it, as Codex does with its sessions. Use the times inside the file.
 - Grok Build 2 keeps its sessions in `~/.grok/agent-host/projects`, in Cursor's format, and older versions in `~/.grok/sessions`. Cursor's format holds no times and often no end of a turn.

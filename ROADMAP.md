@@ -77,6 +77,7 @@
 - [x] Open installed game tools from projects, Studio files and Settings.
 - [ ] Studio page: make images, audio and video with connected tools, with the cost shown first.
 - [x] Add-ons in tasks: skills and connectors for Codex, Copilot and Gemini, skills for local models.
+- [x] Ollama models on other computers of yours, with the setup steps in the app.
 - [ ] Connectors for local models, and add-ons in the chat room.
 - [x] Game tools page: website tools inside the window that save into the library, one-press installs, your own programs and websites.
 - [x] Connect agents to Graphify, a map of the code.
