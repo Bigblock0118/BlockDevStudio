@@ -19,6 +19,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
 | Run and test | Play a Godot project from this computer, run its own tests or some of them, export it, and hand an error to an agent |
 | Test builds | Builds from the shared `playtest` branch: checks, a playtest report per person, save to a synced folder, take an update out or go back to an earlier build, one pull request when a build works |
+| Pull requests | Open pull requests per project with their state. Claude, Codex, Copilot or Grok repairs conflicts and failed checks, looks a pull request over and merges it, on a press or by itself |
 | Vaults | Pictures, videos, sounds and notes from Obsidian vaults, read-only |
 | Studio | View and compare 3D models, images, audio and video. Review library files: approval, license, source and import checks. Make images, sound effects, video and 3D models, with the cost or what it uses shown first |
 | Toolbox, Game tools | Open Blockbench, Pixelorama and other website tools inside the window, with their files saved in the library. Open, install or add programs. Connect agents to Graphify |
@@ -51,7 +52,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Every page has light and dark mode and clear settings, and every feature has short steps in the Guide.
 - Files that agents or tools make are saved in the organized library, where other agents can find them.
 - Agents put only approved library files into a game, unless that is turned off in Settings. An approval counts for one exact file.
-- A person chooses per agent what may be posted on GitHub: never, ask first, or by itself. Merging and the main branch stay with people.
+- A person chooses per agent what may be posted on GitHub: never, ask first, or by itself. Repairing and merging pull requests are on that list too. An agent starts on them by itself only in projects where that is switched on.
+- A merge that raises the version, changes files that can run things or steer agents, had no checks, or comes from a fork waits for a person even when the agent may merge by itself. Only the version one can be allowed ahead, per project. Agents never push to a main branch.
 - This should become the place where nearly all of the studio's work happens, so agents need their full abilities here, within limits a person sets.
 - A change can go from builder to reviewer to tests by itself. Adding it to the project always waits for a person, and so do its tests unless the person chose otherwise for that task.
 - Nothing pays for usage by itself. Paid routes and credits need a person's yes each time.
@@ -65,6 +67,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Not tested yet
 
+- Repairing and merging pull requests on the real GitHub with a real agent. Conflicts, repairs and merges were tried with real Git and a stand-in for GitHub and the agent.
 - Ollama on a real second computer, its firewall steps, and downloading a model onto it. Only a stand-in was used, on one computer.
 - A full update from one installed version to the next through the button.
 - Gemini and Copilot looking at a picture you added, with a real account.
@@ -153,4 +156,6 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - The page width is `--page` in `theme.css`, never a fixed number; a test checks it. Each page's widescreen rules stand at the end of its own CSS file, in `@media(min-width:1700px)`. Windows scaling counts: a 2560 pixel screen at 150% is 1707 wide.
 - Pages may be framed only by the app itself (`frame-ancestors 'self'`). Everything else stays `'none'`.
 - A new room in the building needs an entry in `office.js` (drawing, seats, what replaces it when it is off) and in `ROOMS` in `setup.mjs`. A test fails when the two lists differ. Saved arrangements pick up new rooms by themselves.
+- A pull request's `mergeable_state` is `clean` only when GitHub's own rules are met. An owner's sign-in can merge past those rules through the API, so `pulls.mjs` refuses every other state.
+- GitHub works out `mergeable` a moment after a change and says null until then.
 - Pull request 10 holds older work that conflicts with `main`. Do not merge it.

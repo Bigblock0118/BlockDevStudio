@@ -6,8 +6,8 @@ export function taskNotice(task,who,posts=0){
   const say=(kind,title,question,to='/#',seen=['/','/live'])=>({kind,title,question,to:to+task.id,seen}),needs=(title,question,to)=>say('needs',title,question,to,['/live']);
   if(task.colleague||task.status==='waiting'&&task.ask?.helper)return null; // Agents asking each other.
   if(task.status==='waiting')return needs(who+' needs your answer',task.ask?.question||task.title,'/live#');
-  if(task.status==='review')return needs(who+' has a change for you to look at',task.title);
-  if(task.status==='completed'&&posts)return needs(who+' wants to post on GitHub',task.title);
+  if(task.status==='review')return needs(who+(task.pull?' repaired a pull request. Look before it is sent':' has a change for you to look at'),task.title);
+  if(task.status==='completed'&&posts)return needs(who+(task.pull?.do==='look'?' says a pull request is good to merge':' wants to post on GitHub'),task.title);
   if(task.status==='completed')return say('finished',who+(task.checkOf?' checked a change':' finished a task'),task.title);
   if(task.status==='failed')return say('failed',who+' could not finish a task',task.title);
   return null; // You stopped it yourself.

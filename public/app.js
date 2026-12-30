@@ -17,8 +17,9 @@ function about(t){
   if(Flow.moving(t)&&!running[t.id]&&!['answered','waiting','queued'].includes(t.status))return at+' · '+Flow.says(t,names);
   if(t.status==='review'&&t.flow&&t.flow.state!=='off')return at+' · '+Flow.says(t,names);
   if(t.status==='answered'&&t.ask?.by)return at+' · Has the report, starts fixing next';
+  if(t.status==='review'&&t.pull)return at+' · Repaired pull request '+t.pull.number+'. Look before it is sent';
   if(t.status==='review')return at+' · Changed '+t.work.files+(t.work.files===1?' file':' files')+' in its own copy. Your project is unchanged';
-  if(t.status==='completed'&&Posts.open(t))return at+' · Wants to post on GitHub';
+  if(t.status==='completed'&&Posts.open(t))return at+(t.pull?.do==='look'?' · Good to merge. Waits for your yes':' · Wants to post on GitHub');
   if(t.checkOf&&!running[t.id]&&t.status==='completed')return at+' · Checked another agent’s change '+ago(t.finishedAt);
   if(t.status==='failed')return at+' · '+(runs[t.provider]?'Stopped with an error ':'BlockDevStudio cannot run '+names[t.provider]+' yet. Failed ')+ago(t.finishedAt);
   if(t.status==='answered')return at+' · Has your answer, starts next';
