@@ -83,7 +83,9 @@ async function start(){
     if(closing||!busy)return;
     if(dialog.showMessageBoxSync(win,{type:'question',message:'An agent is still working',detail:'Closing BlockDevStudio stops its task.',buttons:['Keep open','Stop and close'],defaultId:0,cancelId:0,noLink:true})===0)e.preventDefault();
   });
-  win.on('closed',()=>{win=null;});await win.loadURL(origin+'/');
+  win.on('closed',()=>{win=null;});
+  // Going to another page before the first one is done is not a failure.
+  await win.loadURL(origin+'/').catch(e=>{if(e.code!=='ERR_ABORTED')throw e;});
 }
 app.on('web-contents-created',(_,page)=>{
   page.setWindowOpenHandler(({url})=>{if(isWebLink(url))setImmediate(()=>shell.openExternal(url));return {action:'deny'};});

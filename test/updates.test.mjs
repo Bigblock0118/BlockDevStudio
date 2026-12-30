@@ -25,6 +25,7 @@ test('a download is kept only when it matches its checksum',async()=>{
   try{
     const ok=fakeGh('setup'),got=await fetchUpdate('gh',file,at,{start:ok.start});assert.equal(await readFile(got,'utf8'),'setup');assert.ok(isInstaller(got,dir));assert.equal(ok.calls[0][2].shell,false);assert.equal(ok.calls[0][1].at(-1),'repos/Bigblock0118/BlockDevStudio/releases/assets/7');
     for(const [text,code] of [['sETUP',0],['set',0],['setup plus more',0],['setup',1]]){await assert.rejects(fetchUpdate('gh',file,at,{start:fakeGh(text,code).start}));assert.deepEqual(await readdir(at),[]);}
+    const still=()=>{const c=new EventEmitter();c.stdout=new Readable({read(){}});c.kill=()=>{c.stdout.push(null);setImmediate(()=>c.emit('close',null));};return c;};await assert.rejects(fetchUpdate('gh',file,at,{start:still,stall:20}),/internet connection/);assert.deepEqual(await readdir(at),[]);
     for(const bad of [path.join(dir,'BlockDevStudio-Setup-0.4.0.exe'),path.join(at,'evil.exe'),path.join(at,'x','..','..','a.exe'),null])assert.equal(isInstaller(bad,dir),false);
   }finally{await rm(dir,{recursive:true,force:true});}
 });

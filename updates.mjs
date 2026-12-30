@@ -23,14 +23,16 @@ export async function checkUpdate(gh,now,{api=ghApi(gh)}={}){
   catch(e){if(e.code===404)return {newer:false,problem:'No version was found. Either none is published yet, or your GitHub account was not given access to BlockDevStudio.'};throw e;}
 }
 // The file gets its real name only after its checksum matches the one GitHub gave.
-export async function fetchUpdate(gh,file,dir,{signal,progress=()=>{},start=spawn}={}){
+export async function fetchUpdate(gh,file,dir,{stall=60e3,progress=()=>{},start=spawn}={}){
   await mkdir(dir,{recursive:true});for(const n of await readdir(dir))await rm(path.join(dir,n),{force:true,recursive:true});
   const part=path.join(dir,'download.part'),to=path.join(dir,file.name),out=await open(part,'wx'),hash=createHash('sha256');let size=0;
   try{
-    const child=start(gh,['api','-H','Accept: application/octet-stream','repos/'+HOME+'/releases/assets/'+file.id],{signal,windowsHide:true,shell:false,stdio:['ignore','pipe','ignore'],env:{...process.env,GH_PROMPT_DISABLED:'1'}});
+    const child=start(gh,['api','-H','Accept: application/octet-stream','repos/'+HOME+'/releases/assets/'+file.id],{windowsHide:true,shell:false,stdio:['ignore','pipe','ignore'],env:{...process.env,GH_PROMPT_DISABLED:'1'}});
     const ended=new Promise(r=>{child.once('error',()=>r(1));child.once('close',r);});
-    for await(const c of child.stdout){size+=c.length;if(size>file.size){child.kill();break;}hash.update(c);await out.write(c);progress(Math.floor(size/file.size*100));}
-    if(await ended!==0)throw fail('The new version could not be downloaded. Check your internet connection and try again.',502);
+    // A connection that goes quiet is given up, so the person can try again.
+    let quiet=setTimeout(()=>child.kill(),stall);
+    try{for await(const c of child.stdout){clearTimeout(quiet);quiet=setTimeout(()=>child.kill(),stall);size+=c.length;if(size>file.size){child.kill();break;}hash.update(c);await out.write(c);progress(Math.floor(size/file.size*100));}
+    if(await ended!==0)throw fail('The new version could not be downloaded. Check your internet connection and try again.',502);}finally{clearTimeout(quiet);}
     if(size!==file.size||hash.digest('hex')!==file.sum)throw fail('The download does not match what GitHub lists, so it was thrown away. Try again.',502);
     await out.close();await rename(part,to);return to;
   }catch(e){await out.close().catch(()=>{});await rm(part,{force:true});throw e.status?e:fail('The new version could not be downloaded.',502);}

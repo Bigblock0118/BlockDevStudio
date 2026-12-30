@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFile, writeFile, mkdir, realpath, stat } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { unlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -118,7 +118,8 @@ async function shownFolder(from){
   const [,kind,id]=String(from).match(/^(project|vault|library)\/([\w-]+)$/)||[];if(kind==='library')return openLibrary(...libraryPlace(id));
   const at=(kind==='project'?state.projects:kind==='vault'?state.vaults:null)?.find(v=>v.id===id);if(!at)throw error('Project or vault not found',404);return at.path;
 }
-// ---- Newer versions of this app.
+// ---- Newer versions of this app. An installer from the last update is no longer needed.
+void rm(path.join(dataDir,'updates'),{recursive:true,force:true}).catch(()=>{});
 let fresh={at:0,found:null},fetching=null;const installed=process.env.FORGE_INSTALLED==='1';
 async function lookForUpdate(force){
   if(!force&&fresh.found&&Date.now()-fresh.at<6*3600e3)return fresh.found;const gh=findCommand(['gh']);if(!nativeExecutable(gh))throw error('Updates come through the GitHub CLI, which was not found. Install it from cli.github.com, then run gh auth login.',409);
