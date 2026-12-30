@@ -1,201 +1,105 @@
-# BlockDevStudio v0.3
+# BlockDevStudio
 
-**Your projects. Your agents. One studio.**
+BlockDevStudio is a local-first Windows app for game developers who work with AI coding agents across several projects. Assign a task, follow the agent through a pixel-art office building, and review its proposed changes before adding them to your project.
 
-Working project name by BigBlock0118. Previously called Forge; the internal FORGE_PORT/FORGE_DATA_DIR variables and .forge-data directory remain compatible with the prototype.
+## What you can do today
 
-A standalone local-first dashboard for development agents, separate from Stone and Embers. Use it as a Windows desktop app, or in a browser with Node.js 22+ and no npm packages.
+- **Manage projects and tasks.** Add local folders, check Git status, and start a task or save it for later. Tasks and chats share one active slot. Home groups work that needs your attention, running tasks, saved requests, and finished answers.
+- **Follow work in the Building.** Each project has its own wing. Answer questions, retry failed tasks, and check usage when providers report it. The desktop app can notify you when an agent needs an answer.
+- **Use the Chat room.** Import saved Claude Code and Codex conversations from **Settings > Bring in chats**. Ask the secretary to suggest next steps or the janitor to suggest cleanup. You choose which suggestions to run.
+- **Control access.** Choose each agent's roles, permissions, and projects in Settings. Set model, effort, and usage limits where supported. A stop point can only be checked when the provider reports usage.
+- **Explore tools.** Toolbox lists installed Claude Code and Codex add-ons. Get more helps you find game tools, connectors, and local models.
+- **Share project context.** Browse folders and Obsidian vaults, save answers as notes, and share selected projects' notes and library files with agents. A studio vault combines an `Everyone` folder with project-specific notes. Notes under `Reference` stay out of automatic sharing.
+- **Inspect game assets.** Compare GLB models, images, audio, and video in Studio. Open files in supported installed tools or generate a model with the optional Meshy CLI after confirming the price.
+- **Check test builds.** With an authenticated GitHub CLI (`gh`), inspect branch checks and record playtest results. For a passing build marked as working, you can confirm opening a pull request for that exact revision. The app leaves merging to you.
 
-## Desktop app
+### Agent support
 
-The desktop app is the same hub in its own window. It starts the local server itself and stops it, with any running agent, when you close it. The first start offers to copy your projects and tasks from an older BlockDevStudio folder; the old copy is not changed. Its data is then kept in `%APPDATA%\BlockDevStudio\data`.
+| Agent | Available now |
+| --- | --- |
+| Claude Code and Codex | Chat, read-only reviews, and optional edits in a separate Git worktree |
+| Gemini through Antigravity | Project reviews in a temporary copy. Chats cannot link to a project or vault. |
+| GitHub Copilot | Read-only reviews and chat. Plain chats have no tools. |
+| Ollama | Local prompts and chat using a downloaded model, without file-reading tools |
+| Grok Build | Detection and setup only |
 
-When an agent needs your answer while you are elsewhere, Windows shows a notification that opens its question.
+**Gemini safety.** Antigravity's plan mode does not prevent writes. For project reviews, Gemini gets a temporary copy of the latest Git commit, excluding uncommitted changes. Your Antigravity settings still apply. Do not configure it to always proceed.
 
-To build the installer on Windows:
+Gemini and Copilot reviews and chats have been tested with stand-ins only. The app blocks tasks when it detects certain API key or provider overrides that could trigger per-use billing. Check your plan's extra usage settings too.
 
+**Edits are off by default.** With **Let it change files** enabled, Claude or Codex works from the project's latest Git commit. Uncommitted changes stay in your working folder. Inspect the diff, request a second review, discard the changes, or add them locally without pushing. Review the code before running a proposed test or launching a game, since these run with your normal computer permissions.
+
+### Planned
+
+- Run multiple agents at once and detect overlapping work across branches and pull requests.
+- Add read-only tasks for Grok Build and isolated editing for Gemini and Copilot.
+- Pair the Android companion with the desktop app using authentication.
+
+## Start the Windows desktop app
+
+### Requirements
+
+- Windows with Node.js 22 or newer and npm for running from source.
+- Git for repository tasks. Editing and Gemini project reviews require at least one commit.
+- For AI tasks, the official command-line tool for your chosen provider and an eligible account, or Ollama running locally with a downloaded model.
+
+### Install and run from source
+
+1. Clone or extract the repository into its own folder. Open PowerShell in the folder containing `package.json`.
+2. Install the locked dependencies and launch the Electron window.
+
+   ```powershell
+   npm ci
+   npm run desktop
+   ```
+
+3. Open **Settings > Agents** to connect a provider. For local use, start Ollama at its default address, `127.0.0.1:11434`. Run `node check-providers.mjs` from the repository root to check discovery. Detection alone does not verify sign-in or billing.
+4. Under **Settings > Projects**, add a trusted Git repository. On Home, select the project and agent, leave editing off, and enter a request such as "Summarize how this project starts and where its tests live." Choose **Start**. Open **Guide** for step-by-step help.
+
+The window starts its own local server. Closing it stops the server and any running task. Cloud providers may receive prompts, code, and shared notes. Check your account, billing, and tool permissions before use. Read-only mode does not guarantee that file access is confined to the project. Keep secrets out of prompts.
+
+### Windows installer and browser options
+
+- **Installer.** After `npm ci`, run `npm run dist` on Windows. Run `dist/BlockDevStudio-Setup-<version>.exe` to install. The installer is unsigned, so Windows may show a warning. On first launch you can import projects and tasks from an older source folder.
+- **Updates.** When a push to `main` passes tests and the version in `package.json` has no release yet, GitHub Actions builds and publishes the installer. In-app updates require `gh` signed in to an account with access to the private repository. The app verifies the download checksum and backs up local state before installation.
+- **Browser.** Run `npm start` from the repository root and open <http://127.0.0.1:4317>, or double-click `Start BlockDevStudio.cmd`. This mode needs no npm dependencies. Set `FORGE_PORT` to change the browser server port. Press Ctrl+C in the terminal to stop it. Keep the server on loopback.
+
+## Android companion
+
+The [Android prototype](android/README.md) shows four bundled sample tasks in a read-only list. It works offline, requests no Android permissions, and has no connection to desktop tasks. The roadmap still lists building and verifying the debug APK as open.
+
+Use JDK 17, Gradle 8.9, Android SDK Platform 35, and Build Tools 34.0.0. Set `ANDROID_HOME` to the SDK directory. From the repository root, run the same lint and debug build as the [Android workflow](.github/workflows/android.yml).
+
+```powershell
+cd android
+gradle --no-daemon :app:lintDebug :app:assembleDebug
 ```
-npm ci
-npm run dist
+
+The APK is at `app/build/outputs/apk/debug/app-debug.apk` inside `android/`. With an Android 6.0 or newer emulator or test device connected, run `adb install -r app/build/outputs/apk/debug/app-debug.apk` from `android/`. Open the app in airplane mode and check that each task shows a project and status.
+
+## Tests
+
+From the repository root, run the checks used by the [desktop test workflow](.github/workflows/test.yml).
+
+```powershell
+node --check server.mjs
+node --check public/app.js
+npm test
 ```
 
-It lands in `dist`. It is not code-signed, so Windows SmartScreen warns the first time you run it. `npm run desktop` opens the app without installing it and uses the same `.forge-data` folder as the browser version, so run one of them at a time.
+The Node.js test suite uses stand-ins for AI providers and creates temporary Git repositories. Have Git available on your PATH. The Android lint check is included in the build above.
 
-**Updates.** When `main` gets a new version number and its tests pass, GitHub Actions builds the installer and publishes it as a release in this private repository. **Settings, About** shows a newer version and what changed. **Update and restart** downloads it with the GitHub CLI and your own sign-in, compares it with the checksum GitHub gives, saves a copy of your data in `backups`, and runs the installer. It waits while an agent works. Raise `version` in `package.json` for each version you want to publish. The installer is not code-signed.
+<details>
+<summary>How to rebuild the Studio 3D viewer bundle</summary>
 
-The window shows only BlockDevStudio's own pages. Other https links open in your normal browser, pages have no access to Electron or Node, and all permission requests are refused. The npm version of Codex still needs Node.js installed.
+In an empty build folder, install `three@0.188.0` and `esbuild`. Copy [the viewer entry file](public/vendor/three-entry.txt) there as `entry.js`. Use esbuild to bundle and minify it as an ES module named `three.js` with `--legal-comments=none`. The repository keeps the bundle in `public/vendor/` alongside the [three.js license](public/vendor/three-license.txt).
 
-## Windows quick start (browser version)
+</details>
 
-1. Extract the ZIP to a folder you control (for example, `C:\Dev\BlockDevStudio`).
-2. Install Node.js 22+ from https://nodejs.org/ if it is not already installed. Install Git if using repository reviews.
-3. Ensure Ollama is running and has at least one downloaded local model if you want local chat. For Codex, install the native or official npm Codex CLI, authenticate with your normal account and check the configured provider/account before launching a task.
-4. Double-click `Start BlockDevStudio.cmd` or run `npm start` from the extracted folder.
-5. Visit http://127.0.0.1:4317 if your browser did not open.
-6. Open Settings to add a project. On the home page, describe a task and click Start.
+## Local data and settings
 
-Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local `.forge-data/state.json` file. Treat that file as potentially sensitive: it can contain prompts, code excerpts and agent responses. Do not commit or upload it.
+Source and browser runs share `.forge-data/` in the repository root, which Git ignores. The installed Windows app stores data in `%APPDATA%\BlockDevStudio\data`. Choose **File > Open data folder** to find the active location. Run only one instance per data folder.
 
-## What is working
+Settings, tasks, chats, and logs in `state.json` can include sensitive project content. Keep data and backups out of Git, including any custom location set with `FORGE_DATA_DIR`.
 
-- Register multiple local folders and inspect Git branch / working-tree status.
-- Detect Codex, Claude, Antigravity, GitHub Copilot and Grok Build executables. Detection is not authentication verification. Cursor's command line agent is now part of Grok Build, so one card covers both; it can be installed and signed in from Settings but cannot take tasks yet. The generic agent executable is not treated as Grok Build.
-- Choose a model, an effort and a stop point for each agent, switch it off, and set its roles, permissions and projects under Settings. The server enforces them, not only the page.
-- Chat with Claude, Codex, Gemini, Copilot or a local model. In a chat Copilot gets no tools, and Gemini works in an empty folder of its own and cannot be pointed at a project.
-- Discover locally listed Ollama models at 127.0.0.1:11434; cloud/remote-looking model names are excluded. Local Ollama chat uses 32K context and does not read files or call tools.
-- Launch an explicit Codex read-only audit with no automatic approval, stream its execution-event summary, and store assistant output.
-- Launch Claude Code plan-mode reviews with a first-party subscription preflight, read-only tool allowlist, and structured result. No raw auth or stderr data is retained.
-- Queue, cancel, delete and persist tasks. One active task total to limit contention.
-- Host exclusively on loopback with host/origin checks and a per-process request token.
-
-The launcher accepts native CLI executables or the official Codex npm JavaScript entrypoint, invoked through the current Node executable with a fixed argument array. Windows .cmd/.bat wrappers are never executed. Automatic Windows discovery checks the confirmed Claude, Antigravity and standalone Copilot locations plus the standard Codex installation and npm directories before or alongside PATH. It does not change PATH or sign-in settings. This release uses your actual existing Codex configuration, does **not** change it, and does not infer or enforce subscription billing versus API billing. Verify routing and account settings before every first run. Read-only is the requested Codex sandbox; verify its support on your platform. Existing Codex configuration and tools can have additional capabilities, so review those settings before using it on sensitive projects. Never enter secrets into prompts.
-
-## Home page
-Describe a task, pick a project and an agent, then choose **Start** or **Save for later**. A task started while another agent is busy waits its turn. After a restart, nothing starts by itself. Below are the tasks that need you, the ones running, and finished answers. Every page has the same menu at the top.
-
-## Guide and Get more
-**Guide** (http://127.0.0.1:4317/guide) has numbered steps for every part, with a button to the right place. **How this works** on each page opens its steps. When you change a page, change its steps in `public/guide.js`; a test checks that every link in it leads somewhere.
-
-**Get more** (http://127.0.0.1:4317/more) is where to look for:
-- **Game tools**: a short list with links to official pages. The list is in `public/more.js`.
-- **Plugins**: read from the lists Claude Code saved on this computer. It shows the line to paste; the app installs nothing.
-- **Connectors**: searches the public MCP registry when you press Search, and sends only your words. Anyone can list a connector there, so check the maker. A line to paste appears only when the address is plain and needs no key.
-- **Models**: downloads a model into Ollama on this computer after you confirm. Cloud models are refused.
-
-Claude tasks started here still run without plugins and connectors.
-
-## Letting an agent change files
-Turn on **Let it change files** on the home page before you start a Claude or Codex task. It is off for every new task.
-- The agent works in its own copy (a Git worktree in the data folder). Your unsaved changes are not in that copy.
-- Claude gets file tools only, no terminal. Codex uses its `workspace-write` sandbox with network access off.
-- When it is done, look through each changed file. You can send it back with a note, have the other agent check it, try it, add it to your project, or throw it away.
-- **Add** merges exactly the version you looked at into your current branch on this computer. Conflicts are found before any file is touched. Nothing is pushed.
-- Trying it runs the changed code on your computer with your normal rights, outside any sandbox, so look through the changes first.
-
-## Settings
-
-Open **Settings** in the menu, or http://127.0.0.1:4317/settings. It has one part each for general choices, projects, agents, shared notes, tests and builds, building style, characters, bringing in chats, and your data.
-
-Every page has a light and a dark mode. It follows your computer until you choose one, in Settings or with the button in the menu. All colors live in `public/theme.css`.
-
-- **New project**: give a name and a place. It makes the folder with a README and starts Git, without a commit.
-- **Projects**: pick a folder (desktop app), paste a path, or add one of the projects found on this computer: Git folders, and Godot, Unity, Unreal and GameMaker folders that are not in Git yet. Agents need Git, so those get a **Start using Git** button, which changes no files. It looks next to the folders Claude Code and Codex already use and in common places such as Documents. Several copies of one repository are grouped, newest first. **Change folder** points a project at another copy and keeps its tasks. Removing a project never touches its folder.
-- **Agents**: each card shows whether the agent is connected. **Install** and **Sign in** open a visible terminal with the official command, and the card updates by itself. Sign-in status comes from the official CLIs; account details are not kept. An agent that uses an API key is marked as not using your subscription.
-- **Bring in your chats**: lists conversations saved by Claude Code and Codex in your home folder and copies one to the chat room. The original is only read. When you carry on, the copied words are sent to the agent as a new conversation.
-- **Characters**: change the manager (name, skin, hair, beard, glasses, hat, outfit, colors, desk and chair), the secretary, the janitor, and each agent's color and head.
-- **Your own designs**: describe a room style or a sky, and Claude, Codex or a local model draws it. A design is only a name, colors and rectangles. You see it before you keep it.
-- **Room labels**: every room has a standard name until you type your own, for the whole building or for one project. Clear the box to go back.
-- **Building style**: seven room styles for each project and your office, four layouts per project, project order, and the sky outside.
-
-## When a task fails
-
-A failed task says why in plain words when the agent gave a known reason: no usage left, signed out, a model it cannot use, a setting it does not accept, or no connection. Keys and email addresses are taken out of saved logs. This catches common forms, not every secret, so do not paste passwords into tasks. An answer that was cut off counts as failed.
-
-## Gemini and Copilot
-
-Both can take tasks that read a project and report back. They cannot change files here or answer in the chat room yet.
-
-- **Copilot** gets three tools: view, grep and glob. Writing, commands, web addresses and connectors are off.
-- **Gemini** runs in Antigravity's plan mode with its sandbox. Plan mode is not a hard lock, so the app also gives it a temporary copy of your last saved version, and removes the copy when the task ends. Unsaved changes are not in it. It cannot list files itself, so its instructions include the file names. Rules in your own Antigravity settings still apply, so do not set it to always proceed.
-- Both use your own plan. If a key or another provider is set in the environment (for example `GEMINI_API_KEY` or `COPILOT_PROVIDER_BASE_URL`), the task does not start. Extra use beyond a plan follows the budget in your Google or GitHub account, which the app cannot see.
-- Copilot has no command that only reports its sign-in, so Settings shows it as installed, not connected.
-
-## Live agents page
-
-Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is one building:
-
-- **Secretary and janitor**: click one to talk. See below.
-- **Shared rooms in the center**: a chat room, a vault, a studio meeting room, a 3D workshop, an art room, a sound room, a screening room and a Shipping room around your office. Agents go to the workshop, art, sound or screening room when they read or write that kind of file, and to Shipping when a command pushes or opens a pull request. Click a room with an underlined name to open its page. The file room in a project's wing opens that project in the Studio. Nothing sends agents to the vault or studio meeting room yet.
-- **Your office and waiting area** in the middle. An agent that asks you a question or fails sits here. Click it to open its chat bubble: pick an answer card or write your own, and the agent carries on. A failed agent offers **Try again** or **Dismiss**, and leaves after a day.
-- **A wing per project** on either side, with a file room (reading), a work room (thinking, writing, running commands), a meeting room (questions and talking to subagents; queued tasks are notes on its board) and a break room (finished in the last ten minutes).
-- **Subagents** are smaller versions of their main agent and walk back to it to report. Claude tasks started here currently have no access to subagents, so expect them only from Codex.
-
-**How questions work**: Codex and Claude are told to end with one question when only you can decide something. The task then stops, so it uses nothing while it waits, and your answer resumes the same conversation with the same read-only limits. If another agent is busy, your answer is sent when it ends. After a restart, questions are still there but nothing resumes until you answer. Resuming needs the conversation saved by the CLI, so Claude tasks started here now appear in Claude Code's own history on this computer, as Codex tasks already did. Ollama tasks cannot ask.
-
-**Your character** sits at the desk while you use the computer. On Windows, a small PowerShell process reads how many seconds have passed since the last keyboard or mouse input, only while the page is open. It does not read keys, windows or apps. Under five minutes counts as here. Elsewhere, or if that is blocked, only activity on the page counts.
-
-**Out of usage**: when Codex or Claude reports a used-up limit, the page shows a red banner with the time it is back, its last failed task's agent turns gray in the break room, and the dashboard connection says "Out of usage". Claude reports limits only during a task, so the app learns this only from a task run here.
-
-**Subscription limits** come from the official CLIs. Codex is asked through its app server, at most every five minutes while the page is open, which starts no conversation. Claude Code reports limits only while a task runs, and not always with a percentage. Only percentages and reset times are kept, in memory. **Tokens used here** adds up what Claude, Codex and Ollama report for tasks started in BlockDevStudio.
-
-One task runs at a time, so for now at most one main agent is working. Current activity is kept in memory only.
-
-## Chat room, secretary and janitor
-
-All three are conversations with Claude, Codex or a local model, and they share the one-at-a-time queue with tasks.
-
-- **Chat room** (http://127.0.0.1:4317/chats): plain chats without a project. They run in an empty folder. Claude gets no tools; Codex keeps its read-only sandbox, which can still read files on this computer. You can also start a chat about one project or vault, which the agent can read.
-- **Secretary**: gets project and vault names, task titles, statuses, questions and usage with each message, not prompts, answers or paths. It can suggest starting, running, retrying, stopping or dismissing a task.
-- **Janitor**: can only suggest putting away finished tasks, moving files to another folder, or moving files to a bin folder. In a project it refuses files that Git tracks. It refuses moves that would break links in a vault. It never deletes or overwrites, and each step has **Undo**.
-
-Suggestions are cards. The app checks each one against that role's fixed list, drops anything else, and runs it only after your click. The janitor's bin is a hidden `.blockdev-bin` folder in the same place; empty it yourself when you are sure.
-
-## Vaults page
-
-Open **Vaults**, or http://127.0.0.1:4317/vault, to browse the pictures, videos, notes and sounds in an Obsidian vault or any folder. Search, filter by type or folder, and open notes with working links. Hidden folders are left out, nothing is written, pictures from the web are not loaded, and canvases and bases are not shown.
-
-### Studio vault
-Notes in a folder named `Reference` are for people: the app does not hand them to agents. One vault can be the studio vault, shared by several projects. It has an `Everyone` folder and a folder per project under `Projects`. Choose the projects that share it on the Vaults page. A task or a project chat is then given the notes in `Everyone` and in its own project's folder, up to about 40,000 characters, with the most related notes first. The task shows which notes it was given. This decides what an agent is handed; it does not stop a read-only agent from opening other files on the computer. A finished answer can be kept as a new note, and existing notes are never replaced.
-
-## Test builds page
-Watches a shared test branch (`playtest` unless changed) of a project hosted on GitHub. It lists each tested version, its updates and who added them, its check results and its download. Mark a build as working or as having a problem; the mark is also added to `Test builds.md` in the studio vault. Reading uses the official GitHub CLI (`gh`) with its own sign-in.
-
-For a build that passed its checks and was marked as working, **Open one pull request** shows the text first. After you confirm, it creates a `test-build/...` branch at exactly that version and opens one pull request. Nothing is merged. It does not create the test branch, add updates to it, or take updates out.
-
-## File library
-
-Every project that shares notes has a `Library` folder in the studio vault, and `Everyone` has one for all of them. Each holds `Models`, `Pictures`, `Sounds`, `Videos`, `Documents` and `Other`. Add files on the Studio page, or save there from any program. An added file gets a note beside it (`barrel.glb.md`) with what it is, what made it and when. Nothing is ever replaced.
-
-Agents with the shared notes permission get a list of their own project's library and the one for everyone, best matches first. Claude and Copilot are given those folders to read while they cannot edit, and Codex can read them from its sandbox. A task that may change files asks for a library file in `library-files.txt`; the app checks the request, copies the file into the agent's copy of the project and shows it with the other changes for review.
-
-## Game tools
-
-**Settings, Game tools** lists programs found on this computer, such as Godot, Blender, Blockbench, Krita, Aseprite, Audacity, Obsidian, VS Code and CapCut. They are looked for on PATH, in the list of installed programs that Windows keeps, and where you say they are. A project can be opened in Godot or a code editor from the home page, and a file in a matching tool from the Studio. Only programs in `tools.mjs` can start, with separate arguments and never through a shell. The app asks first when the project's Godot version is different. Agents cannot open them.
-
-## Making models with Meshy
-
-The Studio page can make a 3D model from words with the official Meshy CLI (`meshy-cli`, installed from npm) and its browser sign-in. Keys and other addresses in the environment are not passed on. The price comes from the tool's own dry run, which sends nothing. Pressing the button with the price starts one model, with that price as the limit. If the start is unclear, the app says so and never sends it again. A model that was paid for but not fetched can be fetched again without a new charge. Agents cannot start one.
-
-## Studio page
-
-Open **Studio** in the menu to look at GLB models, images, audio and video from a project or vault. It only reads files, and serves media types only. The 3D view uses three.js r188 (MIT), kept in `public/vendor` so nothing loads from the web. To rebuild it, install `three@0.188.0` and `esbuild` in an empty folder, save `three-entry.txt` there as `entry.js`, and run `npx esbuild entry.js --bundle --minify --format=esm --legal-comments=none --outfile=three.js`. Models packed with Draco or Meshopt are not supported yet.
-
-## Toolbox page
-
-Open **Toolbox** in the sidebar, or http://127.0.0.1:4317/toolbox. It shows the plugins, skills, connectors, hooks and custom agents installed for Claude Code and Codex as cards, grouped by what they help with (guessed from names). Each card shows which agents have it and how often each project used it in the last 30 days. Filter by project, group, type, or what needs a look (sign-in, turned off, not used), and open a card for details.
-
-It reads the settings folders `.claude` and `.codex` in your home folder and in registered projects, plus the sessions both tools save on this computer. Only names, counts, folders and times are kept, in memory; commands, inputs, results, addresses and conversation text are not. Codex does not record skill use, so those counts are estimates. Claude account connectors appear only after a session on this computer has loaded them.
-
-## Not implemented yet
-
-A Grok Build (with Cursor) execution adapter; approval prompts beyond the initial task launch; PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
-
-## Claude review limitations
-
-The Claude adapter checks the official CLI's authentication status for a recognized first-party subscription before launching. It rejects alternate-provider and credential environment variables and does not configure paid API fallback. This does not guarantee zero additional fees if Claude extra usage is enabled in your account. Verify your subscription and extra-usage settings before the first task. It uses session-only safe mode, plan mode, Read/Glob/Grep built-in tools, strict MCP configuration and denies MCP tools. Existing managed policies can still apply; this is not an operating-system sandbox, and read tools are not independently confined to the repository. Only use trusted projects and configurations. No explicit code editing mode is enabled. One short live task each with Claude Code and Codex has completed on Windows; longer reviews are not validated yet. Raw auth payloads and CLI stderr are not persisted.
-
-## Priority connections (Windows)
-
-Open **Connections → Connection setup** for installation links and version commands. The preferred order is Claude Code (existing personal subscription or future Team account), Codex (ChatGPT account), Antigravity (Gemini), then GitHub Copilot. Install only the CLI if it is not already available. Use the normal provider sign-in and preserve managed settings; do not paste account tokens into the dashboard. Copilot requires eligible account access and may require organization CLI permission.
-
-For a script-policy-friendly detection check, run `node check-providers.mjs` from this folder. This only checks command discovery and local Ollama availability, never launches cloud agents. Restart the dashboard after installing CLIs so it inherits the current PATH. A CLI found status does not mean authenticated or subscription-backed. Claude has an experimental plan-mode review adapter; Gemini and Copilot remain detection/setup-only.
-
-## Next development steps
-
-1. Verify provider binaries, flags, login and entitlement on the actual Windows PC. Keep separate Claude personal or Team and local profiles; honor existing account policies.
-2. Implement and test structured stream adapters for each provider, with explicit provider and account controls.
-3. Try changes by agents with real Claude and Codex on Windows, and check for overlapping tasks.
-4. Integrate GitHub read-only task/PR discovery, followed by explicitly approved changes.
-5. Add Obsidian read scopes and per-provider data sharing permission.
-6. Add a Windows installer and optionally authenticated remote access (never expose this prototype directly to the network).
-
-## Developer
-
-`npm test` runs Node's built-in test runner, including a mock Codex executable that verifies read-only flags, queue behavior, persistence and origin checks. No real AI calls are made by tests.
-
-To use a different port, set FORGE_PORT before startup. FORGE_DATA_DIR may override the local persistence directory. Only one instance may use a given data directory. If the port is occupied, use the existing instance or stop the unrelated application before restarting. A different port still requires a separate data directory if another instance is already running. If the app crashes or its window is closed abruptly, the next start clears the leftover instance.lock by itself once the recorded process is gone.
-
-## Provider diagnostics and development repository
-From PowerShell in this folder, run `& '.\Check Providers.ps1'` if local script execution is permitted. The script only checks command discovery and queries the local Ollama model list; it does not read credentials or execute agent tasks. If scripts are restricted, use `Get-Command node,git,codex,claude,agy,copilot,agent,cursor-agent,grok,ollama -ErrorAction SilentlyContinue` directly instead. Do not change your organization's script policy.
-
-Create a new private GitHub repository under your own account, not inside Stone and Embers. Review the source and .gitignore before making an initial commit. AGENTS.md and ROADMAP.md describe the development workflow.
+See the [roadmap](ROADMAP.md) for milestones and remaining verification work.
