@@ -20,6 +20,7 @@ import {canPost,choices,held,may,PERMISSIONS,pickUse,setControl,useArgs,useFor} 
 import {createPresence} from './presence.mjs';
 import {moving,next,note,passOn,readFlow,verdict,VERDICT_RULES} from './flow.mjs';
 import {outsideAgents} from './outside.mjs';
+import {codexConnectors,copilotConnectors,findSkills,projectConnectors} from './addons.mjs';
 import {abilitiesFor,abilityRules,ASKED_FIRST} from './abilities.mjs';
 import {claim,forget,packed,paths,receive,shownPicture,sweep} from './files.mjs';
 import {holdsKey,levelOf,needsFiles,parsePosts,post,postRules,POSTS} from './posting.mjs';
@@ -467,7 +468,7 @@ function askStep(task,step,signal){
 async function agreed(task,able,signal){
   if(!able)return able;const out={...able};
   for(const [w,what] of Object.entries(ASKED_FIRST[task.provider]||{}))if(out[w]==='ask')out[w]=(await askStep(task,{what,text:task.title,again:'start '+w},signal)).ok?'auto':'never';
-  return Object.values(out).some(v=>v!=='never')?out:null;
+  return task.provider==='codex'||Object.values(out).some(v=>v!=='never')?out:null;
 }
 // Approvals saved in the agent's own program would skip this app, so the person sees them before the agent starts.
 async function savedCard(task,id,cwd,signal){
@@ -494,17 +495,22 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
   // A plain chat and a check of another agent's change stay as they were: they only read.
   let able=chat||task.checkOf?null:await agreed(task,abilitiesFor(state.settings?.agents,task.provider,{edit:edit||!!task.direct}),controller.signal);if(controller.signal.aborted)return;
   if(edit&&task.provider!=='claude')able||={};
+  // Which connectors this agent's own program has. Each program loads them itself.
+  const listed=able&&['codex','copilot'].includes(task.provider)?await (task.provider==='codex'?codexConnectors(exe):copilotConnectors(exe)):[],connectors=listed||[];if(controller.signal.aborted)return;
+  if(!listed)append(task,NAMES[task.provider]+' did not list its connectors'+(task.provider==='codex'&&able.addons==='never'?', so they could not be switched off by name. Any step that needs a yes is refused.':'.')+'\n');
+  const asksLive=!chat&&!!able&&able.addons!=='never'&&connectors.length>0; // Only then does reading need questions in the middle.
   if(able&&!resume&&task.provider!=='ollama')notes=abilityRules(able,edit,task.provider)+'\n\n'+notes;
   const live={able,use,pictures,resume:resume?task.session:null,session:id=>{task.session=id;},progress:m=>append(task,m),approve:step=>askStep(task,step,controller.signal),usage:u=>{if(u.total)task.usage=task.usageBefore;addUsage(task,u);}};
-  if(task.provider==='codex'&&edit){
-    await savedCard(task,'codex',cwd,controller.signal);
-    await runCodex(exe,cwd,EDIT_RULES+'\n\n'+(resume?reply:READ_RULES+ASK_RULES+'\n\n'+extra+notes+task.prompt),controller.signal,{...live,answer:m=>{task.answer=m.slice(-MAX_LOG);append(task,'Assistant response received.\n');},
+  const READS='Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.'+'\n\n';
+  if(task.provider==='codex'&&(edit||asksLive)){
+    if(edit)await savedCard(task,'codex',cwd,controller.signal);
+    await runCodex(exe,cwd,(edit?EDIT_RULES+'\n\n':READS)+(resume?reply:READ_RULES+ASK_RULES+'\n\n'+extra+notes+task.prompt),controller.signal,{...live,edit,connectors,answer:m=>{task.answer=m.slice(-MAX_LOG);append(task,'Assistant response received.\n');},
       item:(starts,i)=>{if(starts)codexActivity(task,i);else setActivity(task,'think');codexCrew(task,i);append(task,(starts?'item.started · ':'item.completed · ')+(i.type||'event')+'\n');},usage:u=>live.usage({...u,total:true})}); // Codex reports the whole conversation so far, not one turn.
   } else if(task.provider==='codex'){
-    const instruction=chat?extra+prompt:(resume?'':ASK_RULES+'\n\n')+'Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.'+'\n\n'+(resume?reply:extra+notes+task.prompt);
+    const instruction=chat?extra+prompt:(resume?'':ASK_RULES+'\n\n')+READS+(resume?reply:extra+notes+task.prompt);
     const shots=pictures.map(p=>'--image='+p);
     if(resume&&!isSession(task.session))throw Error('This Codex conversation cannot be continued.');
-    const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox','read-only',...(chat?['--skip-git-repo-check']:[]),'--json',...useArgs('codex',use),...codexAbilityArgs(able),...(resume?['resume',...shots,task.session]:shots),'-'],{cwd,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
+    const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox','read-only',...(chat?['--skip-git-repo-check']:[]),'--json',...useArgs('codex',use),...codexAbilityArgs(able,connectors),...(resume?['resume',...shots,task.session]:shots),'-'],{cwd,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
     child.stdin.on('error',()=>{});child.stdin.end(instruction);
     let buffer='',noise='',why='',failed=false;
     child.stdout.setEncoding('utf8');
@@ -540,7 +546,7 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
   } else if(able&&reviewer(task.provider)&&await canAsk(task,cwd,edit,controller.signal)){
     // Gemini has no tool that lists files, so it gets the names here too.
     const words=resume?reply:(task.provider==='gemini'?await copyFiles(cwd):'')+extra+notes+task.prompt;
-    await runLive(task.provider,exe,cwd,edit?EDIT_RULES+'\n\n'+(resume?'':ASK_RULES+'\n\n')+words:(resume?'':RULES+ASK_RULES+'\n\n')+words,controller.signal,{...live,edit,roots:edit?added?.dir?[added.dir]:[]:dirs,trusted:!!task.trusts,
+    await runLive(task.provider,exe,cwd,edit?EDIT_RULES+'\n\n'+(resume?'':ASK_RULES+'\n\n')+words:(resume?'':RULES+ASK_RULES+'\n\n')+words,controller.signal,{...live,edit,connectors,keepOut:task.provider==='copilot'?await projectConnectors(task.work?.dir||cwd,cwd):[],roots:edit?added?.dir?[added.dir]:[]:dirs,trusted:!!task.trusts,
       answer:m=>{task.answer=plainPaths(m,cwd).slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),crew:(id,change)=>setCrew(task,id,change)});
   } else if(reviewer(task.provider)){
     await runReviewer(task.provider,exe,cwd,chat?extra+prompt:resume?reply:(task.spare?await copyFiles(cwd):'')+extra+notes+task.prompt,controller.signal,{
@@ -556,7 +562,7 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
     else if(resume){talk=await readTalk(talksDir,task.session);talk.push({role:'user',content:reply,...pics});}
     else talk=[{role:'system',content:tools?LOCAL_RULES+'\n\n'+(edit?EDIT_RULES:direct?DIRECT_RULES:RULES)+'\n\n'+words+ASK_RULES:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:extra+notes+task.prompt,...pics}];
     const keep=direct?keeper(path.join(undoDir,task.id),task.changed||=[]):null;
-    await runLocal({model:task.model,messages:talk,cwd:tools?root:null,edit:edit||direct,able:able||{},all:pc&&!edit,closed:pc&&!edit?[dataDir]:[],...(keep?{before:async f=>{await keep.before(f);await save();},after:keep.after}:{}),approve:step=>askStep(task,step,controller.signal),signal:controller.signal,godot:await godotProgram(),
+    await runLocal({model:task.model,messages:talk,cwd:tools?root:null,edit:edit||direct,able:able||{},skills:tools&&able?.addons&&able.addons!=='never'?await findSkills():[],all:pc&&!edit,closed:pc&&!edit?[dataDir]:[],...(keep?{before:async f=>{await keep.before(f);await save();},after:keep.after}:{}),approve:step=>askStep(task,step,controller.signal),signal:controller.signal,godot:await godotProgram(),
       progress:m=>append(task,m),answer:m=>{task.answer=m.slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u)});
     if(tools&&!chat&&!controller.signal.aborted){const id=isSession(task.session)?task.session:randomUUID();await keepTalk(talksDir,id,talk);task.session=id;}
   }

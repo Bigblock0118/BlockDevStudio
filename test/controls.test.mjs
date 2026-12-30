@@ -30,6 +30,7 @@ test('the app uses the chosen model, refuses past the stop point and hides an ag
     for(const d of [bin,dir,path.join(tmp,'.codex')])await mkdir(d);execFileSync('git',['init','-q',dir]);await writeFile(path.join(tmp,'.codex','models_cache.json'),JSON.stringify({models:[...models,{slug:'small-1',visibility:'list',supported_reasoning_levels:[{effort:'low'}]}]}));
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
 const fs=require('fs');if(process.argv[2]==='app-server'){let n=0;process.stdin.on('data',d=>{for(const l of String(d).split('\\n').filter(Boolean)){const m=JSON.parse(l);if(m.id===1)console.log('{"id":1,"result":{}}');if(m.id===2)console.log(JSON.stringify({id:2,result:{rateLimits:{primary:{usedPercent:72,windowDurationMins:300,resetsAt:4000000000}}}}));}});}
+else if(process.argv[2]==='mcp')console.log('[]');
 else{fs.appendFileSync(${JSON.stringify(seen)},JSON.stringify(process.argv.slice(2))+'\\n');process.stdin.resume().on('end',()=>console.log('{"type":"item.completed","item":{"type":"agent_message","text":"Done."}}\\n{"type":"turn.completed"}'));}
 `,{mode:0o755});
     const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const url='http://127.0.0.1:'+port,env={...process.env,HOME:tmp,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(tmp,'data'),PATH:bin+path.delimiter+process.env.PATH};delete env.CODEX_HOME;

@@ -6,6 +6,7 @@ import {copyFile,mkdir,readdir,readFile,realpath,rename,rm,stat,writeFile} from 
 import os from 'node:os';
 import path from 'node:path';
 import {risky,withoutGitHub} from './abilities.mjs';
+import {readSkill} from './addons.mjs';
 import {killTree} from './processes.mjs';
 import {OLLAMA,findCommand} from './providers.mjs';
 
@@ -83,14 +84,15 @@ async function command(input,{cwd,able,approve,signal,godot,find,env=process.env
 }
 
 const tool=(name,description,properties,required=[])=>({type:'function',function:{name,description,parameters:{type:'object',properties,required}}}),str=description=>({type:'string',description}),num=description=>({type:'integer',description});
-export function toolList(edit,commands){
+export function toolList(edit,commands,skills=[]){
   return [tool('list_files','List files in the project.',{folder:str('A folder, from the project’s top. Leave out for all.'),contains:str('Only paths that contain this text, such as .gd or player')}),
     tool('read_file','Read a text file. Lines are numbered.',{path:str('The file'),from:num('First line, starting at 1'),lines:num('How many lines, up to 400')},['path']),
     tool('search','Find text in the project’s files. Plain text, not a pattern.',{text:str('What to look for'),folder:str('Only in this folder')},['text']),
     ...(edit?[tool('replace_text','Change part of a file. The old text must be in the file exactly once, without line numbers.',{path:str('The file'),old:str('The exact text to replace, with enough around it to be unique'),new:str('What to put there')},['path','old','new']),
       tool('write_file','Write a whole file. Use it for new files. For small changes use replace_text.',{path:str('The file'),content:str('All of its text')},['path','content']),
       tool('delete_file','Delete one file.',{path:str('The file')},['path'])]:[]),
-    ...(commands?[tool('run_command','Run one program in the project folder, for example its tests. No shell, pipes or redirects.',{program:{type:'string',enum:[...PROGRAMS]},args:{type:'array',items:{type:'string'},description:'Each argument on its own'},why:str('Why you need it, in a few words')},['program','args'])]:[])];
+    ...(commands?[tool('run_command','Run one program in the project folder, for example its tests. No shell, pipes or redirects.',{program:{type:'string',enum:[...PROGRAMS]},args:{type:'array',items:{type:'string'},description:'Each argument on its own'},why:str('Why you need it, in a few words')},['program','args'])]:[]),
+    ...(skills.length?[tool('use_skill','Read written instructions for one kind of job, when one fits the task. '+clip(skills.map(s=>s.name+': '+s.about).join('\n'),6000),{name:{type:'string',enum:skills.map(s=>s.name)},file:str('Another file of that skill. Leave out for the instructions.')},['name'])]:[])];
 }
 // Carries out one step. A step that cannot be done is told to the model, so it can try something else.
 export async function doStep(name,input,o){
@@ -120,6 +122,11 @@ export async function doStep(name,input,o){
     await before(f.full);await writeFile(f.full,now.slice(0,first)+fit(i.new)+now.slice(first+old.length));await after(f.full);return 'Changed '+f.name+'.';
   }
   if(name==='run_command'){if(!edit||!o.able?.commands||o.able.commands==='never')no('Commands are switched off for this task.');return command(i,o);}
+  if(name==='use_skill'){
+    const s=(o.skills||[]).find(s=>s.name===text(i.name,60));if(!s)no('There is no skill with that name.');
+    if(o.able?.addons!=='auto'&&!o.agreed?.has(s.name)){const a=await o.approve({what:'use a skill',text:s.name+(s.about?'\n'+s.about:''),again:'Skill '+s.name});if(signal.aborted)return '';if(!a.ok)return 'The person said no to this skill.'+(a.note?' They wrote: '+a.note:'')+' Go on without it.';o.agreed?.add(s.name);}
+    return readSkill(s,text(i.file,300)||undefined);
+  }
   no('There is no step named '+text(name,60)+'.');
 }
 
@@ -138,20 +145,20 @@ async function turn(model,messages,tools,{signal,get,write}){
   line(buffer+decoder.decode());if(!end)throw Error('The local model stopped in the middle of its answer. Check that Ollama is still running, then try again.');
   return {content,calls,end};
 }
-const DOING={list_files:['read','the list of files'],read_file:['read'],search:['search'],replace_text:['edit'],write_file:['edit'],delete_file:['edit'],run_command:['run']};
+const DOING={list_files:['read','the list of files'],read_file:['read'],search:['search'],replace_text:['edit'],write_file:['edit'],delete_file:['edit'],run_command:['run'],use_skill:['read','a skill']};
 // Works until the model answers without asking for another step. Changes `messages`, so the conversation can go on later.
-export async function runLocal({model,messages,cwd=null,edit=false,able={},all=false,closed=[],before,after,approve=async()=>({ok:false}),signal,progress=()=>{},answer=()=>{},activity=()=>{},usage=()=>{},godot=null},{fetch:get=fetch,find=findCommand,env=process.env,timeout}={}){
-  const tools=cwd?toolList(edit,edit&&!!able.commands&&able.commands!=='never'):null;let input=0,output=0,last='',same=0;
+export async function runLocal({model,messages,skills=[],cwd=null,edit=false,able={},all=false,closed=[],before,after,approve=async()=>({ok:false}),signal,progress=()=>{},answer=()=>{},activity=()=>{},usage=()=>{},godot=null},{fetch:get=fetch,find=findCommand,env=process.env,timeout}={}){
+  const tools=cwd?toolList(edit,edit&&!!able.commands&&able.commands!=='never',skills):null,agreed=new Set();let input=0,output=0,last='',same=0;
   for(let n=0;;n++){
     activity('write','a response');const last_=n>=MAX_STEPS,{content,calls,end}=await turn(model,fit(messages),last_?null:tools,{signal,get,write:answer});
     input+=end.prompt_eval_count||0;output+=end.eval_count||0;const asked=last_||!tools?[]:calls.filter(c=>c?.function?.name).slice(0,10);
     messages.push({role:'assistant',content,...(asked.length?{tool_calls:asked.map(c=>({function:{name:text(c.function.name,60),arguments:c.function.arguments&&typeof c.function.arguments==='object'?c.function.arguments:{}}}))}:{})});
     if(!asked.length){usage({input,output});if(!content.trim())throw Error('The local model gave an empty answer. Try again, or choose another model.');progress('Model completed.\n');return content;}
     for(const {function:f} of messages.at(-1).tool_calls){
-      const key=JSON.stringify(f);same=key===last?same+1:0;last=key;const what=f.name.replaceAll('_',' '),on=text(f.arguments.path||f.arguments.text||f.arguments.folder||f.arguments.program,120);
+      const key=JSON.stringify(f);same=key===last?same+1:0;last=key;const what=f.name.replaceAll('_',' '),on=text(f.arguments.path||f.arguments.text||f.arguments.folder||f.arguments.program||f.arguments.name,120);
       const [kind,standard]=DOING[f.name]||['think'];activity(kind,on||standard);let result,bad=false;
       if(same>=2)result='You asked for exactly this before and have the result. Go on with the next step, or give your answer.';
-      else try{result=await doStep(f.name,f.arguments,{cwd,edit,able,all,closed,...(before?{before,after}:{}),approve,signal,godot,find,env,...(timeout?{timeout}:{})});}catch(e){if(signal.aborted)throw e;bad=true;result='That did not work. '+(e.plain?e.message:'The file could not be used ('+(e.code||'unknown reason')+').');}
+      else try{result=await doStep(f.name,f.arguments,{cwd,edit,able,all,closed,skills,agreed,...(before?{before,after}:{}),approve,signal,godot,find,env,...(timeout?{timeout}:{})});}catch(e){if(signal.aborted)throw e;bad=true;result='That did not work. '+(e.plain?e.message:'The file could not be used ('+(e.code||'unknown reason')+').');}
       if(signal.aborted)throw Error('Stopped.');progress(what+(on?' · '+on:'')+(bad?' · did not work':'')+'\n');messages.push({role:'tool',tool_name:f.name,content:clip(String(result))});
     }
     if(n===MAX_STEPS-1)messages.push({role:'user',content:'You have used all your steps. Give your answer now, and say what is not done.'});

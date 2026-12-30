@@ -7,7 +7,7 @@ export const LEVELS=Object.freeze(['never','ask','auto']);
 // Codex keeps its commands in a sandbox, so they run by themselves there and it asks to leave it. It reads through commands too, so they are never all off.
 // It cannot ask before each search either, so its web access starts switched off.
 const FIRST={commands:'ask',web:'ask',helpers:'auto',addons:'ask'},FIRST_OF={codex:{commands:'auto',web:'never'}},LEVELS_OF={codex:{commands:['ask','auto']}};
-const HAVE=Object.freeze({claude:Object.keys(ABILITIES),codex:['commands','web','helpers'],gemini:['commands','web','helpers'],copilot:['commands','web','helpers'],ollama:['commands']});
+const HAVE=Object.freeze({claude:Object.keys(ABILITIES),codex:Object.keys(ABILITIES),gemini:Object.keys(ABILITIES),copilot:Object.keys(ABILITIES),ollama:['commands','addons']});
 export const canDo=id=>HAVE[id]||[];
 export const firstLevel=(id,what)=>FIRST_OF[id]?.[what]||FIRST[what];
 export const levelsOf=(id,what)=>canDo(id).includes(what)?LEVELS_OF[id]?.[what]||LEVELS:[];
@@ -15,7 +15,7 @@ export const abilityOf=(agents,id,what)=>{const v=agents?.[id]?.able?.[what];ret
 // These start without a question of their own, so with "ask me" the person is asked once, before the agent starts.
 export const ASKED_FIRST=Object.freeze({codex:{web:'search the web during this task',helpers:'use subagents during this task'},copilot:{helpers:'use subagents during this task'}});
 // Commands need the agent's own copy, so a task that only reads never gets them.
-export function abilitiesFor(agents,id,{edit=false}={}){const all=Object.fromEntries(canDo(id).map(w=>[w,w==='commands'&&!edit?'never':abilityOf(agents,id,w)]));return Object.values(all).some(v=>v!=='never')?all:null;}
+export function abilitiesFor(agents,id,{edit=false}={}){const all=Object.fromEntries(canDo(id).map(w=>[w,w==='commands'&&!edit?'never':abilityOf(agents,id,w)]));return id==='codex'||Object.values(all).some(v=>v!=='never')?all:null;} // Codex loads everything it has unless it is told not to.
 
 const on=(able,w)=>!!able?.[w]&&able[w]!=='never';
 export function toolsFor(able,edit){return ['Read','Glob','Grep',...(edit?['Edit','Write']:[]),...(on(able,'commands')?['Bash','PowerShell']:[]),...(on(able,'web')?['WebSearch','WebFetch']:[]),...(on(able,'helpers')?['Agent']:[]),...(on(able,'addons')?['Skill']:[])];}
@@ -28,7 +28,7 @@ export function abilityArgs(able,edit){
   return [...(addons?[]:['--safe-mode']),'--print','--input-format','stream-json','--output-format','stream-json','--verbose','--permission-mode','manual','--permission-prompt-tool','stdio','--settings',ASK_ALL,'--setting-sources','user','--tools',toolsFor(able,edit).join(','),...(addons?[]:['--disallowedTools','mcp__*','--strict-mcp-config']),'--no-chrome'];
 }
 export function abilityRules(able,edit,id='claude'){
-  const say={commands:id==='codex'?'You may run commands in the current folder, for example to run its tests. They run in a sandbox without the internet. If one cannot work there, ask to run it outside, and the person decides. Do not commit, push or change Git settings, and do not work in other folders.':id!=='claude'?'You may run commands in the current folder, for example to run its tests. Use your reading and searching tools to look at files, not commands: each command may wait for the person. Do not commit, push or change Git settings, and do not work in other folders.':'You may run commands in the current folder, for example to run its tests. Use Read, Glob and Grep to look at files, not commands: each command may wait for the person. Do not commit, push or change Git settings, and do not work in other folders.',web:'You may look things up on the web. Do not send any of the project’s contents there.',helpers:'You may use subagents when parts of the work are independent.',addons:'You may use the skills and connectors that are installed, when the task needs them.'};
+  const say={commands:id==='codex'?'You may run commands in the current folder, for example to run its tests. They run in a sandbox without the internet. If one cannot work there, ask to run it outside, and the person decides. Do not commit, push or change Git settings, and do not work in other folders.':id!=='claude'?'You may run commands in the current folder, for example to run its tests. Use your reading and searching tools to look at files, not commands: each command may wait for the person. Do not commit, push or change Git settings, and do not work in other folders.':'You may run commands in the current folder, for example to run its tests. Use Read, Glob and Grep to look at files, not commands: each command may wait for the person. Do not commit, push or change Git settings, and do not work in other folders.',web:'You may look things up on the web. Do not send any of the project’s contents there.',helpers:'You may use subagents when parts of the work are independent.',addons:id==='ollama'?'You may use the skills listed under use_skill, when the task needs them.':'You may use the skills and connectors that are installed, when the task needs them.'};
   const list=Object.keys(ABILITIES).filter(w=>on(able,w));return list.length?'On top of the rules above, this is allowed:\n'+list.map(w=>'- '+say[w]).join('\n')+'\nSome steps wait for the person’s yes. If they say no, find another way or explain what is missing. Do not try the same step in another form.':'';
 }
 
@@ -68,6 +68,8 @@ export function weigh(name,input,{able,cwd,edit,roots=[]}){
   if(name==='WebFetch')return by('web',{what:'open a web page',text:clip(i.url,2000),again:'WebFetch '+host(i.url)});
   if(name==='Agent'||name==='Task')return by('helpers',{what:'start a subagent',text:clip(i.description||i.prompt,1000),again:'Agent'});
   if(name==='Skill')return by('addons',{what:'use a skill',text:clip(i.skill||i.command,200),again:'Skill '+clip(i.skill||i.command,200)});
+  // Something from an add-on that the agent's program does not name further. It may be anything, so it is always shown.
+  if(name==='AddOn'){const title=clip(i.title,200);return /github/i.test(title+' '+clip(JSON.stringify(i.input),6000))&&!/^\W*(?:get|list|search|read)/i.test(title)?{no:VIA}:by('addons',{what:'use an add-on: '+title,text:clip(JSON.stringify(i.input??{},null,1),6000),again:null,always:true});}
   // A connector can act on accounts, so each kind of step is asked at least once in a task, whatever was chosen.
   if(name.startsWith('mcp__')){const [,server,...tool]=name.split('__');if(/github/i.test(server)&&!/^(?:get|list|search|read)(?:_|$)/i.test(tool.join('__')))return {no:VIA};return by('addons',{what:'use the connector '+clip(server,80).replace(/_/g,' ')+': '+clip(tool.join('__'),80).replace(/_/g,' '),text:clip(JSON.stringify(i,null,1),6000),again:name,always:true});}
   return {no:'This step is not available here.'};

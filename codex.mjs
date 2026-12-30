@@ -11,7 +11,9 @@ import {decide,leave,talk} from './talk.mjs';
 
 const on=(able,w)=>!!able?.[w]&&able[w]!=='never';
 // For work that only reads, Codex runs its one-shot program, which takes the same two settings.
-export const codexAbilityArgs=able=>able?['-c','web_search="'+(on(able,'web')?'live':'disabled')+'"',...(on(able,'helpers')?[]:['-c','features.multi_agent=false'])]:[];
+// Its add-ons load by themselves. Switched off, they are kept out one by one. With "ask me" each connector step is asked about, also ones that only look.
+export const codexAbilityArgs=(able,connectors=[])=>able?['-c','web_search="'+(on(able,'web')?'live':'disabled')+'"',...(on(able,'helpers')?[]:['-c','features.multi_agent=false']),
+  ...(able.addons==='never'?['features.plugins=false','features.apps=false','skills.include_instructions=false',...connectors.map(n=>'mcp_servers.'+n+'.enabled=false')]:able.addons==='ask'?connectors.map(n=>'mcp_servers.'+n+'.default_tools_approval_mode="prompt"'):[]).flatMap(c=>['-c',c])]:[];
 // Codex hands its command to a shell. The person should see the command, not the shell around it.
 export function unwrap(command){
   // Only a shell from where shells are installed, so a program with a shell's name in the copy is shown in full.
@@ -22,7 +24,7 @@ export function unwrap(command){
 }
 const looks=a=>Array.isArray(a)&&a.length>0&&a.every(x=>['read','listFiles','search'].includes(x?.type));
 // Weighs one request from Codex. Anything the app does not know is a no.
-export function weighCodex(method,p,{able,cwd,changes}){
+export function weighCodex(method,p,{able,cwd,changes,edit=true}){
   if(method==='item/commandExecution/requestApproval'){
     if(p.kind&&p.kind!=='command')return [{no:'Typing into a running command is not available here.'}];
     const command=unwrap(p.command),net=p.networkApprovalContext,far=p.cwd&&path.relative(cwd,p.cwd).startsWith('..');
@@ -30,21 +32,22 @@ export function weighCodex(method,p,{able,cwd,changes}){
     // Without a reason it is the plain question before a command that stays in the sandbox.
     const leaves=able.commands==='auto'||!!p.reason||!!net||far;
     if(!leaves&&looks(p.commandActions)&&!risky(command,cwd))return [{yes:true}];
-    const v=weigh('Bash',{command:command||'connect to '+net.host,description:leaves?'Outside its sandbox: it can reach your other files and the internet.'+(p.reason?' '+p.reason:''):'',dangerouslyDisableSandbox:leaves},{able,cwd,edit:true});
+    const v=weigh('Bash',{command:command||'connect to '+net.host,description:leaves?'Outside its sandbox: it can reach your other files and the internet.'+(p.reason?' '+p.reason:''):'',dangerouslyDisableSandbox:leaves},{able,cwd,edit});
     return [v.what?{...v,what:net?'connect to '+net.host:leaves?'run a command outside its sandbox':v.what,again:(leaves?'outside ':'')+v.again}:v];
   }
-  if(method==='item/fileChange/requestApproval')return p.grantRoot||!changes?[]:changes.flatMap(c=>[c.path,c.kind?.move_path]).filter(Boolean).map(f=>weigh('Edit',{file_path:f},{able,cwd,edit:true}));
+  if(method==='item/fileChange/requestApproval')return p.grantRoot||!changes?[]:changes.flatMap(c=>[c.path,c.kind?.move_path]).filter(Boolean).map(f=>weigh('Edit',{file_path:f},{able,cwd,edit}));
   if(method==='mcpServer/elicitation/request'&&p.mode!=='url'&&p._meta?.codex_approval_kind==='mcp_tool_call'){
+    if(!on(able,'addons'))return [{no:'This is switched off for this agent.'}];
     if(/github/i.test(p.serverName+' '+(p._meta.connector_name||'')))return [{no:'GitHub is not reachable from here.'}];
-    return [{what:'use the connector '+String(p._meta.connector_name||p.serverName).slice(0,80),text:[p.message,p._meta.tool_params?JSON.stringify(p._meta.tool_params,null,1):''].filter(Boolean).join('\n').slice(0,6000),again:null,always:true}];
+    return [{what:'use the connector '+String(p._meta.connector_name||p.serverName).slice(0,80),text:[p.message,p._meta.tool_params?JSON.stringify(p._meta.tool_params,null,1):''].filter(Boolean).join('\n').slice(0,6000),again:p.message?'Codex '+p.serverName+' '+String(p.message).slice(0,400):null,always:true}];
   }
   return [];
 }
 const TYPES={commandExecution:'command_execution',fileChange:'file_change',agentMessage:'agent_message',collabAgentToolCall:'collab_tool_call',webSearch:'web_search'},TOOLS={spawnAgent:'spawn_agent'};
 const plain=i=>({...i,type:TYPES[i?.type]||i?.type,tool:TOOLS[i?.tool]||i?.tool,receiver_thread_ids:i?.receiverThreadIds,agents_states:i?.agentsStates&&Object.fromEntries(Object.entries(i.agentsStates).map(([k,v])=>[k,{...v,status:v?.status==='notFound'?'not_found':v?.status}]))});
-export async function runCodex(exe,cwd,prompt,signal,{able,approve,pictures=[],use=null,resume=null,progress=()=>{},answer=()=>{},item=()=>{},usage=()=>{},session=()=>{}},{env=process.env,spawn=start,stop=killTree}={}){
+export async function runCodex(exe,cwd,prompt,signal,{able,edit=true,connectors=[],approve,pictures=[],use=null,resume=null,progress=()=>{},answer=()=>{},item=()=>{},usage=()=>{},session=()=>{}},{env=process.env,spawn=start,stop=killTree}={}){
   if(resume&&!isSession(resume))throw Error('This Codex conversation cannot be continued.');if(signal.aborted)return;
-  const child=spawn(exe.command,[...exe.prefix,'app-server',...codexAbilityArgs(able)],{cwd,env:withoutGitHub(env,path.join(os.tmpdir(),'blockdevstudio-no-github')),windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
+  const child=spawn(exe.command,[...exe.prefix,'app-server',...codexAbilityArgs(able,connectors)],{cwd,env:withoutGitHub(env,path.join(os.tmpdir(),'blockdevstudio-no-github')),windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
   let noise='';child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);}); // Read for the reason only, never saved.
   let me='',said='',why='',finish,failed;const files=new Map(),ended=new Promise((r,j)=>{finish=r;failed=j;});void ended.catch(()=>{});
   const tell=(method,p)=>{
@@ -62,7 +65,7 @@ export async function runCodex(exe,cwd,prompt,signal,{able,approve,pictures=[],u
     if(method==='turn/completed'){const t=p.turn||{};if(t.status==='completed')finish();else failed(Error(t.error?.message||why||'stopped'));}
   };
   const asked=async(method,p)=>{
-    const verdict=await decide(weighCodex(method,p,{able,cwd,changes:files.get(p.itemId)}),approve).catch(()=>({ok:false,why:''})),ok=verdict.ok&&!signal.aborted;
+    const verdict=await decide(weighCodex(method,p,{able,cwd,edit,changes:files.get(p.itemId)}),approve).catch(()=>({ok:false,why:''})),ok=verdict.ok&&!signal.aborted;
     if(verdict.why)progress('Refused: '+(unwrap(p.command).replace(/\s+/g,' ').slice(0,200)||p.message||'a step')+'. '+verdict.why+'\n');
     switch(method){
       // Only ever for this one step. "For this session" and saved rules are not used.
@@ -78,10 +81,10 @@ export async function runCodex(exe,cwd,prompt,signal,{able,approve,pictures=[],u
   try{
     await line.ask('initialize',{clientInfo:{name:'blockdevstudio',title:'BlockDevStudio',version:'1'}});line.say('initialized');
     // Asked as untrusted, the copy's own Codex settings and rules do not count. An agent could have written them.
-    const policy={cwd,approvalPolicy:able.commands==='auto'?'on-request':'untrusted',approvalsReviewer:'user',...(use?.model?{model:use.model}:{})};
-    const about={...policy,sandbox:'workspace-write',config:{projects:{[cwd]:{trust_level:'untrusted'}}}};
+    const policy={cwd,approvalPolicy:able.commands==='auto'||!edit?'on-request':'untrusted',approvalsReviewer:'user',...(use?.model?{model:use.model}:{})};
+    const about={...policy,sandbox:edit?'workspace-write':'read-only',config:{projects:{[cwd]:{trust_level:'untrusted'}}}};
     const made=resume?await line.ask('thread/resume',{threadId:resume,...about}):await line.ask('thread/start',about);me=made.thread?.id;if(!isSession(me))throw Error('Codex gave its conversation no name.');session(me);
-    await line.ask('turn/start',{threadId:me,...policy,...(use?.effort?{effort:use.effort}:{}),sandboxPolicy:{type:'workspaceWrite',writableRoots:[],networkAccess:false,excludeTmpdirEnvVar:true,excludeSlashTmp:true},
+    await line.ask('turn/start',{threadId:me,...policy,...(use?.effort?{effort:use.effort}:{}),sandboxPolicy:edit?{type:'workspaceWrite',writableRoots:[],networkAccess:false,excludeTmpdirEnvVar:true,excludeSlashTmp:true}:{type:'readOnly',networkAccess:false},
       input:[...pictures.map(p=>({type:'localImage',path:p})),{type:'text',text:prompt,text_elements:[]}]});
     await ended;if(!said)throw Error('Codex finished without a response. Check its sign-in and the events above.');
   }catch(e){

@@ -9,7 +9,7 @@ import {copilotLiveArgs,geminiLiveArgs,runLive,stepsOf} from '../acp.mjs';
 import {codexAbilityArgs,runCodex,unwrap,weighCodex} from '../codex.mjs';
 import {ownHooks,projectHooks,savedYes} from '../saved.mjs';
 
-const ID='0a1b2c3d-1111-4222-8333-444455556666',cwd=path.resolve('/work/copy'),ask={commands:'ask',web:'ask',helpers:'auto'};
+const ID='0a1b2c3d-1111-4222-8333-444455556666',cwd=path.resolve('/work/copy'),ask={commands:'ask',web:'ask',helpers:'auto',addons:'ask'};
 const temp=async fn=>{const dir=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-live-')));try{await fn(dir);}finally{await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});}};
 // Stand-ins for the official programs. Each line of the plan is one step it wants to take. No real account is used.
 const ACP=`const out=o=>console.log(JSON.stringify({jsonrpc:'2.0',...o})),fs=require('fs'),plan=JSON.parse(process.env.PLAN),ID='${ID}';let n=0,wait=null,turn;fs.appendFileSync(process.env.SEEN,JSON.stringify({args:process.argv.slice(2),env:Object.keys(process.env)})+'\\n');
@@ -57,7 +57,7 @@ test('a command that ran without a question stops Copilot',()=>temp(async dir=>{
   const known=await live(dir,'copilot',[run('touch x',{quiet:1}),{text:'Done.'}],{trusted:true});assert.equal(known.error,undefined);assert.match(known.log,/Ran without asking: touch x/);
 }));
 test('Gemini starts in its asking mode, takes a listed model, and refuses unknown steps',()=>temp(async dir=>{
-  const r=await live(dir,'gemini',[run('npm test'),{call:{kind:'other',title:'mystery'}},{text:'Done.'}],{use:{model:'pro-1'}});assert.equal(r.answer,'Done.',r.error);assert.deepEqual(r.seen.filter(s=>s.step).map(s=>s.yes),[true,false]);
+  const r=await live(dir,'gemini',[run('npm test'),{call:{kind:'other',title:'mystery'}},{text:'Done.'}],{use:{model:'pro-1'},able:{...ask,addons:'never'}});assert.equal(r.answer,'Done.',r.error);assert.deepEqual(r.seen.filter(s=>s.step).map(s=>s.yes),[true,false]);
   assert.ok(r.seen.some(s=>s.method==='session/set_mode'&&s.params.modeId==='default'));assert.ok(r.seen.some(s=>s.method==='session/set_config_option'&&s.params.value==='pro-1'));assert.ok(!r.seen.some(s=>s.method==='authenticate'));
   assert.match((await live(dir,'gemini',[{text:'x'}],{use:{model:'gone'}})).error,/does not offer the model gone/);assert.match((await live(dir,'gemini',[],{env:{GEMINI_API_KEY:'x'}})).error,/cost money/);
 }));

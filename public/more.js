@@ -73,7 +73,7 @@ const views={
       tip('Installing an agent does not connect it here by itself. Some plans charge extra once their allowance is used, so look for a spending limit in your account.')];}
 };
 // Honest about what add-ons do here today.
-function limits(){return tip('Add-ons work when you use Claude Code or Codex yourself. Claude tasks started in BlockDevStudio do not use them yet.',false);}
+function limits(){return tip('Agents can use what you add in tasks you start here. Under Settings, Roles and permissions, “Use your skills, plugins and connectors” decides if they ask you first. Each agent has the add-ons of its own program, and models on your PC read skills only. The chat room does not use add-ons yet.',false);}
 function show(){clearTimeout(timer);turn++;say('');const want=location.hash.slice(1),now=kinds.some(k=>k[0]===want)?want:'tools';document.title=kinds.find(k=>k[0]===now)[1]+' · Get more';$('kinds').replaceChildren(...kinds.map(([id,name])=>{const a=link(name,'#'+id);if(id===now)a.setAttribute('aria-current','page');return a;}));$('shop').replaceChildren(...views[now]());}
 addEventListener('hashchange',()=>{show();$('shop').focus({preventScroll:true});});show();
 }

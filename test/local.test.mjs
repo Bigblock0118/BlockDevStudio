@@ -71,7 +71,7 @@ test('the conversation goes on until the model answers, and a stuck model is tol
 
 test('settings: only local models can be given every file, and they never post',async()=>{
   const offered=await choices(async()=>[]);assert.deepEqual(setControl({},'ollama',{reach:'pc'},offered).ollama,{reach:'pc'});assert.equal(setControl({ollama:{reach:'pc'}},'ollama',{reach:'project'},offered).ollama?.reach,undefined);
-  for(const [id,reach] of [['claude','pc'],['codex','pc'],['ollama','all'],['ollama',true]])assert.throws(()=>setControl({},id,{reach},offered));assert.equal(canPost('ollama','comment'),false);assert.deepEqual(abilitiesFor({},'ollama',{edit:true}),{commands:'ask'});assert.equal(abilitiesFor({},'ollama'),null);
+  for(const [id,reach] of [['claude','pc'],['codex','pc'],['ollama','all'],['ollama',true]])assert.throws(()=>setControl({},id,{reach},offered));assert.equal(canPost('ollama','comment'),false);assert.deepEqual(abilitiesFor({},'ollama',{edit:true}),{commands:'ask',addons:'ask'});assert.deepEqual(abilitiesFor({},'ollama'),{commands:'never',addons:'ask'});
 });
 
 test('whole tasks: a copy to look through, or your real files with a way back',async t=>{
