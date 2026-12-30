@@ -48,7 +48,9 @@
 - [x] Ask an agent to design a room style or sky.
 - [x] Studio vault split by project, with only a project's own notes given to its agents.
 - [x] Test builds page: versions, checks, played marks, and one pull request for a build that works.
-- [ ] Validate the Test builds page against a live test branch; take one update back out from the page; tell the person when a new build is ready.
+- [ ] Validate the Test builds page against a live test branch; tell the person when a new build is ready.
+- [x] Playtest reports from each person, side by side.
+- [x] Take one update out of the test branch, or go back to an earlier build, and reverse either.
 - [x] Save test builds into one folder with a section per game, ready to sync.
 - [x] Rules page for shared files in every new studio vault.
 - [ ] Sharing with a co-developer.

@@ -177,14 +177,14 @@ async function tools(){
 }
 let prefs=null;
 async function general(){
-  prefs=await api('/api/settings');$('s-together').value=String(prefs.together);$('s-next').checked=prefs.next;$('s-outside').checked=prefs.outside;$('s-notify').checked=prefs.notify;$('s-notify').disabled=!prefs.desktop;if(!prefs.desktop)$('s-notify-note').textContent='Only the desktop app can send notifications. You are using BlockDevStudio in a browser.';themes();
+  prefs=await api('/api/settings');$('s-together').value=String(prefs.together);$('s-name').value=prefs.me?.name||'';$('s-next').checked=prefs.next;$('s-outside').checked=prefs.outside;$('s-notify').checked=prefs.notify;$('s-notify').disabled=!prefs.desktop;if(!prefs.desktop)$('s-notify-note').textContent='Only the desktop app can send notifications. You are using BlockDevStudio in a browser.';themes();
   $('godot-now').textContent=prefs.godot?'Using '+prefs.godot:prefs.godotFound?'Found on this computer. You only need to fill this in to use a different one.':'Not found yet. Paste where the program is.';
   $('facts').replaceChildren(...[['Version',prefs.version],['Your data is in',prefs.dataDir],['Running as',prefs.desktop?'Desktop app':'Browser version']].flatMap(([a,b])=>[el('dt','',a),el('dd','',b)]));
 }
 function themes(){$('themes').replaceChildren(...[['system','Match this computer'],['light','Light'],['dark','Dark']].map(([id,name])=>{const b=button(name,async()=>{prefs.theme=id;themes();try{if(window.SetupSample){if(id==='system')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=id;}else await setTheme(id);}catch(e){say(e.message);}});b.setAttribute('aria-pressed',String(prefs.theme===id));return b;}));}
 addEventListener('themechange',()=>{if(prefs){prefs.theme=document.documentElement.dataset.theme||'system';themes();}});
 const choose=async b=>{say('');try{Object.assign(prefs,await api('/api/settings',b));}catch(e){say(e.message);await general();}};
-$('s-together').onchange=()=>choose({together:Number($('s-together').value)});$('s-next').onchange=()=>choose({next:$('s-next').checked});$('s-outside').onchange=()=>choose({outside:$('s-outside').checked});$('s-notify').onchange=()=>choose({notify:$('s-notify').checked});
+$('s-together').onchange=()=>choose({together:Number($('s-together').value)});$('s-name').onchange=()=>{if($('s-name').value.trim())choose({myName:$('s-name').value});else $('s-name').value=prefs.me?.name||'';};$('s-next').onchange=()=>choose({next:$('s-next').checked});$('s-outside').onchange=()=>choose({outside:$('s-outside').checked});$('s-notify').onchange=()=>choose({notify:$('s-notify').checked});
 $('godot-form').onsubmit=async e=>{e.preventDefault();say('');try{await api('/api/godot',{path:$('godot').value.trim()});$('godot').value='';await general();}catch(x){say(x.message);}};
 function sharing(){
   const v=state.vaults.find(v=>v.id===state.hub),a=el('a','btn',v?'Open the studio vault':'Make or choose the studio vault');a.href='/vault'+(v?'#'+v.id:'');$('hub-now').replaceChildren(el('p','',v?v.name+', in '+v.path:'You have no studio vault yet, so agents get no shared notes.'),a);

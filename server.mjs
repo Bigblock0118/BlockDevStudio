@@ -28,8 +28,10 @@ import {bringFiles,libraryFor,openLibrary,readLibrary,saveToLibrary} from './lib
 import {chooseTool,findTools,launch,openTool,shownFile,TOOLS} from './tools.mjs';
 import {backUp,checkUpdate,fetchUpdate} from './updates.mjs';
 import {createMeshy} from './meshy.mjs';
-import {badName,keepNote,layOut,logBuild,notesFor,shareProject} from './hub.mjs';
+import {badName,keepNote,layOut,notesFor,shareProject} from './hub.mjs';
 import {checkFolder,saveBuild,saved} from './testfolder.mjs';
+import {AREAS,cleanAreas,cleanName,cleanReport,dropReport,readAreas,readReports,saveAreas,saveReport} from './playtests.mjs';
+import {plan,undo} from './rollback.mjs';
 import {draftPr,gameFile,ghApi,makeBranch,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
 import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
 import {canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
@@ -165,6 +167,13 @@ async function buildSetup(p){
   return {repo,api:ghApi(gh),where:{branch:p.builds?.branch||'playtest',main:p.builds?.main||'main',need:p.builds?.need||null}};
 }
 async function testBranch(p){const s=await buildSetup(p),made=await makeBranch(s.api,s.repo,{branch:s.where.branch,main:p.builds?.main});p.builds={...p.builds,branch:made.branch,main:made.main};buildReads.delete(p.id);return {...made,repo:s.repo};}
+// Your own reports are kept here too. Everyone else's come from the studio vault, where each person has their own files.
+const undoing=new Set(),playVault=p=>hub()&&p.notes?hub().path:null;
+async function reportsOf(p,shas){
+  const root=playVault(p),kept=state.played?.[p.id]||{},{reports,people}=root?await readReports(root,p.notes,shas):{reports:[],people:[]},me=state.me,own=me?.name||'You';
+  const list=[...shas.filter(s=>kept[s]).map(s=>({sha:s,areas:{},...kept[s],name:own,mine:true})),...reports.filter(r=>!me||r.by!==me.id).map(({by,...r})=>r)];
+  return {list,people:[...new Set([...(me?.name?[me.name]:[]),...list.map(r=>r.name),...people])],areas:(root&&await readAreas(root,p.notes))||p.areas||AREAS,shared:!!root};
+}
 // Pages ask often, so one answer is shared for a short while.
 async function getBuilds(p,fresh=false){
   const old=buildReads.get(p.id);if(old&&(old.busy||(!fresh&&Date.now()-old.at<30e3)))return old.result;
@@ -608,10 +617,11 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&route==='/api/setup')return json(res,200,{agents:await getAgents(),desktop:!!desktop,terminal:process.platform==='win32'});
     if(req.method==='GET'&&route==='/api/projects/find')return json(res,200,await findProjects(state.projects.map(p=>p.path)));
     if(req.method==='POST'&&route==='/api/projects/pick')return json(res,200,{path:await pickFolder()});
-    if(req.method==='GET'&&route==='/api/settings'){const found=findCommand(['godot','godot4']);return json(res,200,{...settings(),godot:state.godot||'',godotFound:!!(state.godot||found),dataDir,version,desktop:!!desktop});}
+    if(req.method==='GET'&&route==='/api/settings'){const found=findCommand(['godot','godot4']);return json(res,200,{...settings(),me:state.me||null,godot:state.godot||'',godotFound:!!(state.godot||found),dataDir,version,desktop:!!desktop});}
     if(req.method==='POST'&&route==='/api/settings'){
       const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);for(const k of ['notify','next','outside'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}if(b.together!==undefined){if(!Number.isInteger(b.together)||b.together<1||b.together>6)throw error('Choose 1 to 6 agents.');next.together=b.together;}
-      state.settings=next;await save();desktop?.postMessage({type:'theme',theme:settings().theme});void startWaiting();return json(res,200,settings());
+      if(b.myName!==undefined)state.me={id:state.me?.id||randomUUID(),name:cleanName(b.myName)};
+      state.settings=next;await save();desktop?.postMessage({type:'theme',theme:settings().theme});void startWaiting();return json(res,200,{...settings(),me:state.me||null});
     }
     if(req.method==='GET'&&route==='/api/update')return json(res,200,updateView(url.searchParams.get('look')==='no'?fresh.found:await lookForUpdate(url.searchParams.get('look')==='now')));
     if(req.method==='POST'&&route==='/api/update'){if((await body(req)).confirm!==true)throw error('Confirm first.');await installUpdate();return json(res,202,updateView(fresh.found));}
@@ -655,14 +665,24 @@ const server=http.createServer(async(req,res)=>{
       await save();return json(res,200,{ok:true,notes:p.notes||null});
     }
     if(req.method==='POST'&&route==='/api/test-folder'){const b=await body(req);state.testFolder=b.path===''?'':await checkFolder(b.path);await save();return json(res,200,{folder:state.testFolder});}
-    const built=route.match(/^\/api\/projects\/([\w-]+)\/builds(?:\/(setup|played|pr|save|show|branch))?$/);
+    const built=route.match(/^\/api\/projects\/([\w-]+)\/builds(?:\/(setup|played|pr|save|show|branch|areas|undo))?$/);
     if(built){
       const p=state.projects.find(p=>p.id===built[1]);if(!p)throw error('Project not found',404);const marks=()=>state.played?.[p.id]||{};
-      if(req.method==='GET'&&!built[2]){const seen=await getBuilds(p,url.searchParams.has('fresh'));const at=state.testFolder||'',kept=await Promise.all(seen.builds.map(b=>at?saved(at,p.notes||p.name,b):null));return json(res,200,{...seen,folder:at,canShow:process.platform==='win32',builds:seen.builds.map((b,i)=>({...b,game:gameFile(b),saved:kept[i],saving:savings.get(b.sha)||null,played:marks()[b.sha]||null,...(b.state==='passed'&&b.total?{draft:draftPr(b,seen.updates)}:{})}))});}
+      if(req.method==='GET'&&!built[2]){const seen=await getBuilds(p,url.searchParams.has('fresh'));const said=await reportsOf(p,seen.builds.map(b=>b.sha)),at=state.testFolder||'',kept=await Promise.all(seen.builds.map(b=>at?saved(at,p.notes||p.name,b):null));return json(res,200,{...seen,me:state.me?.name||'',people:said.people,areas:said.areas,shared:said.shared,folder:at,canShow:process.platform==='win32',builds:seen.builds.map((b,i)=>({...b,game:gameFile(b),saved:kept[i],saving:savings.get(b.sha)||null,played:marks()[b.sha]||null,reports:said.list.filter(r=>r.sha===b.sha),...(b.state==='passed'&&b.total?{draft:draftPr(b,seen.updates,new Date(),said.list.filter(r=>r.sha===b.sha))}:{})}))});}
       if(req.method==='POST'&&built[2]){
         const b=await body(req);
         if(built[2]==='setup'){if(!goodBranch(b.branch)||!goodBranch(b.main)||b.branch===b.main)throw error('Use two different branch names.');const need=b.need===undefined?p.builds?.need:Array.isArray(b.need)&&b.need.length<=30&&b.need.every(n=>typeof n==='string'&&n.trim()&&n.length<=80)?b.need.map(n=>n.trim()):null;if(need===null)throw error('Those checks could not be read.');p.builds={branch:b.branch,main:b.main,...(need?{need}:{})};buildReads.delete(p.id);await save();return json(res,200,{ok:true});}
         if(built[2]==='branch'){if(b.confirm!==true)throw error('Confirm first.');const made=await testBranch(p);await save();return json(res,201,made);}
+        if(built[2]==='areas'){p.areas=cleanAreas(b.areas);if(!p.areas.length)throw error('List at least one thing to test.');const root=playVault(p);if(root)await saveAreas(root,p.notes,p.areas);await save();return json(res,200,{areas:p.areas});}
+        if(built[2]==='undo'){
+          if(b.confirm!==true)throw error('Confirm first.');if(undoing.has(p.id))throw error('The test branch is being changed right now.',409);undoing.add(p.id);
+          try{
+            const s=await buildSetup(p),seen=await getBuilds(p,true);if(!seen.exists)throw error('The test branch was not found.',404);if(b.head!==seen.head)throw error('Someone just added an update. Look once more.',409);
+            if(b.to&&['failed','running'].includes(seen.builds.find(x=>x.sha===b.to)?.state))throw error('The tests for that build have not passed, so pick another one.',409);
+            const step=plan(seen.updates,b.to?{to:b.to}:{out:b.out});if((await s.api('repos/'+s.repo)).default_branch===s.where.branch)throw error('This is the main branch of the repository, so it cannot be changed from here.',409);
+            const done=await undo(await copyGit(),p.path,{...s.where,head:seen.head,...step});buildReads.delete(p.id);return json(res,201,done);
+          }finally{undoing.delete(p.id);}
+        }
         const seen=await getBuilds(p),build=seen.builds.find(x=>x.sha===b.sha);if(!build)throw error('That build is no longer waiting.',404);
         if(built[2]==='show'){if(process.platform!=='win32')throw error('This works in Windows only.',409);const dir=state.testFolder&&await saved(state.testFolder,p.notes||p.name,build);if(!dir)throw error('That build is not in the folder any more.',404);await launch(path.join(process.env.SystemRoot||'C:\\Windows','explorer.exe'),[dir],dataDir);return json(res,200,{ok:true});}
         if(built[2]==='save'){
@@ -672,11 +692,13 @@ const server=http.createServer(async(req,res)=>{
           void saveBuild(findCommand(['gh']),s.repo,state.testFolder,p.notes||p.name,build,file,{progress:n=>{me.percent=n;}}).then(()=>savings.delete(b.sha),e=>{me.error=e.status?e.message:'The build could not be saved.';});return json(res,202,{ok:true});
         }
         if(built[2]==='played'){
-          const result=oneOf(b.result,['works','problem','clear']),note=typeof b.note==='string'?b.note.trim().slice(0,2000):'';if(result==='problem'&&!note)throw error('Say what went wrong.');
-          const all={...marks()};if(result==='clear')delete all[b.sha];else all[b.sha]={result,note,at:now()};(state.played||={})[p.id]=Object.fromEntries(Object.entries(all).slice(-200));await save();
-          let kept=null;if(result!=='clear'&&hub()&&p.notes)kept=await logBuild(hub().path,p.notes,now().slice(0,10)+' `'+b.sha.slice(0,9)+'` '+(result==='works'?'played and works':'has a problem')+(note?': '+note:'')).then(()=>true,()=>false);return json(res,200,{ok:true,kept});
+          const clear=b.result==='clear',report=clear?null:{...cleanReport(b),at:now()},root=playVault(p);
+          const me=b.name!==undefined?{id:state.me?.id||randomUUID(),name:cleanName(b.name)}:state.me;if(!clear&&!me?.name)throw error('Write your name first, so your team can tell the reports apart.');
+          let kept=null;if(root&&me)kept=await (clear?dropReport(root,p.notes,build,me):saveReport(root,p.notes,build,report,me)).then(()=>true,e=>{if(e.status===409)throw e;return false;});
+          if(me)state.me=me;const all={...marks()};delete all[b.sha];if(!clear)all[b.sha]=report;(state.played||={})[p.id]=Object.fromEntries(Object.entries(all).slice(-200));await save();return json(res,200,{ok:true,kept});
         }
-        if(b.confirm!==true)throw error('Confirm first.');const s=await buildSetup(p),pr=await openPr(s.api,s.repo,s.where,b.sha,{title:textField(b.title,200),body:textField(b.body,60000)},marks()[b.sha]?.result==='works');buildReads.delete(p.id);return json(res,201,pr);
+        if(b.confirm!==true)throw error('Confirm first.');const bad=(await reportsOf(p,[b.sha])).list.filter(r=>!r.mine&&r.result==='problem');if(bad.length&&b.despite!==true)throw error(bad.map(r=>r.name).join(' and ')+' found a problem in this build. Look at the report first.',409);
+        const s=await buildSetup(p),pr=await openPr(s.api,s.repo,s.where,b.sha,{title:textField(b.title,200),body:textField(b.body,60000)},marks()[b.sha]?.result==='works');buildReads.delete(p.id);return json(res,201,pr);
       }
     }
     if(req.method==='GET'&&route==='/api/meshy')return json(res,200,{...(await meshy.state()),version:process.platform==='win32'?'':'npm install -g meshy-cli',jobs:state.makes});
