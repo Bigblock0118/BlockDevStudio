@@ -27,7 +27,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Search (Ctrl+K, every page) | Tasks, chats, notes by their words, and files by name, in every project and vault |
 | Settings | Projects, notifications, agents, roles, permissions, looks, labels, updates |
 
-Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama models. All may change files, each in a separate copy that a person looks through first. Local models with tool support can instead be given every file on the PC, a switch in Settings, Agents, that is off at first. They then change real files at once, and the task can put those back.
+Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, local Ollama models, and four free agents that use those models: Goose, OpenCode, Qwen Code and Aider. All may change files, each in a separate copy that a person looks through first. Local models with tool support can instead be given every file on the PC, a switch in Settings, Agents, that is off at first. They then change real files at once, and the task can put those back.
 
 ## Decisions that hold
 
@@ -77,6 +77,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Handing a change on between the real Claude and Codex. Only stand-ins were used so far.
 - Gemini, Grok Build and Cursor in their own windows, with real sessions on Windows. Their file names and fields were checked against a real PC (agy 1.6.6, grok 2.0.25), the page itself only with made-up sessions.
 - Making images with Codex and images or video with Grok on a real account. The real programs (Codex 0.180.0, Grok Build 1.0.122) were run on Linux against a pretend service. Grok Build 2, which may keep files elsewhere and name its tools differently, was tried only with a stand-in.
+- Goose, OpenCode, Qwen Code and Aider with a real model, and on Windows. The real programs (1.64.0, 1.19.6, 0.35.0 and 0.86.2) ran through the app on Linux with a stand-in for Ollama. On a Windows PC all four were installed and start, no more than that.
 - A real ComfyUI. Only a stand-in was used.
 - Playing a TikTok video on the Research page. On a real PC the player only showed TikTok’s own cover, as it does on TikTok’s site there. Steam and YouTube work with the real sites, except that finding a channel by its @ address was added after that.
 - The panel on top of the building in the installed Windows app. It was tried in a browser on Linux.
@@ -88,6 +89,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Copilot: search the web. It can open a page.
 - Gemini: use the web or subagents in a task that only reads, and check another agent's change.
 - Local models: plugins and connectors. They get skills only.
+- Goose, OpenCode, Qwen Code and Aider: chat, check another agent's change, use add-ons or subagents, or post on GitHub. Goose has no web access here, and Aider runs no commands.
 - Any agent in the chat room: add-ons.
 
 ## Next
@@ -117,6 +119,12 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - YouTube’s channel feed answers 404 or 500 for good channels on some days. It is not proof that a channel is gone.
 - YouTube’s player refuses to play without a referrer, and pages here send none, so the player frame sets its own `referrerPolicy`.
 - Small local models sometimes copy the line numbers they are shown into a file, or end without a word. `local.mjs` refuses the first and asks once more after the second. Tried on Windows with qwen3.5:9b and gemma4:12b.
+- The free agents (`locals.mjs`) can all use paid services. Each start gets settings of the app's own that name only Ollama on this PC, and every key and provider setting is taken out of its environment.
+- OpenCode runs add-ons from a project's `.opencode` folder even with project settings off and `--pure`, so a project that has one is refused. Aider reads `.aider.conf.yml` and `AIDER_` lines in `.env`, which are refused too.
+- Qwen Code runs commands that it thinks only read without asking, also in its safe mode. An `ask` rule in its settings makes it ask.
+- Goose has no tool that opens a file. It reads through commands, so `onlyLooks` lets plain ones such as `cat file` through without a card. Another well-known program is also called `goose`, so on Windows it is never looked for on PATH.
+- Ollama gives these programs a short memory unless the model says otherwise. The app makes its own entry, `blockdevstudio-<model>`, with 32,768 tokens. It shares the files, takes no room, and is left out of the lists here, but `ollama list` shows it.
+- The four are installed in the versions that were tried. A newer one may name its steps differently. A step that cannot be read is refused, and one taken without a question stops the agent.
 - Claude Code reports its limits only while it works.
 - Windows keeps an old modified date on a file while a program holds it open and writes to it, as Codex does with its sessions. Use the times inside the file.
 - Grok Build 2 keeps its sessions in `~/.grok/agent-host/projects`, in Cursor's format, and older versions in `~/.grok/sessions`. Cursor's format holds no times and often no end of a turn.

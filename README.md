@@ -144,6 +144,22 @@ Every page has a light and a dark mode. It follows your computer until you choos
 
 A failed task says why in plain words when the agent gave a known reason: no usage left, signed out, a model it cannot use, a setting it does not accept, or no connection. Keys and email addresses are taken out of saved logs. This catches common forms, not every secret, so do not paste passwords into tasks. An answer that was cut off counts as failed.
 
+## Free agents on your PC
+
+Goose, OpenCode, Qwen Code and Aider are open coding agents. Here they work with the models in Ollama on this PC and cost nothing.
+
+1. Install Ollama and download a model that can use tools, such as `qwen3.5:9b`, under **Get more**, **Models**.
+2. Open **Settings**, **Agents** and choose **Install** on the agent's card.
+3. Pick a model on the card, or leave it on **Standard**, then pick the agent on the home page.
+
+- They read a temporary copy of your last saved version, or change files in a separate copy that you look through first.
+- **Goose, OpenCode and Qwen Code** ask before a command, unless you choose otherwise. Plain looks at files inside the project need no yes. OpenCode and Qwen Code can open web pages, which you can switch off.
+- **Aider** runs no commands and has no web access. It opens only files inside the project.
+- All four can use paid services when you run them yourself. BlockDevStudio starts them with its own settings, which name only Ollama on this PC, and passes no key or saved setting along. Your own setup of these programs is not changed.
+- A project with an `.opencode` folder cannot be used with OpenCode here, and one with Aider settings not with Aider, because the program would follow them before the app is asked.
+- They do not chat, check other agents' changes or post on GitHub.
+- `gpt-oss:20b` needs more memory than a 12 GB graphics card has, so it runs partly on the processor and is slower there.
+
 ## Gemini and Copilot
 
 Both can take tasks that read a project and report back. They cannot change files here or answer in the chat room yet.

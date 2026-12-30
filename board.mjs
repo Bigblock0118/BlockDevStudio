@@ -9,7 +9,7 @@ import {EVERYONE,PROJECTS,folder} from './hub.mjs';
 import {replaceFile} from './storage.mjs';
 const fail=(message,status=400)=>Object.assign(Error(message),{status}),ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v),MAX_FILE=8e6,AHEAD=366*864e5;
-export const COLUMNS=['later','doing','review','playtest','done'],KINDS=['','Code','Art','Sound','Level','Design','Testing','Bug'],LEVELS=['urgent','high','normal','low'],AGENTS=['','claude','codex','gemini','copilot','ollama'];
+export const COLUMNS=['later','doing','review','playtest','done'],KINDS=['','Code','Art','Sound','Level','Design','Testing','Bug'],LEVELS=['urgent','high','normal','low'],AGENTS=['','claude','codex','gemini','copilot','ollama','goose','opencode','qwen','aider'];
 const words=max=>v=>typeof v==='string'&&v.length<=max?v.trim():undefined,one=list=>v=>list.includes(v)?v:undefined;
 const many=(max,ok)=>v=>Array.isArray(v)&&v.length<=max&&v.every(ok)?[...new Set(v.map(x=>x.trim()))]:undefined;
 const FIELDS={title:v=>words(120)(v)||undefined,about:words(6000),goal:words(3000),column:one(COLUMNS),who:v=>v===''||ID.test(v)?v:undefined,agent:one(AGENTS),kind:one(KINDS),level:one(LEVELS),

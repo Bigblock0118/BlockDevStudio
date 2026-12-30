@@ -59,10 +59,10 @@ async function find(){try{found=await api('/api/projects/find');hits();}catch{$(
 const says={ready:'Connected',unchecked:'Installed',signin:'Needs sign-in',missing:'Not installed',other:'Not using your subscription',found:'Installed',empty:'Running, no models yet'};
 const why={
   signin:a=>(a.runs?'':'BlockDevStudio cannot give it tasks yet, but you can sign in now. ')+'A terminal opens with the official sign-in. Finish it there and this card updates by itself.',
-  missing:a=>a.id==='ollama'?'Install Ollama and start it to use free models on your own PC.':(a.runs?'':'BlockDevStudio cannot give it tasks yet, but you can set it up now. ')+'A terminal opens and runs the official installer. This card updates when it is done.',
+  missing:a=>a.local?'Free. It uses models in Ollama on this PC. A terminal opens and runs the official installer. This card updates when it is done.':a.id==='ollama'?'Install Ollama and start it to use free models on your own PC.':(a.runs?'':'BlockDevStudio cannot give it tasks yet, but you can set it up now. ')+'A terminal opens and runs the official installer. This card updates when it is done.',
   unchecked:()=>'It cannot be asked whether you are signed in. If a task fails, sign in here first. It only reads your project.',
   other:a=>['gemini','copilot','grok'].includes(a.id)?a.name+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.':a.id==='codex'?'Codex is signed in with an API key, which is billed per use. Sign in with ChatGPT to use your plan.':'Claude is set up with a key or another provider. BlockDevStudio only runs it on your subscription.',
-  found:()=>'Installed and signed in. BlockDevStudio cannot give it tasks yet.',empty:()=>'Download a model in Ollama, for example with: ollama pull qwen3',ready:a=>a.id==='ollama'?a.models.length+(a.models.length===1?' model':' models')+' on this PC. '+(a.models.length===1?'It works':'They work')+' without a plan, and nothing leaves this PC.':'Uses your own subscription. It only reads your project, unless you let a task change files in its own copy.'};
+  found:()=>'Installed and signed in. BlockDevStudio cannot give it tasks yet.',empty:a=>a.local?'It needs a model in Ollama that can use tools, such as qwen3.5:9b. Start Ollama, or download one from Get more, Models.':'Download a model in Ollama, for example with: ollama pull qwen3',ready:a=>a.local?'Free. It uses the models in Ollama on this PC, never a paid service. It reads your project, or changes files in its own copy when a task allows it.':a.id==='ollama'?a.models.length+(a.models.length===1?' model':' models')+' on this PC. '+(a.models.length===1?'It works':'They work')+' without a plan, and nothing leaves this PC.':'Uses your own subscription. It only reads your project, unless you let a task change files in its own copy.'};
 function agents(){
   if(!setup)return;const at=document.activeElement?.dataset?.key,list=setup.agents,rank=a=>a.runs?0:1;
   $('agent-list').replaceChildren(...[...list].sort((a,b)=>rank(a)-rank(b)).map(a=>{
@@ -74,7 +74,7 @@ function agents(){
     if(a.state!=='ready'&&a.docs){const l=el('a','','Official instructions');l.href=a.docs;l.target='_blank';l.rel='noopener noreferrer';row.append(l);}
     const own=controlsFor(a);if(controls?.now[a.id]?.off)card.className='agent';
     [...row.children].forEach((x,i)=>x.dataset.key='s'+a.id+i);
-    card.append(face,el('b','',a.name),el('span','st',waitingFor===a.id&&!['ready','unchecked','found'].includes(a.state)?'Waiting for the terminal':says[a.state]),el('p','',text));if(row.children.length)card.append(row);if(own)card.append(own);return card;}));
+    card.append(face,el('b','',a.name),el('span','st',waitingFor===a.id&&!['ready','unchecked','found'].includes(a.state)?'Waiting for the terminal':a.local&&a.state==='empty'?'Needs a model':says[a.state]),el('p','',text));if(row.children.length)card.append(row);if(own)card.append(own);return card;}));
   if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus({preventScroll:true});
 }
 // ---- The person's own settings for each agent.
@@ -141,7 +141,7 @@ const partNames={hair:'Hair',beard:'Beard',glasses:'Glasses',hat:'Hat',outfit:'O
 const forWho={manager:['skin','hair','hairColor','beard','beardColor','glasses','hat','outfit','color','accent','item','chair'],secretary:['skin','hair','hairColor','beard','glasses','hat','color'],janitor:['skin','hair','hairColor','beard','glasses','hat','color']};
 function characters(){
   const at=document.activeElement?.dataset?.key;Office.setCast(state.look.people);const change=c=>go('/api/characters',{who,change:c}),person=!!forWho[who];
-  const cast=[['manager','You'],['secretary','Secretary'],['janitor','Janitor'],['claude','Claude'],['codex','Codex'],['ollama','Ollama'],['gemini','Gemini'],['copilot','Copilot'],['grok','Grok']];
+  const cast=[['manager','You'],['secretary','Secretary'],['janitor','Janitor'],['claude','Claude'],['codex','Codex'],['ollama','Ollama'],['gemini','Gemini'],['copilot','Copilot'],['grok','Grok'],['goose','Goose'],['opencode','OpenCode'],['qwen','Qwen Code'],['aider','Aider']];
   $('who').replaceChildren(...cast.map(([id,name])=>{const b=button('',()=>{who=id;characters();}),c=el('canvas');if(forWho[id])Office.personPortrait(c,id);else Office.portrait(c,id);b.append(c,el('span','',forWho[id]&&state.look.people?.[id]?.name||name));b.setAttribute('aria-pressed',String(id===who));b.dataset.key='w'+id;return b;}));
   const box=$('person'),out=[],now=person?Office.personOf(who):{color:Office.robotOf(who)[0],hat:Office.robotOf(who)[2]};
   const swatches=(key,label,list)=>{const g=el('div','swatches');g.setAttribute('role','group');g.setAttribute('aria-label',label);for(const c of list){const b=button('',()=>change({[key]:c}));b.style.background=c;b.setAttribute('aria-label',label+' '+c);b.setAttribute('aria-pressed',String(now[key]===c));b.dataset.key=key+c;g.append(b);}

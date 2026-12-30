@@ -15,12 +15,13 @@ const KINDS={
   // These two name their models in their own programs, so a name can be typed.
   gemini:{efforts:EFFORTS,typed:true},
   copilot:{efforts:EFFORTS,typed:true,effortNeedsModel:true}, // Its automatic choice also picks the effort.
+  goose:{here:true},opencode:{here:true},qwen:{here:true},aider:{here:true}, // They choose from the models on this PC.
   ollama:{reach:true} // It runs on this PC, so the person may open every file on it to these models.
 };
 // What each agent may do. Everything it is able to do is on until the person switches it off.
 // An agent missing from a list cannot be given that here, whatever is saved.
-const ALL=['claude','codex','gemini','copilot','ollama'],SAFE_EDIT=['claude','codex','gemini','copilot'],EDIT=[...SAFE_EDIT,'ollama'],CHECK=['claude','codex','copilot']; // Gemini reads a copy of the saved version, so it would not see the change it checks.
-export const PERMISSIONS=Object.freeze({task:ALL,edit:EDIT,check:CHECK,notes:ALL,chat:ALL,secretary:ALL,designer:ALL,janitor:ALL});
+const ALL=['claude','codex','gemini','copilot','ollama'],SAFE_EDIT=['claude','codex','gemini','copilot'],FREE=['goose','opencode','qwen','aider'],WORK=[...ALL,...FREE],EDIT=[...SAFE_EDIT,'ollama',...FREE],CHECK=['claude','codex','copilot']; // Gemini reads a copy of the saved version, so it would not see the change it checks.
+export const PERMISSIONS=Object.freeze({task:WORK,edit:EDIT,check:CHECK,notes:WORK,chat:ALL,secretary:ALL,designer:ALL,janitor:ALL});
 export const may=(agents,id,what,projectId=null)=>!!PERMISSIONS[what]?.includes(id)&&!agents?.[id]?.off&&!agents?.[id]?.deny?.includes(what)&&!(projectId&&agents?.[id]?.keepOut?.includes(projectId));
 // Agents that cannot change files have no change to post, and a local model gets no GitHub at all.
 export const canPost=(id,what)=>id!=='ollama'&&ALL.includes(id)&&(!needsFiles(what)||SAFE_EDIT.includes(id));
@@ -34,8 +35,8 @@ export async function codexModels({home=os.homedir(),env=process.env}={}){
   }catch{return [];}
 }
 // What can be chosen for each agent right now.
-export async function choices(read=codexModels){
-  const codex=await read();return Object.fromEntries(Object.entries(KINDS).map(([id,k])=>[id,{models:id==='codex'?codex:k.models||[],efforts:k.efforts||[],typed:!!k.typed||id==='codex'&&!codex.length,effortNeedsModel:!!k.effortNeedsModel,reach:!!k.reach,stop:!!k.stop,posts:Object.keys(POSTS).filter(p=>canPost(id,p)),able:canDo(id),first:Object.fromEntries(canDo(id).map(w=>[w,firstLevel(id,w)])),levels:Object.fromEntries(canDo(id).map(w=>[w,levelsOf(id,w)])),start:Object.keys(ASKED_FIRST[id]||{}),can:Object.keys(PERMISSIONS).filter(p=>PERMISSIONS[p].includes(id))}]));
+export async function choices(read=codexModels,here=async()=>[]){
+  const [codex,mine]=await Promise.all([read(),here()]);return Object.fromEntries(Object.entries(KINDS).map(([id,k])=>[id,{models:id==='codex'?codex:k.here?mine:k.models||[],efforts:k.efforts||[],typed:!!k.typed||id==='codex'&&!codex.length,effortNeedsModel:!!k.effortNeedsModel,reach:!!k.reach,stop:!!k.stop,posts:Object.keys(POSTS).filter(p=>canPost(id,p)),able:canDo(id),first:Object.fromEntries(canDo(id).map(w=>[w,firstLevel(id,w)])),levels:Object.fromEntries(canDo(id).map(w=>[w,levelsOf(id,w)])),start:Object.keys(ASKED_FIRST[id]||{}),can:Object.keys(PERMISSIONS).filter(p=>PERMISSIONS[p].includes(id))}]));
 }
 const effortsFor=(k,model)=>k.effortNeedsModel&&!model?[]:k.models.find(m=>m.id===model)?.efforts||k.efforts;
 // Checks a model and an effort against what this agent offers. Empty means its own standard.

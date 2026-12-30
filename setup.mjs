@@ -1,3 +1,4 @@
+import {findLocal,isLocal,localModels,PACKAGES} from './locals.mjs';
 import {graphifyStates,graphifySteps} from './graphify.mjs';
 import {execFile,spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
@@ -53,18 +54,23 @@ installs.meshy=['npm.cmd','install','-g','meshy-cli@'+MESHY_VERSION];
 // Game tools with one-press install. Names from the winget catalog, looked up on 2026-12-30.
 const programs={godot:'GodotEngine.GodotEngine',blender:'BlenderFoundation.Blender',blockbench:'JannisX11.Blockbench',krita:'KDE.Krita',pixelorama:'OramaInteractive.Pixelorama',audacity:'Audacity.Audacity',lmms:'LMMS.LMMS',ldtk:'deepnight.LDtk',tiled:'Tiled.Tiled',obs:'OBSProject.OBSStudio',obsidian:'Obsidian.Obsidian'};
 export const canInstall=id=>Object.hasOwn(programs,id);
+for(const [id,pkg] of Object.entries(PACKAGES))installs[id]=['npm.cmd','install','-g',pkg];
+// Aider's own installer. It brings the Python it needs.
+installs.aider=['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-Command','iex','(irm','https://aider.chat/install.ps1)'];
 const signIns={meshy:['auth','login'],claude:['auth','login'],codex:['login'],copilot:[],gemini:[],grok:['login']};
 const run=(file,args)=>new Promise(resolve=>execFile(file,args,{timeout:12000,maxBuffer:64*1024,windowsHide:true,shell:false},(e,out='',err='')=>resolve({ok:!e,out,err})));
 function launchOf(id){
+  if(isLocal(id))return findLocal(id);
   if(id==='meshy'){const file=findMeshy();return file?{command:file,prefix:[]}:null;}
   if(id==='codex')return resolveCodexLaunch();
   const file=findProviderExecutable(providers.find(p=>p.id===id));return nativeExecutable(file)?{command:file,prefix:[]}:null;
 }
 // Account names, plans and raw output are read in memory and dropped.
-export async function agentStates({env=process.env,exec=run,launch=launchOf,models=getModels}={}){
+export async function agentStates({env=process.env,exec=run,launch=launchOf,models=getModels,tools=localModels}={}){
   return Promise.all(providers.map(async p=>{
     const base={id:p.id,name:p.name,runs:p.runnable,canInstall:!!installs[p.id],docs:p.setup?.docs||(p.id==='ollama'?'https://ollama.com/download':'')};
     if(p.id==='ollama'){const list=await models().catch(()=>null);return {...base,state:!list?'missing':list.length?'ready':'empty',models:list?.map(m=>m.name)||[]};}
+    if(p.local){const go=launch(p.id);if(!go)return {...base,local:true,state:'missing'};const list=await tools({list:models});return {...base,local:true,state:list.length?'ready':'empty',models:list.map(m=>m.id)};}
     const go=launch(p.id);if(!go)return {...base,state:'missing'};
     if(p.id==='grok'){
       if(Object.keys(env).some(k=>k.toUpperCase()==='XAI_API_KEY'&&env[k]))return {...base,state:'other'};

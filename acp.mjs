@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {weigh,withoutGitHub} from './abilities.mjs';
 import {isSession} from './asks.mjs';
 import {reason} from './failures.mjs';
+import {isLocal,localEnv,localKit,LOCALS,localSteps,roomy,sameStep} from './locals.mjs';
 import {killTree} from './processes.mjs';
 import {paidRoute} from './reviewers.mjs';
 import {decide,leave,talk} from './talk.mjs';
@@ -51,43 +52,48 @@ const KINDS={
   gemini:{name:'Gemini',signIn:'Gemini needs you to sign in again. Open Settings, then Agents.'}
 };
 const tagged=o=>o?._meta?.['github.com/copilot']?.agentId;
-export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,connectors=[],keepOut=[],approve,roots=[],pictures=[],use=null,resume=null,trusted=false,progress=()=>{},answer=()=>{},activity=()=>{},usage=()=>{},session=()=>{},crew=()=>{}},{env=process.env,spawn=start,stop=killTree}={}){
-  const {name,signIn}=KINDS[id];
-  if(paidRoute[id](env))throw Error(name+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.');
+export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,connectors=[],keepOut=[],approve,roots=[],pictures=[],use=null,resume=null,trusted=false,kit='',progress=()=>{},answer=()=>{},activity=()=>{},usage=()=>{},session=()=>{},crew=()=>{}},{env=process.env,spawn=start,stop=killTree,ready=roomy}={}){
+  const mineToo=isLocal(id),{name,signIn}=mineToo?{name:LOCALS[id],signIn:LOCALS[id]+' asked for a sign-in, which it does not need here. Check that Ollama is running, then try again.'}:KINDS[id];
+  if(!mineToo&&paidRoute[id](env))throw Error(name+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.');
   if(resume&&!isSession(resume))throw Error('This '+name+' conversation cannot be continued.');if(signal.aborted)return;
-  const mine=withoutGitHub(Object.fromEntries(Object.entries(env).filter(([k])=>!/^COPILOT_(?:ALLOW_ALL|ASSISTED_APPROVAL)$/i.test(k))),path.join(os.tmpdir(),'blockdevstudio-no-github'));
+  const own=mineToo?await localKit(id,kit,await ready(use.model),able,edit):null;if(signal.aborted)return;
+  const mine=own?localEnv(env,own.env):withoutGitHub(Object.fromEntries(Object.entries(env).filter(([k])=>!/^COPILOT_(?:ALLOW_ALL|ASSISTED_APPROVAL)$/i.test(k))),path.join(os.tmpdir(),'blockdevstudio-no-github'));
   progress('Starting '+name+(edit?' in its own copy. It asks before each step you did not allow already.\n':' to read and report.\n'));
-  const child=spawn(executable,id==='copilot'?copilotLiveArgs(able,edit,use,{connectors,keepOut}):geminiLiveArgs(roots),{cwd,env:mine,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
+  const child=spawn(own?executable.command:executable,own?[...executable.prefix,...own.args]:id==='copilot'?copilotLiveArgs(able,edit,use,{connectors,keepOut}):geminiLiveArgs(roots),{cwd,env:mine,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
   let noise='';child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);}); // Read for the reason only, never saved.
-  let live=false,said='',last='',me='',broken=null,refused=[],counted=[0,0,0];const calls=new Map(),helpers=new Set(),passed=new Set();
+  let live=false,said='',last='',me='',broken=null,refused=[],counted=[0,0,0];const calls=new Map(),helpers=new Set(),passed=new Set(),shown=new Set();
   const names=new Map(),known=callId=>({id,connectors:connectors.filter(c=>!keepOut.includes(c)),first:names.get(callId)||''});
+  // These agents are free to run any version, so a step that was done without a question stops them.
+  const read=c=>own?localSteps(id,c,cwd):stepsOf(c,known(c.toolCallId)),join=(was,now)=>own?sameStep(was,now):{...was,...now};let nudged=false;
   const show=()=>answer(said.trim()||last);
   const update=u=>{
     if(!live||!u||signal.aborted)return; // Stopped means stopped, also while the program is still closing. A conversation that is carried on is first played back.
     const agent=tagged(u);
+    if(own&&u._meta?.usage){const n=u._meta.usage;usage({input:Number(n.inputTokens)||0,cached:Number(n.cachedReadTokens)||0,output:Number(n.outputTokens)||0});} // Qwen Code counts with its words, the others at the end.
     if(u.sessionUpdate==='agent_message_chunk'){
       // Copilot also sends notes about files this way, without a message id. A subagent's words are for its own agent.
       if(agent||id==='copilot'&&!u.messageId||u.content?.type!=='text')return;said+=u.content.text;show();activity('write','a response');return;
     }
     if(u.sessionUpdate!=='tool_call'&&u.sessionUpdate!=='tool_call_update')return;
-    const was=calls.get(u.toolCallId),c={...was,...Object.fromEntries(Object.entries(u).filter(([,v])=>v!==null&&v!==undefined))};calls.set(u.toolCallId,c);if(!was)names.set(u.toolCallId,String(u.title||''));
-    const step=stepsOf(c,known(u.toolCallId))[0],what=step?.[0],done=['completed','failed'].includes(c.status);
+    if(own)u={...u,locations:u.locations||[]};const was=calls.get(u.toolCallId),c=join(was,Object.fromEntries(Object.entries(u).filter(([,v])=>v!==null&&v!==undefined)));calls.set(u.toolCallId,c);if(!was)names.set(u.toolCallId,String(u.title||''));
+    const step=read(c)[0],what=step?.[0],done=['completed','failed'].includes(c.status);
     if(!was&&!agent&&said.trim()){last=said.trim();said='';}
-    if(what==='Bash'&&['completed'].includes(c.status)&&!passed.has(u.toolCallId)){
+    if(own&&!broken&&c.status==='completed'&&!passed.has(u.toolCallId)&&(['Bash','Edit','WebFetch'].includes(what)||id==='goose')){broken=Error(name+' took a step without asking first, so it was stopped. Its version may be too new for this app. Look at the changes before you use them.');stop(child);}
+    if(!own&&what==='Bash'&&['completed'].includes(c.status)&&!passed.has(u.toolCallId)){
       passed.add(u.toolCallId);progress('Ran without asking: '+String(step[1].command).replace(/\s+/g,' ').slice(0,300)+'\n');
       // Copilot asks before every command. If one ran anyway, something answered for the person.
       if(id==='copilot'&&!trusted){broken=Error('Copilot ran a command without asking first, so it was stopped. A hook or a saved approval may have answered for you. Look at the changes before you use them.');stop(child);}
     }
     if(what==='Agent'){helpers.add(u.toolCallId);crew(u.toolCallId,done?{state:'reporting'}:{name:step[1].description||'Subagent',state:'working'});if(!agent)activity('talk','to its subagents');return;}
-    if(was&&!done)return;
+    const fresh=own?!!what&&!shown.has(u.toolCallId):!was;if(!fresh&&!done)return;shown.add(u.toolCallId); // The free agents say what a step is a moment after they name it.
     const target=what==='Bash'?step[1].command:step?.[1].file_path?path.relative(cwd,path.resolve(cwd,step[1].file_path)):step?.[1].url||step?.[1].query||'',kind=what==='Edit'?'write':what==='Bash'?'run':['Read','WebFetch','WebSearch'].includes(what)||['read','search'].includes(c.kind)?'read':'think';
     if(agent)crew(agent,{kind:done?'think':kind,detail:done?'':target,state:'working'});else activity(done?'think':kind,done?'':target);
-    if(!was)progress(name+': '+(kind==='write'?'changing a file':kind==='run'?'running a command':kind==='read'?'reading':'a step')+'\n');
+    if(fresh)progress(name+': '+(kind==='write'?'changing a file':kind==='run'?'running a command':kind==='read'?'reading':'a step')+'\n');
   };
   const permission=async p=>{
-    const call={...calls.get(p.toolCall?.toolCallId),...p.toolCall},pick=k=>(p.options||[]).find(o=>o.kind===k)?.optionId;
+    const call=join(calls.get(p.toolCall?.toolCallId),p.toolCall||{}),pick=k=>(p.options||[]).find(o=>o.kind===k)?.optionId;
     if(!live)return {outcome:{outcome:'cancelled'}};
-    const verdict=signal.aborted?{ok:false}:await decide(stepsOf(call,known(call.toolCallId)).map(([n,i])=>weigh(n,i,{able,cwd,edit,roots})),approve).catch(()=>({ok:false,why:''}));
+    const verdict=signal.aborted?{ok:false}:await decide(read(call).map(([n,i])=>n==='Own'?{yes:true}:weigh(n,i,{able,cwd,edit,roots})),approve).catch(()=>({ok:false,why:''}));
     if(signal.aborted)return {outcome:{outcome:'cancelled'}};
     if(verdict.why)progress('Refused: '+String(call.title||'a step').replace(/\s+/g,' ').slice(0,200)+'. '+verdict.why+'\n');
     // Only ever for this one step. "Always" would be saved in the agent's own program.
@@ -104,6 +110,7 @@ export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,c
     if(!isSession(me))progress('This conversation has no name the app can keep, so it cannot be carried on later.\n');else session(me);
     const options=Array.isArray(made.configOptions)?made.configOptions:[],free=options.find(o=>o.id==='allow_all');
     if(free&&free.currentValue!=='off'&&free.currentValue!==false)await line.ask('session/set_config_option',{sessionId:me,configId:'allow_all',value:'off'});
+    if(own?.mode&&made.modes?.currentModeId!==own.mode)await line.ask('session/set_mode',{sessionId:me,modeId:own.mode});
     if(id==='gemini'){
       // A conversation starts with the program's own standard, so the asking mode is set each time.
       if(made.modes?.currentModeId&&made.modes.currentModeId!=='default')await line.ask('session/set_mode',{sessionId:me,modeId:'default'});
@@ -122,6 +129,8 @@ export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,c
       if(r.usage){const now=[r.usage.inputTokens,r.usage.cachedReadTokens,r.usage.outputTokens].map(n=>Number(n)||0),[input,cached,output]=now.map((n,i)=>n-(n>=counted[i]?counted[i]:0));counted=now;usage({input,cached,output});}
       if(broken)throw broken;
       if(r.stopReason!=='end_turn'&&!(r.stopReason==='cancelled'&&refused.length))throw Error(({refusal:name+' refused to go on with this.',max_tokens:name+' reached the longest answer it can give.',max_turn_requests:name+' reached the most steps it may take in one go.'})[r.stopReason]||name+' stopped before it was done.');
+      // A small model sometimes ends with only its thoughts. Asked once more, it mostly answers.
+      if(own&&!said.trim()&&!refused.length&&!nudged){nudged=true;words=[{type:'text',text:'You ended without an answer. Finish the task if something is left, then say in plain words what you did or found.'}];continue;}
       if(said.trim()||!refused.length)break;
       if(turn>=12)throw Error(name+' kept trying steps that were refused, so it was stopped.');
       words=[{type:'text',text:'This step was not allowed:\n'+refused.map(t=>'- '+t).join('\n')+'\nDo not try it again in another form. Go on with the rest of the task another way, or end with what you did and what is missing.'}];

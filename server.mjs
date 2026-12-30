@@ -14,14 +14,15 @@ import {ownHooks,projectHooks,savedYes} from './saved.mjs';
 import {killTree} from './processes.mjs';
 import {hide,reason} from './failures.mjs';
 import {fileList,paidRoute,plainPaths,RULES,runReviewer} from './reviewers.mjs';
+import {findLocal,isLocal,localHooks,localModels,localRules,LOCALS,runAider} from './locals.mjs';
 import {ASK_RULES,isSession,parseAsk,replyPrompt} from './asks.mjs';
 import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
-import {canPost,choices,held,may,PERMISSIONS,pickUse,setControl,useArgs,useFor} from './controls.mjs';
+import {canPost,choices as offers,held,may,PERMISSIONS,pickUse,setControl,useArgs,useFor} from './controls.mjs';
 import {createPresence} from './presence.mjs';
 import {moving,next,note,passOn,readFlow,verdict,VERDICT_RULES} from './flow.mjs';
 import {outsideAgents} from './outside.mjs';
 import {codexConnectors,copilotConnectors,findSkills,projectConnectors} from './addons.mjs';
-import {abilitiesFor,abilityRules,ASKED_FIRST} from './abilities.mjs';
+import {abilitiesFor,abilityOf,abilityRules,ASKED_FIRST} from './abilities.mjs';
 import {claim,forget,packed,paths,receive,shownPicture,sweep} from './files.mjs';
 import {holdsKey,levelOf,needsFiles,parsePosts,post,postRules,POSTS} from './posting.mjs';
 import {readToolbox} from './toolbox.mjs';
@@ -319,7 +320,8 @@ async function withCopy(task,fn){
 // Changes go into one project one after another, so two at once cannot mix.
 const merging=new Map();
 function inTurn(root,fn){const mine=(merging.get(root)||Promise.resolve()).catch(()=>{}).then(fn);merging.set(root,mine);return mine.finally(()=>{if(merging.get(root)===mine)merging.delete(root);});}
-const NAMES={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot'},nameFor=id=>NAMES[id]||'Your local model',reviewer=id=>['gemini','copilot'].includes(id);
+const choices=()=>offers(undefined,localModels);
+const NAMES={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',...LOCALS},nameFor=id=>NAMES[id]||'Your local model',reviewer=id=>['gemini','copilot'].includes(id);
 const recordWork=(git,task)=>record(git,task.work,{who:nameFor(task.provider),title:task.title});
 // A copy left behind by a stopped task: keep it when it holds changes, tidy it away when it does not.
 async function settle(task){await withCopy(task,async git=>{await recordWork(git,task);if(!task.work.files)await closeWork(git,task,'none');});await save();}
@@ -440,7 +442,7 @@ async function startTask(task){
   const from=task.status,go=task.go;if(!['queued','answered','failed'].includes(from))throw error('This task cannot run now',409);
   const resume=!!(task.reply&&task.session&&task.ask); // Carries on the same conversation with the person's answer.
   const project=state.projects.find(p=>p.id===task.projectId),folder=project?.path;
-  if(!['codex','claude','gemini','copilot','ollama'].includes(task.provider)) throw error('This provider is not enabled yet');
+  if(!['codex','claude','gemini','copilot','ollama',...Object.keys(LOCALS)].includes(task.provider)) throw error('This provider is not enabled yet');
   let exe=null;
   if(task.provider==='codex'){
     if(!project)throw error('Choose a repository for Codex.');
@@ -450,6 +452,11 @@ async function startTask(task){
     if(!project)throw error('Choose a repository for Claude.');
     if(!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id==='claude'))))throw error('Claude was not found. Check it in Settings.');
     if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
+  } else if(isLocal(task.provider)){
+    if(!project)throw error('Choose a repository for '+nameFor(task.provider)+'.');
+    if(!(exe=findLocal(task.provider)))throw error(nameFor(task.provider)+' was not found. Install it from its card in Settings, Agents.');
+    if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
+    if(!(await getModels().catch(()=>{throw error('Ollama is not running. Start it, because '+nameFor(task.provider)+' uses a model in it.');})).length)throw error('Ollama has no model yet. Download one under Get more, Models.');
   } else if(reviewer(task.provider)){
     if(!project)throw error('Choose a repository for '+nameFor(task.provider)+'.');
     if(paidRoute[task.provider](process.env))throw error(nameFor(task.provider)+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.');
@@ -468,6 +475,7 @@ async function startTask(task){
   // Nothing below waits, so what is checked here is what starts.
   const bar=taskBar(task);if(bar)throw error(bar,409);if(project&&(project.path!==folder||!state.projects.includes(project)))throw error('This project’s folder was changed just now. Start the task again to use the new one.',409);
   let use=task.provider==='ollama'?{}:useFor(control(task.provider),task.use),dropped='';
+  if(isLocal(task.provider)&&!use.model){const first=offered[task.provider].models[0];if(!first)throw error('None of your models in Ollama can use tools, which '+nameFor(task.provider)+' needs. Download one, such as qwen3.5:9b, under Get more, Models.');use={...use,model:first.id};}
   try{pickUse(offered[task.provider],use);}catch(e){const model={model:use.model};try{pickUse(offered[task.provider],model);}catch{throw error('The model '+use.model+' is not offered any more. Choose another in Settings or for this task.',409);}dropped=use.effort;use=use.model?model:{};}
   if(task.edit&&holding.has(task.id))throw error('Another step on this change is still running.',409);
   const looksAt=task.checkOf&&state.tasks.find(t=>t.id===task.checkOf);if(looksAt&&(running.has(looksAt.id)||['waiting','answered'].includes(looksAt.status)))throw later('That change is being worked on now.');if(task.checkOf&&(!looksAt||looksAt.work?.state!=='review'))throw error('That change is no longer waiting for a look.',409);if(looksAt&&holding.has(looksAt.id))throw error('Another step on that change is still running.',409);
@@ -576,6 +584,13 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
       progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u),crew:(id,change)=>setCrew(task,id,change),limit:noteClaudeLimit
     });
+  } else if(isLocal(task.provider)){
+    const hooks=await localHooks(task.provider,(task.work||task.spare)?.dir||cwd,cwd);
+    if(hooks.length)throw Error(nameFor(task.provider)+' cannot work in this project, because it would run or follow what is in '+hooks.join(', ')+' before this app is asked. Use another agent here, or remove that from the project.');
+    const lead=resume?'':localRules(task.provider,able,edit),words=resume?reply:extra+notes+task.prompt,full=edit?EDIT_RULES+'\n\n'+(resume?'':ASK_RULES+'\n\n')+lead+words:(resume?'':RULES+ASK_RULES+'\n\n')+lead+words;
+    const to={...live,edit,kit:path.join(dataDir,'local-agents'),answer:m=>{task.answer=plainPaths(m,cwd).slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),crew:(id,change)=>setCrew(task,id,change)};
+    if(task.provider==='aider')await runAider(exe,cwd,full,controller.signal,to);
+    else await runLive(task.provider,exe,cwd,full,controller.signal,{...to,roots:edit?added?.dir?[added.dir]:[]:dirs});
   } else if(able&&reviewer(task.provider)&&await canAsk(task,cwd,edit,controller.signal)){
     // Gemini has no tool that lists files, so it gets the names here too.
     const words=resume?reply:(task.provider==='gemini'?await copyFiles(cwd):'')+extra+notes+task.prompt;
@@ -607,8 +622,8 @@ const geminiFiles=chat=>path.join(dataDir,'chat-room-gemini','added-'+chat.id);
 const allFiles=t=>[...(t.files||[]),...(t.talk||[]).flatMap(q=>q.files||[]),...(t.replyFiles||[]),...(t.messages||[]).flatMap(m=>m.files||[])];
 async function addedFiles(task,{chat,files,resume,cwd,edit}){
   const all=allFiles(task),list=(chat?task.messages.filter(m=>m.from==='you').at(-1)?.files:resume?task.replyFiles:task.files)||[];if(!all.length)return null;
-  if(task.provider==='ollama'||chat&&!files&&task.provider!=='gemini')return list.length?packed(filesDir,task.id,list):null;
-  const got=await paths(filesDir,task.id,list,task.provider==='gemini'&&(chat||!edit)?chat?geminiFiles(task):path.join(cwd,'added-files'):null,all);
+  if(['ollama','aider'].includes(task.provider)||chat&&!files&&task.provider!=='gemini')return list.length?packed(filesDir,task.id,list):null;
+  const got=await paths(filesDir,task.id,list,(task.provider==='gemini'||isLocal(task.provider))&&(chat||!edit)?chat?geminiFiles(task):path.join(cwd,'added-files'):null,all);
   if(list.length&&task.provider==='gemini'&&got.pictures.length)got.text+='Look at the pictures with your view_file tool.\n\n';
   if(list.length&&edit)got.text+=ADDED_RULE;return got;
 }
@@ -628,10 +643,10 @@ async function executeTask(task,project,exe,controller,resume){
       await save();cwd=workDir(task);
     }
     if(task.checkOf){const of=state.tasks.find(t=>t.id===task.checkOf);if(!of?.work)throw Error('That change is gone.');cwd=workDir(of);}
-    // Gemini gets a throwaway copy, so your project is safe even if it writes a file.
-    if(task.provider==='gemini'&&!task.edit){
+    // Gemini and the free agents get a throwaway copy, so your project is safe even if one writes a file.
+    if((task.provider==='gemini'||isLocal(task.provider))&&!task.edit){
       const git=await copyGit();await dropSpare(git,task);task.spare=await openCopy(git,project.path,path.join(dataDir,'work'),task.id);await save();
-      append(task,'Gemini reads a temporary copy of your last saved version.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
+      append(task,nameFor(task.provider)+' reads a temporary copy of your last saved version.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
     }
     const rules=project&&!task.checkOf&&!resume?postRules(Object.fromEntries([[task.provider,{posts:Object.fromEntries(Object.keys(POSTS).map(k=>[k,postLevel(task,k)]))}]]),task.provider,{edit:!!task.edit}):'',online=rules&&await buildSetup(project).then(()=>true,()=>false);
     if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:(online?rules+'\n\n':'')+(shared?.text||''),dirs:shared?.dirs||[]});
@@ -1039,7 +1054,7 @@ const server=http.createServer(async(req,res)=>{
       if(req.method==='POST'&&vaultRoute[2]==='remove'){if(state.hub===v.id)delete state.hub;state.vaults=state.vaults.filter(x=>x!==v);await save();return json(res,200,{ok:true});} // The folder stays.
     }
     if(req.method==='GET'&&['/api/chat-agents','/api/task-agents'].includes(route)){
-      const models=await getModels().catch(()=>[]),offered=await choices(),handy=new Map(await Promise.all(models.map(async m=>[m.name,await canUseTools(m.name)])));return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(route==='/api/task-agents'&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.name+' (on this PC)'}))].filter(a=>route==='/api/task-agents'?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,...(a.provider==='ollama'?{tools:handy.get(a.model),reach:control('ollama').reach||'project'}:{}),edit:allowed(a.provider,'edit')&&(a.provider!=='ollama'||handy.get(a.model)),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))}));
+      const models=await getModels().catch(()=>[]),offered=await choices(),handy=new Map(await Promise.all(models.map(async m=>[m.name,await canUseTools(m.name)])));return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(route==='/api/task-agents'&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.name+' (on this PC)'})),...Object.keys(LOCALS).filter(id=>offered[id].models.length&&findLocal(id)).map(id=>({provider:id,model:null,name:LOCALS[id]+' (on this PC)',free:true,web:abilityOf(state.settings?.agents,id,'web')!=='never'}))].filter(a=>route==='/api/task-agents'?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,...(a.provider==='ollama'?{tools:handy.get(a.model),reach:control('ollama').reach||'project'}:{}),edit:allowed(a.provider,'edit')&&(a.provider!=='ollama'||handy.get(a.model)),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))}));
     }
     if(req.method==='POST'&&route==='/api/chats'){
       const b=await body(req),role=oneOf(b.role,ROLES),provider=oneOf(b.provider,['claude','codex','gemini','copilot','ollama']),text=textField(b.text,24000);let place=null;
@@ -1137,7 +1152,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='POST'&&route==='/api/files'){let name='';try{name=decodeURIComponent(String(req.headers['x-file-name']||''));}catch{}return json(res,201,await receive(filesDir,req,name));}
     if(req.method==='POST'&&route==='/api/tasks'){
-      const b=await body(req);if(!['codex','claude','gemini','copilot','ollama'].includes(b.provider))throw error('Provider is not enabled.');
+      const b=await body(req);if(!['codex','claude','gemini','copilot','ollama',...Object.keys(LOCALS)].includes(b.provider))throw error('Provider is not enabled.');
       if(b.provider!=='ollama'&&!state.projects.some(p=>p.id===b.projectId))throw error('Select a project.');
       const task={id:randomUUID(),title:textField(b.title,120),prompt:textField(b.prompt,24000),projectId:b.projectId||null,provider:b.provider,model:b.provider==='ollama'?textField(b.model,200):null,status:'queued',createdAt:now(),log:'',answer:'',...(b.edit===true?{edit:true}:{})};
       if(b.use&&b.provider!=='ollama'){const {model='',effort=''}=b.use,own=pickUse((await choices())[b.provider],{model:model||control(b.provider).model,effort});if(!model)delete own.model;if(own.model||own.effort)task.use=own;}

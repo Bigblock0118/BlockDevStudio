@@ -8,7 +8,7 @@ const Office=(()=>{
   // Shared rooms stand in the middle between two lifts. Projects branch off left and right.
   const WING=132,CORE=168,SHAFT=18,W=WING*2+CORE,FH=58,BAND=11,HEAD=10,ROOF=24,SCALE=4,SPEED=60;
   const INNER=WING+SHAFT,INW=CORE-SHAFT*2,LIFTS=[WING+SHAFT/2,WING+CORE-SHAFT/2];
-  const looks={claude:['#e08a5b','#a9552f','spark'],codex:['#d9e2e8','#5d7a8c','visor'],gemini:['#6ea2ff','#3657b8','bow'],copilot:['#b48cf2','#6b45b0','goggles'],ollama:['#f2ead8','#a08a68','ears'],cursor:['#8d97a3','#4a525c','cap'],grok:['#e2607e','#8f2f49','horns']};
+  const looks={claude:['#e08a5b','#a9552f','spark'],codex:['#d9e2e8','#5d7a8c','visor'],gemini:['#6ea2ff','#3657b8','bow'],copilot:['#b48cf2','#6b45b0','goggles'],ollama:['#f2ead8','#a08a68','ears'],cursor:['#8d97a3','#4a525c','cap'],grok:['#e2607e','#8f2f49','horns'],goose:['#f7f3e6','#d9822b','cap'],opencode:['#6a7280','#343a44','visor'],qwen:['#8a7bff','#4a3cc0','ears'],aider:['#6fcf7a','#2f7d45','goggles']};
   const walls=[['#39405f','#4d5680','#7a5a3e'],['#2f5550','#3f716a','#6a5a72'],['#5b3b4c','#7a5067','#50636f'],['#4e4a33','#6b6646','#6e5050'],['#3a3560','#554e85','#5d6b48']];
   // Room styles: [wall, trim, floor] and what is painted on the wall behind the furniture.
   const styles={
