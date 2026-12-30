@@ -46,8 +46,8 @@ function render(){
 }
 const keep=(box,options,want)=>{const now=box.value||want;box.replaceChildren(...options.map(([v,t])=>new Option(t,v)));if(options.some(o=>o[0]===now))box.value=now;};
 // A request the Guide wrote for you. If it is for one project and that is not here, nothing else is picked for it.
-let needs='';
-function draft(){let d=null;try{d=JSON.parse(sessionStorage.getItem('draft'));sessionStorage.removeItem('draft');}catch{}if(!d||typeof d.text!=='string')return;$('prompt').value=d.text;$('prompt').rows=9;const p=state.projects.find(p=>p.name.toLowerCase()===String(d.project).toLowerCase());needs=p||!d.project?'':String(d.project).slice(0,80);if(p)$('project').value=p.id;$('edit').checked=d.edit===true;picks();$('prompt').focus();$('prompt').setSelectionRange(0,0);}
+let needs='',forCard=null;
+function draft(){let d=null;try{d=JSON.parse(sessionStorage.getItem('draft'));sessionStorage.removeItem('draft');}catch{}if(!d||typeof d.text!=='string')return;$('prompt').value=d.text;$('prompt').rows=9;const p=state.projects.find(p=>p.name.toLowerCase()===String(d.project).toLowerCase());needs=p||!d.project?'':String(d.project).slice(0,80);forCard=p&&typeof d.card==='string'?{id:d.card,project:p.id}:null;if(p)$('project').value=p.id;$('edit').checked=d.edit===true;picks();$('prompt').focus();$('prompt').setSelectionRange(0,0);}
 // Model and effort for this one task. They start at what is set for the agent.
 const levels={none:'None',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',persistent:'Persistent',max:'Maximum',ultra:'Ultra'};let tuned='';
 const modelNow=()=>($('model-name').hidden?$('model').value:$('model-name').value.trim());
@@ -71,6 +71,7 @@ function picks(){
   else if(local)n.textContent='Runs on this PC and sees only what you write here'+(p?.notes?' and '+p.name+'’s shared notes':'')+'.';
   else if(who)n.textContent=names[who]+' reads the project'+(p?.notes?' and its shared notes':'')+(edits?', works in a separate copy, and cannot push or merge.'+(git.get(p?.id)?.dirty?' Your unsaved changes are not in that copy.':''):' and reports back. It cannot change files.')+' Start sends what it reads to '+maker[who]+' and uses your plan.'+(who==='gemini'&&!edits&&git.get(p?.id)?.dirty?' It reads your last saved version, without your unsaved changes.':'');
   const f=flowNow();if(f&&!blocked)n.append(' The check sends the change to '+maker[f.check]+' and uses that plan too, once for each version.'+(f.tests==='auto'?' Its tests run the changed code on this PC before you have looked at it, except when it changes files that can run things.':''));
+  if(forCard&&p?.id===forCard.project)n.append(' This is for a card on your board, which moves along when the agent starts.');
   for(const b of $('buttons').children)b.disabled=blocked||!agents;
 }
 // Who checks a change by itself, and what happens after. Another agent than the author comes first.
@@ -81,12 +82,13 @@ function handing(who,p,edits){
 }
 let picked=false;
 const flowNow=()=>$('flow').hidden||!$('flow-on').checked?null:{check:$('flow-check').value,rounds:Number($('flow-rounds').value),tests:$('flow-tests').value};
+$('prompt').addEventListener('input',()=>{if(forCard&&!$('prompt').value.trim()){forCard=null;picks();}}); // Cleared words mean a different task.
 const added=Attach.create($('files'),{area:$('prompt'),fail:say});
 async function add(start){
   if(added.busy){say('A file is still being added. Try again in a moment.');return;}
   const text=$('prompt').value.trim();if(!text){$('prompt').focus();return;}const [provider,model]=$('agent').value.split('|'),line=text.split('\n')[0].trim(),title=line.length>90?line.slice(0,88).replace(/\s+\S*$/,'')+'…':line;say('');
   for(const b of $('buttons').children)b.disabled=true;
-  try{const t=await api('/api/tasks',{title,prompt:text,projectId:$('project').value||null,provider,model,edit:$('edit').checked&&canEdit(provider),files:added.ids,...(flowNow()&&canEdit(provider)?{flow:flowNow()}:{}),...(!$('tune').hidden&&(modelNow()||$('effort').value)?{use:{model:modelNow(),effort:$('effort').value}}:{})});tuned='';$('prompt').value='';added.clear();$('edit').checked=false;if(start)await api('/api/tasks/'+t.id+'/run',{confirm:true});}catch(e){say(e.message);}
+  try{const t=await api('/api/tasks',{title,prompt:text,projectId:$('project').value||null,provider,model,edit:$('edit').checked&&canEdit(provider),files:added.ids,...(forCard&&forCard.project===$('project').value?{card:forCard.id}:{}),...(flowNow()&&canEdit(provider)?{flow:flowNow()}:{}),...(!$('tune').hidden&&(modelNow()||$('effort').value)?{use:{model:modelNow(),effort:$('effort').value}}:{})});tuned='';forCard=null;$('prompt').value='';added.clear();$('edit').checked=false;if(start)await api('/api/tasks/'+t.id+'/run',{confirm:true});}catch(e){say(e.message);}
   await load().catch(()=>{});picks();
 }
 const stepOf=t=>asks.find(a=>a.task===t.id);

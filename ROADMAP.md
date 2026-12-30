@@ -32,7 +32,7 @@
 - [x] Isolated Git worktrees per editing task. Tried with real Claude and Codex on Windows.
 - [x] Review-only by default, with a separate choice to allow changes for one task.
 - [x] Choose per agent what may be posted on GitHub: never, ask first, or by itself.
-- [ ] Conflict detection based on task scopes, branches and active PRs.
+- [x] Warn when cards, agents' changes, unsaved changes and open pull requests touch the same files or systems.
 - [ ] Test execution and diff inspection, explicit push/merge controls.
 
 ## Milestone 3 — game development coordination
@@ -54,7 +54,8 @@
 - [ ] Validate the Test builds page against a live test branch; take one update back out from the page; tell the person when a new build is ready.
 - [x] Save test builds into one folder with a section per game, ready to sync.
 - [x] Rules page for shared files in every new studio vault.
-- [ ] Sharing with a co-developer.
+- [x] Shared task board with online status, kept in the studio vault. Not yet tried between two real computers.
+- [ ] Sharing with a co-developer: his agents in the building, and handoffs.
 - [x] Toolbox page: installed add-ons as cards, with where each is used.
 - [x] Turn plugins on or off, and skills and connectors in Codex.
 - [ ] Turn Claude Code's separate skills and connectors on or off.
