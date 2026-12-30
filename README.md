@@ -12,7 +12,11 @@ A standalone local-first dashboard for development agents, separate from Stone a
 
 The desktop app is the same hub in its own window. It starts the local server itself and stops it, with any running agent, when you close it. The first start offers to copy your projects and tasks from an older BlockDevStudio folder; the old copy is not changed. Its data is then kept in `%APPDATA%\BlockDevStudio\data`.
 
-When an agent needs your answer while you are elsewhere, Windows shows a notification that opens its question.
+While you are elsewhere, Windows shows a notification when an agent needs you, when a task fails or finishes, and when a chat has an answer. Press one to open it. Settings, General switches each kind on or off and sends a test.
+
+## Search
+
+**Search** at the top of every page, or Ctrl+K, looks through task requests and answers, chats, the words in notes, and file names, in every project and vault. Files in the library are also found by their description. It runs on your computer, keeps what it read in memory only, and leaves out hidden folders and `node_modules`.
 
 To build the installer on Windows:
 
@@ -86,6 +90,7 @@ Turn on **Let it change files** on the home page before you start a Claude or Co
 - The agent works in its own copy (a Git worktree in the data folder). Your unsaved changes are not in that copy.
 - Claude can also run commands there, each with your yes unless you chose otherwise. Codex uses its `workspace-write` sandbox with network access off.
 - When it is done, look through each changed file. You can send it back with a note, have the other agent check it, try it, add it to your project, or throw it away.
+- **Then hand it on by itself** sends the change to another agent when it is made. If that agent says it needs work, its report goes back to the author, up to the number of times you chose. When the check is good, the project's tests run after your yes, by themselves, or not at all, as you chose. Tests run the changed code on your computer without a sandbox. Even when set to run by themselves they wait for you if the change holds a file that can run things or steer agents. The handoff stops and asks you when the report is unclear, when the author changes nothing more, or when a step fails. It never adds a change to your project, and after a restart it waits until you start it again.
 - **Add** merges exactly the version you looked at into your current branch on this computer. Conflicts are found before any file is touched. Nothing is pushed.
 - Trying it runs the changed code on your computer with your normal rights, outside any sandbox, so look through the changes first.
 
