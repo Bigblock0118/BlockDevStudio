@@ -9,7 +9,7 @@ import path from 'node:path';
 import {fileName} from '../files.mjs';
 
 test('an uploaded name can never leave its folder or trip Windows',()=>{
-  for(const [from,to] of [['../../etc/passwd','passwd'],['C:\\x\\shot 1.PNG','shot 1.PNG'],['con.txt','file-con.txt'],['.env','env'],['a\u202egnp.exe','agnp.exe'],['--flag.png','flag.png'],['a`b\n.md','ab.md'],['','file'],['...','file']])assert.equal(fileName(from),to,from);
+  for(const [from,to] of [['../../etc/passwd','passwd'],['C:\\x\\shot 1.PNG','shot 1.PNG'],['con.txt','file-con.txt'],['COM¹.txt','file-COM¹.txt'],['conin$.txt','file-conin$.txt'],['.env','env'],['a\u202egnp.exe','agnp.exe'],['--flag.png','flag.png'],['a`b\n.md','ab.md'],['','file'],['...','file']])assert.equal(fileName(from),to,from);
   assert.ok(fileName('x'.repeat(300)+'.png').length<100);
 });
 test('added files reach each agent in a form it can use, and go away with the task',{skip:process.platform==='win32'},async()=>{
