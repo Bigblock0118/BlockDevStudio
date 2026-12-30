@@ -79,6 +79,10 @@ function detail(i){
 const switchesOf=i=>(switches?.items||[]).filter(s=>s.kind===i.kind&&i.apps.includes(s.app)&&s.name.toLowerCase()===i.name.toLowerCase());
 function applySwitches(){
   if(!box||!switches)return;
+  // The programs know of some add-ons that their settings files do not mention. Those get a card too.
+  for(const s of switches.items){const own=box.items.find(i=>i.kind===s.kind&&i.name.toLowerCase()===s.name.toLowerCase());if(own){if(!own.apps.includes(s.app))own.apps.push(s.app);continue;}
+    const i={id:s.kind+'|'+s.name.toLowerCase(),kind:s.kind,name:s.name,apps:[s.app],plugin:s.plugin,projects:[],everywhere:true,note:/^cc-plugin-/.test(s.name)?'Comes with Claude Code':'',off:!s.on,uses:[]};i.uses=usesOf(i);box.items.push(i);}
+  summary();
   for(const i of box.items){const mine=switchesOf(i),parent=i.plugin&&box.items.find(x=>x.kind==='plugin'&&x.name===i.plugin);if(mine.length)i.off=mine.every(s=>!s.on)&&i.apps.every(a=>mine.some(s=>s.app===a));else if(parent&&switchesOf(parent).length)i.off=switchesOf(parent).every(s=>!s.on);}
   render();
 }
@@ -121,10 +125,11 @@ function render(){
 }
 $('kind').append(new Option('All types',''),...Object.entries(kinds).map(([k,t])=>new Option(t+'s',k)));$('kind').onchange=()=>{kind=$('kind').value;render();};$('find').oninput=render;
 $('detail').onclose=()=>{shown=null;};$('close').onclick=()=>$('detail').close();$('detail').onclick=e=>{if(e.target===$('detail'))$('detail').close();};
+function summary(){const n=k=>box.items.filter(i=>i.kind===k).length;$('summary').textContent=Object.entries(kinds).filter(([k])=>n(k)).map(([k,t])=>n(k)+' '+t.toLowerCase()+(n(k)===1?'':'s')).join(' · ')||'No add-ons found.';}
 function show(b){
   const apps=b.uses.filter(u=>u.builtin),uses=b.uses.filter(u=>!u.builtin),by=new Map();for(const i of b.items)for(const p of i.projects)by.set(p,0);for(const u of uses)by.set(u.place,(by.get(u.place)||0)+u.count);
   box={...b,uses,own:new Set([...b.items.flatMap(i=>i.projects),...uses.filter(u=>u.project).map(u=>u.place)]),items:merge(b.items),places:[...by].sort((x,y)=>y[1]-x[1]).map(x=>x[0])};box.places.sort((x,y)=>box.own.has(y)-box.own.has(x));for(const i of box.items)i.uses=usesOf(i);
-  const n=k=>box.items.filter(i=>i.kind===k).length;$('summary').textContent=Object.entries(kinds).filter(([k])=>n(k)).map(([k,t])=>n(k)+' '+t.toLowerCase()+(n(k)===1?'':'s')).join(' · ')||'No add-ons found.';
+  summary();
   $('about').textContent='Counts cover the last '+b.days+' days of Claude Code and Codex sessions saved on this computer. Skill counts for Codex are estimates, because it does not record them. Groups are guessed from names. Connectors on your Claude account appear once a session on this computer has loaded them.'+(apps.length?' Tools built into the Claude app are left out ('+sum(apps).toLocaleString()+' uses).':'');render();
 }
 (async()=>{
