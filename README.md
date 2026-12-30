@@ -66,6 +66,14 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 - **Overlaps.** A card warns when another card in progress, an agent's change, someone's unsaved changes or an open pull request touches the same files. Pull requests are read with the GitHub CLI, at most every five minutes and the 25 newest. If GitHub cannot be read, the page says so. A warning never blocks anything.
 - **Who is online.** After you gave your name, the open app writes `Everyone/Team/<id>.json` when something changed, and otherwise every five minutes: your name, the titles of your agents' tasks in shared projects, and names of changed files there. Never file contents. Someone whose PC stopped without closing the app shows as online for up to 12 minutes. Turn it off in **Settings, General**.
 
+## Research
+**Research** (http://127.0.0.1:4317/research) keeps games, channels and videos to learn from in one list, each with a note and a project. It reads public pages only, with no key and no sign-in, and never posts anything.
+- **Steam**: search the store, then follow a game's price, reviews and players right now. **Ask an agent** fills in a task with those numbers and your note. Steam's store search and store details are not officially documented and allow about 200 looks in five minutes, so answers are used again for ten minutes. If one stops working, the page says so.
+- **YouTube**: newest videos of a channel from its public feed, which fails on some days, and single videos in YouTube's own player. Searching opens YouTube in your browser, because searching from an app needs a key.
+- **TikTok**: videos in TikTok's own player, and links to accounts.
+- **Not here on purpose**: Steam sales and wishlists need a publisher key with financial rights. TikTok lets apps for one team's own use post only as private. The page links to Steamworks, YouTube Studio and TikTok for those.
+- A picture or player loads from Steam, YouTube or TikTok directly, so those sites see your internet address. A player loads only after you press **Play**.
+
 ## Guide and Get more
 **Guide** (http://127.0.0.1:4317/guide) has numbered steps for every part, with a button to the right place. **How this works** on each page opens its steps. When you change a page, change its steps in `public/guide.js`; a test checks that every link in it leads somewhere.
 
