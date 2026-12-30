@@ -26,7 +26,7 @@ const next=()=>{const s=plan[n++];if(!s||s.text){if(s)up({sessionUpdate:'agent_m
  out({id:1,method:'session/request_permission',params:{sessionId:ID,toolCall:{...call,title:call.title+" — hook 'plugin/x' asks: BlockDevStudio"},options:[{optionId:'always-allow',kind:'allow_always'},{optionId:'allow-once',kind:'allow_once'},{optionId:'reject-once',kind:'reject_once'}]}});};
 require('readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l);if(!m.method){const w=wait;wait=null;return w(m.result.outcome);}note({method:m.method,params:m.params});
  if(m.method==='initialize')out({id:m.id,result:{agentCapabilities:{loadSession:true},_meta:{defaultAuthMethodId:process.env.KEYED?'xai.api_key':'cached'}}});
- else if(m.method==='session/new'){const e=process.env.OUT?{code:-32000,message:'Authentication required'}:process.env.OLD?{code:-32602,message:'pluginDirs'}:null;out(e?{id:m.id,error:e}:{id:m.id,result:{sessionId:ID,models:{availableModels:[{modelId:'big'}]}}});}
+ else if(m.method==='session/new'){const e=process.env.OUT?{code:-32000,message:'Authentication required'}:process.env.OLD?{code:-32602,message:'pluginDirs'}:null;out(e?{id:m.id,error:e}:{id:m.id,result:{sessionId:ID,models:{currentModelId:process.env.MODEL||'grok-big',availableModels:[{modelId:'grok-big'},{modelId:'opus-x'}]}}});}
  else if(m.method==='session/prompt'){turn=m.id;next();}else out({id:m.id,result:{}});}).on('close',()=>process.exit(0));`;
 const step=(kind,variant,input,tool,more)=>({call:{kind,title:'Do '+variant,rawInput:{variant,...input},_meta:{'x.ai/tool':{name:variant,kind:tool||kind}}},...more});
 const run=(command,more)=>step('execute','Bash',{command},'execute',more),edit=(file,more)=>step('edit','SearchReplace',{file_path:file},'edit',more),read=(file,more)=>step('read','ReadFile',{target_file:file},'read',more);
@@ -65,7 +65,9 @@ test('a step done without a question stops Grok, also a read and a subagent’s 
 }));
 test('Grok starts only on the person’s own plan, with a hook it accepts and a model it has',()=>temp(async dir=>{
   assert.match((await live(dir,[],{env:{XAI_API_KEY:'x'}})).error,/cost money/);assert.match((await live(dir,[],{env:{KEYED:'1'}})).error,/signed in with a key/);assert.match((await live(dir,[],{env:{OUT:'1'}})).error,/sign in again/);
-  const old=await live(dir,[],{env:{OLD:'1'}});assert.match(old.error,/nothing was started/);assert.ok(!old.seen.some(s=>s.method==='session/prompt'));assert.match((await live(dir,[],{use:{model:'gone'}})).error,/does not offer the model gone. It offers big/);
+  const old=await live(dir,[],{env:{OLD:'1'}});assert.match(old.error,/nothing was started/);assert.ok(!old.seen.some(s=>s.method==='session/prompt'));assert.match((await live(dir,[],{use:{model:'gone'}})).error,/does not offer the model gone. It offers grok-big/);
+  for(const o of [{env:{MODEL:'opus-x'}},{use:{model:'opus-x'}}]){const r=await live(dir,[],o);assert.match(r.error,/on top of your plan/);assert.ok(!r.seen.some(s=>s.method==='session/prompt'));}
+  assert.equal((await live(dir,[{text:'Ok.'}],{use:{model:'grok-big'}})).answer,'Ok.');
   for(const k of ['XAI_API_KEY','grok_code_xai_api_key','GROK_DEPLOYMENT_KEY','GROK_CLI_CHAT_PROXY_BASE_URL','XAI_API_BASE_URL'])assert.ok(paidRoute.grok({[k]:'x'}),k);assert.ok(!paidRoute.grok({GROK_MODEL:'x',XAI_API_KEY:''}));
 }));
 test('what Grok reports about its plan is read without account details',async()=>{

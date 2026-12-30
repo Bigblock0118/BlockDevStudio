@@ -111,6 +111,7 @@ Cursor's command line agent is now part of Grok Build. Sign in with either accou
 - A task that only reads gets a temporary copy of your last saved version. A task that changes files gets its own copy, like the other agents. A check of another agent's change, and a chat about a project, look at the files where they are.
 - A step that needs your yes is refused in a chat, because chats have no place to ask.
 - It does not work in a project that has its own hooks in `.grok/hooks`.
+- It uses Grok's own models only. Models of other companies can be billed on top of the plan, so they are refused.
 - It runs only on your plan. It does not start with `XAI_API_KEY` or another key set, or once the plan's limit is used up. **Usage left** shows the limit when Grok reports it. If paid use past the limit is switched on in your account, a task that is already running can still pass the limit. The app says so there.
 
 ## Pictures and files

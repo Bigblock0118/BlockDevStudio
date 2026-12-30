@@ -114,6 +114,8 @@ export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,a
     const options=Array.isArray(made.configOptions)?made.configOptions:[],free=options.find(o=>o.id==='allow_all');
     if(free&&free.currentValue!=='off'&&free.currentValue!==false)await line.ask('session/set_config_option',{sessionId:me,configId:'allow_all',value:'off'});
     const known=(made.models?.availableModels||[]).map(m=>m?.modelId).filter(Boolean);if(grok&&use?.model&&known.length&&!known.includes(use.model))throw Error('Grok Build does not offer the model '+use.model+'. It offers '+known.slice(0,12).join(', ')+'. Choose one in Settings, or leave it empty.');
+    // Other companies' models can be billed on top of the plan, at the price per use.
+    const model=grok&&(use?.model||made.models?.currentModelId);if(model&&!/^(?:grok|composer)(?:$|[-_.\d])/i.test(model))throw Error('Grok Build would use the model '+model+' from another company, which can cost money on top of your plan. Choose a Grok model for it in Settings, such as grok-4.7.');
     if(id==='gemini'){
       // A conversation starts with the program's own standard, so the asking mode is set each time.
       if(made.modes?.currentModeId&&made.modes.currentModeId!=='default')await line.ask('session/set_mode',{sessionId:me,modeId:'default'});

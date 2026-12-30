@@ -24,7 +24,7 @@
 - [x] Gemini, Copilot and Codex: changing files with a live yes or no, commands, web and subagents. Copilot and Codex were tried with the real programs on Linux and a stand-in model, Gemini with a stand-in only.
 - [ ] Try them with real accounts on Windows.
 - [x] Install, sign in and sign-in state for Grok Build, which now includes Cursor's agent.
-- [x] Grok Build: tasks, changing files with a live yes or no, checks, chats and its usage. The real program was tried on Linux with a stand-in model.
+- [x] Grok Build: tasks, changing files with a live yes or no, checks, chats and its usage. The real program (1.0.122, not the newer 2.0) was tried on Linux with a stand-in model.
 - [ ] Try Grok Build with a real account on Windows. A switch for paid use past the limit is not built: it stops at the limit.
 - [ ] Stream structured tool events, errors, cancellation and session resume; distinguish detection from auth.
 - [ ] Confirm cost and account route explicitly; no paid fallback.
