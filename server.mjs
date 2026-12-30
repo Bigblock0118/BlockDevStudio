@@ -6,16 +6,19 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import {runClaudeReview} from './claude.mjs';
+import {READ_RULES,runClaudeReview} from './claude.mjs';
+import {runLive} from './acp.mjs';
+import {codexAbilityArgs,runCodex} from './codex.mjs';
+import {ownHooks,projectHooks,savedYes} from './saved.mjs';
 import {killTree} from './processes.mjs';
 import {hide,reason} from './failures.mjs';
-import {fileList,paidRoute,plainPaths,runReviewer} from './reviewers.mjs';
+import {fileList,paidRoute,plainPaths,RULES,runReviewer} from './reviewers.mjs';
 import {ASK_RULES,isSession,parseAsk,replyPrompt} from './asks.mjs';
 import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
-import {canPost,choices,held,may,pickUse,setControl,useArgs,useFor} from './controls.mjs';
+import {canPost,choices,held,may,PERMISSIONS,pickUse,setControl,useArgs,useFor} from './controls.mjs';
 import {createPresence} from './presence.mjs';
 import {outsideAgents} from './outside.mjs';
-import {abilitiesFor,abilityRules} from './abilities.mjs';
+import {abilitiesFor,abilityRules,ASKED_FIRST} from './abilities.mjs';
 import {claim,forget,packed,paths,receive,shownPicture,sweep} from './files.mjs';
 import {holdsKey,levelOf,needsFiles,parsePosts,post,postRules,POSTS} from './posting.mjs';
 import {readToolbox} from './toolbox.mjs';
@@ -353,8 +356,6 @@ async function startTask(task){
   showBusy();
   void executeTask(task,project,exe,controller,resume);
 }
-// Codex may write in its own copy only: no network, no temporary folders, no other folders from its settings.
-const CODEX_EDIT=['workspace-write','-c','sandbox_workspace_write.network_access=false','-c','sandbox_workspace_write.writable_roots=[]','-c','sandbox_workspace_write.exclude_tmpdir_env_var=true','-c','sandbox_workspace_write.exclude_slash_tmp=true'];
 // A step that waits for your yes. It is kept in memory: if the app closes, the agent stops and nothing was allowed.
 function askStep(task,step,signal){
   const run=running.get(task.id);if(step.again&&run?.agreed.has(step.again))return Promise.resolve({ok:true});
@@ -366,16 +367,47 @@ function askStep(task,step,signal){
     tell({type:'waiting',id:task.id,title:NAMES[task.provider]+' wants to '+step.what,question:(step.text||task.title).slice(0,200)});
   });
 }
+// Some abilities start without a question of their own. With "ask me", the person says yes or no before the agent starts.
+async function agreed(task,able,signal){
+  if(!able)return able;const out={...able};
+  for(const [w,what] of Object.entries(ASKED_FIRST[task.provider]||{}))if(out[w]==='ask')out[w]=(await askStep(task,{what,text:task.title,again:'start '+w},signal)).ok?'auto':'never';
+  return Object.values(out).some(v=>v!=='never')?out:null;
+}
+// Approvals saved in the agent's own program would skip this app, so the person sees them before the agent starts.
+async function savedCard(task,id,cwd,signal){
+  const project=state.projects.find(p=>p.id===task.projectId),saved=await savedYes(id,{places:[project?.path,task.work?.root,task.work?.dir,cwd].filter(Boolean)});delete task.trusts;if(!saved.list.length)return;
+  const a=await askStep(task,{what:'start, with these steps already allowed in '+NAMES[id]+' itself',text:saved.list.join('\n').slice(0,6000),note:'They run without asking here'+(id==='codex'?', also outside its sandbox':'')+'. To be asked, remove them from '+saved.file+' and start again.',again:'saved '+saved.list.join('\n'),always:true},signal);
+  if(!a.ok&&!signal.aborted)throw Error(NAMES[id]+' was not started, because steps are already allowed in its own settings. Remove them from '+saved.file+', then start the task again.');
+  task.trusts=true;
+}
+// Whether this agent can work with live questions here. A project's own hooks could answer them, so it may not change files then.
+async function canAsk(task,cwd,edit,signal){
+  if(!edit&&task.provider==='gemini')return false; // It reads a throwaway copy in its plan mode, as before.
+  const hooks=await projectHooks(task.provider,task.work?.dir||cwd,cwd);
+  if(hooks.length&&edit)throw Error(NAMES[task.provider]+' cannot change files in this project, because its hooks could answer questions meant for you: '+hooks.join(', ')+'. Use Claude or Codex here, or remove the hooks from the project.');
+  if(hooks.length){append(task,'This project has hooks for '+NAMES[task.provider]+', so it only reads, without the web or subagents.\n');return false;}
+  const own=await ownHooks(task.provider);if(own.length)append(task,'Your own '+NAMES[task.provider]+' hooks run too: '+own.join(', ')+'.\n');
+  if(edit)await savedCard(task,task.provider,cwd,signal);return !signal.aborted;
+}
 // Runs one turn of one agent. A chat brings its own words. A task uses the review rules.
 async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,prompt='',files=false,messages=null,notes='',edit=false}){
   const added=await addedFiles(task,{chat,files,resume,cwd,edit}),extra=added?.text||'';if(added?.dir&&task.provider!=='gemini')dirs=[...dirs,added.dir];
   const pictures=(added?.pictures||[]).map(p=>p.name?path.join(filesDir,task.id,p.name):p),reply=resume&&!chat?extra+replyPrompt(task.ask.question,task.reply):'';
   const use=chat?useFor(control(task.provider)):task.ran||{}; // A task uses exactly what was checked and recorded when it started.
-  if(task.provider==='codex'){
-    const instruction=chat?extra+prompt:(resume?'':ASK_RULES+'\n\n')+(edit?EDIT_RULES:'Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.')+'\n\n'+(resume?reply:extra+notes+task.prompt);
+  // A plain chat and a check of another agent's change stay as they were: they only read.
+  let able=chat||task.checkOf?null:await agreed(task,abilitiesFor(state.settings?.agents,task.provider,{edit}),controller.signal);if(controller.signal.aborted)return;
+  if(edit&&task.provider!=='claude')able||={};
+  if(able&&!resume)notes=abilityRules(able,edit,task.provider)+'\n\n'+notes;
+  const live={able,use,pictures,resume:resume?task.session:null,session:id=>{task.session=id;},progress:m=>append(task,m),approve:step=>askStep(task,step,controller.signal),usage:u=>{if(u.total)task.usage=task.usageBefore;addUsage(task,u);}};
+  if(task.provider==='codex'&&edit){
+    await savedCard(task,'codex',cwd,controller.signal);
+    await runCodex(exe,cwd,EDIT_RULES+'\n\n'+(resume?reply:READ_RULES+ASK_RULES+'\n\n'+extra+notes+task.prompt),controller.signal,{...live,answer:m=>{task.answer=m.slice(-MAX_LOG);append(task,'Assistant response received.\n');},
+      item:(starts,i)=>{if(starts)codexActivity(task,i);else setActivity(task,'think');codexCrew(task,i);append(task,(starts?'item.started · ':'item.completed · ')+(i.type||'event')+'\n');},usage:u=>live.usage({...u,total:true})}); // Codex reports the whole conversation so far, not one turn.
+  } else if(task.provider==='codex'){
+    const instruction=chat?extra+prompt:(resume?'':ASK_RULES+'\n\n')+'Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.'+'\n\n'+(resume?reply:extra+notes+task.prompt);
     const shots=pictures.map(p=>'--image='+p);
     if(resume&&!isSession(task.session))throw Error('This Codex conversation cannot be continued.');
-    const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox',...(edit?CODEX_EDIT:['read-only']),...(chat?['--skip-git-repo-check']:[]),'--json',...useArgs('codex',use),...(resume?['resume',...shots,task.session]:shots),'-'],{cwd,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
+    const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox','read-only',...(chat?['--skip-git-repo-check']:[]),'--json',...useArgs('codex',use),...codexAbilityArgs(able),...(resume?['resume',...shots,task.session]:shots),'-'],{cwd,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
     child.stdin.on('error',()=>{});child.stdin.end(instruction);
     let buffer='',noise='',why='',failed=false;
     child.stdout.setEncoding('utf8');
@@ -402,13 +434,17 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
     if((code!==0||failed)&&!controller.signal.aborted)throw Error(reason('Codex',why)||code!==0&&reason('Codex',noise)||'Codex stopped before it was done'+(code?' (code '+code+')':'')+'. The technical log may say why.');
     if(!task.answer&&!controller.signal.aborted)throw Error('Codex finished without a response. Check its sign-in and the events above.');
   } else if(task.provider==='claude'){
-    const able=chat||task.checkOf?null:abilitiesFor(state.settings?.agents,'claude',{edit});if(able&&!resume)notes=abilityRules(able,edit)+'\n\n'+notes;
     await runClaudeReview(exe,cwd,chat?extra+prompt:resume?reply:extra+notes+task.prompt,controller.signal,{
       ...(chat?{intro:'',files}:{}),...(edit?{edit:EDIT_RULES}:{}),...(able?{able,roots:edit?added?.dir?[added.dir]:[]:dirs,approve:step=>askStep(task,step,controller.signal)}:{}),extra:[...useArgs('claude',use),...(edit?added?.dir?['--add-dir='+added.dir]:[]:dirs.map(d=>'--add-dir='+d))],pictures:added?.dir?[]:added?.pictures||[], // Never while it may edit: an added folder could then be changed.
       resume:resume?task.session:null,session:id=>{task.session=id;},
       progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u),crew:(id,change)=>setCrew(task,id,change),limit:noteClaudeLimit
     });
+  } else if(able&&reviewer(task.provider)&&await canAsk(task,cwd,edit,controller.signal)){
+    // Gemini has no tool that lists files, so it gets the names here too.
+    const words=resume?reply:(task.provider==='gemini'?await copyFiles(cwd):'')+extra+notes+task.prompt;
+    await runLive(task.provider,exe,cwd,edit?EDIT_RULES+'\n\n'+(resume?'':ASK_RULES+'\n\n')+words:(resume?'':RULES+ASK_RULES+'\n\n')+words,controller.signal,{...live,edit,roots:edit?added?.dir?[added.dir]:[]:dirs,trusted:!!task.trusts,
+      answer:m=>{task.answer=plainPaths(m,cwd).slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),crew:(id,change)=>setCrew(task,id,change)});
   } else if(reviewer(task.provider)){
     await runReviewer(task.provider,exe,cwd,chat?extra+prompt:resume?reply:(task.spare?await copyFiles(cwd):'')+extra+notes+task.prompt,controller.signal,{
       ...(chat?{intro:'',files}:{}),dirs,use,pictures,resume:resume?task.session:null,session:id=>{task.session=id;},progress:message=>append(task,message),answer:message=>{task.answer=(task.spare?plainPaths(message,cwd):message).slice(-MAX_LOG);},
@@ -435,7 +471,7 @@ const allFiles=t=>[...(t.files||[]),...(t.talk||[]).flatMap(q=>q.files||[]),...(
 async function addedFiles(task,{chat,files,resume,cwd,edit}){
   const all=allFiles(task),list=(chat?task.messages.filter(m=>m.from==='you').at(-1)?.files:resume?task.replyFiles:task.files)||[];if(!all.length)return null;
   if(task.provider==='ollama'||chat&&!files&&task.provider!=='gemini')return list.length?packed(filesDir,task.id,list):null;
-  const got=await paths(filesDir,task.id,list,task.provider==='gemini'?chat?geminiFiles(task):path.join(cwd,'added-files'):null,all);
+  const got=await paths(filesDir,task.id,list,task.provider==='gemini'&&(chat||!edit)?chat?geminiFiles(task):path.join(cwd,'added-files'):null,all);
   if(list.length&&task.provider==='gemini'&&got.pictures.length)got.text+='Look at the pictures with your view_file tool.\n\n';
   if(list.length&&edit)got.text+=ADDED_RULE;return got;
 }
@@ -456,7 +492,7 @@ async function executeTask(task,project,exe,controller,resume){
     }
     if(task.checkOf){const of=state.tasks.find(t=>t.id===task.checkOf);if(!of?.work)throw Error('That change is gone.');cwd=workDir(of);}
     // Gemini gets a throwaway copy, so your project is safe even if it writes a file.
-    if(task.provider==='gemini'){
+    if(task.provider==='gemini'&&!task.edit){
       const git=await copyGit();await dropSpare(git,task);task.spare=await openCopy(git,project.path,path.join(dataDir,'work'),task.id);await save();
       append(task,'Gemini reads a temporary copy of your last saved version.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
     }
@@ -707,7 +743,7 @@ const server=http.createServer(async(req,res)=>{
       if(req.method==='POST'&&vaultRoute[2]==='remove'){if(state.hub===v.id)delete state.hub;state.vaults=state.vaults.filter(x=>x!==v);await save();return json(res,200,{ok:true});} // The folder stays.
     }
     if(req.method==='GET'&&['/api/chat-agents','/api/task-agents'].includes(route)){
-      const models=await getModels().catch(()=>[]),offered=await choices();return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(route==='/api/task-agents'?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.name+' (on this PC)'}))].filter(a=>route==='/api/task-agents'?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,edit:allowed(a.provider,'edit'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))}));
+      const models=await getModels().catch(()=>[]),offered=await choices();return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(route==='/api/task-agents'&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.name+' (on this PC)'}))].filter(a=>route==='/api/task-agents'?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,edit:allowed(a.provider,'edit'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))}));
     }
     if(req.method==='POST'&&route==='/api/chats'){
       const b=await body(req),role=oneOf(b.role,ROLES),provider=oneOf(b.provider,['claude','codex','gemini','copilot','ollama']),text=textField(b.text,24000);let place=null;
@@ -793,7 +829,7 @@ const server=http.createServer(async(req,res)=>{
       if(b.provider!=='ollama'&&!state.projects.some(p=>p.id===b.projectId))throw error('Select a project.');
       const task={id:randomUUID(),title:textField(b.title,120),prompt:textField(b.prompt,24000),projectId:b.projectId||null,provider:b.provider,model:b.provider==='ollama'?textField(b.model,200):null,status:'queued',createdAt:now(),log:'',answer:'',...(b.edit===true?{edit:true}:{})};
       if(b.use&&b.provider!=='ollama'){const {model='',effort=''}=b.use,own=pickUse((await choices())[b.provider],{model:model||control(b.provider).model,effort});if(!model)delete own.model;if(own.model||own.effort)task.use=own;}
-      if(task.edit&&!['codex','claude'].includes(task.provider))throw error((NAMES[task.provider]||'A local model')+' cannot change files. Choose Claude or Codex.');
+      if(task.edit&&!PERMISSIONS.edit.includes(task.provider))throw error('A local model cannot change files. Choose another agent.');
       const bar=taskBar(task);if(bar)throw error(bar,403);const files=await claim(filesDir,b.files,task.id);if(files.length)task.files=files;state.tasks.unshift(task);await save();return json(res,201,task);
     }
     const changed=route.match(/^\/api\/tasks\/([\w-]+)\/changes(?:\/(add|undo|discard|more|check|try|stop))?$/);
@@ -820,7 +856,7 @@ const server=http.createServer(async(req,res)=>{
         if(what==='undo'){need('added');const p=state.projects.find(p=>p.id===task.projectId);if(!p||path.relative(path.join(w.root,w.inside||''),p.path))throw error('This project uses another folder now, and this change is in '+w.root+'. Change the folder back first, then take it out.',409);await withCopy(task,git=>inTurn(w.root,async()=>{need('added');await takeBack(git,w);await git.at(w.root,['worktree','add',w.dir,w.branch],{timeout:600000});w.gitDir=(await git.at(w.dir,['rev-parse','--absolute-git-dir'])).out.trim();task.status='review';await save();}));}
         if(what==='discard'){need('open','review');await withCopy(task,async git=>{await closeWork(git,task,'discarded');task.status='cancelled';task.finishedAt=now();await save();});}
         if(what==='check'){
-          need('review');const provider=oneOf(b.provider,['claude','codex']),wait=barred(provider,'check',task.projectId)||await holdBack(provider);if(wait)throw error(wait,409);
+          need('review');const provider=oneOf(b.provider,PERMISSIONS.check),wait=barred(provider,'check',task.projectId)||await holdBack(provider);if(wait)throw error(wait,409);
           const t={id:randomUUID(),title:('Check: '+task.title).slice(0,120),prompt:await checkPrompt(task),projectId:task.projectId,provider,model:null,status:'queued',createdAt:now(),log:'',answer:'',checkOf:task.id,checked:w.head};
           state.tasks.unshift(t);await startOrLine(t);return json(res,201,{id:t.id});
         }

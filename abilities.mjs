@@ -1,13 +1,19 @@
 import path from 'node:path';
 
-// What Claude may do beyond reading and changing files in its copy. While it works, its program
+// What an agent may do beyond reading and changing files in its copy. While it works, its program
 // asks this app before each such step. The app allows it, refuses it, or shows it to you.
 export const ABILITIES=Object.freeze({commands:'Run commands and tests, in its own copy',web:'Look things up on the web',helpers:'Use subagents',addons:'Use your skills, plugins and connectors'});
 export const LEVELS=Object.freeze(['never','ask','auto']);
-const FIRST={commands:'ask',web:'ask',helpers:'auto',addons:'ask'},HAVE=Object.freeze({claude:Object.keys(ABILITIES)});
+// Codex keeps its commands in a sandbox, so they run by themselves there and it asks to leave it. It reads through commands too, so they are never all off.
+// It cannot ask before each search either, so its web access starts switched off.
+const FIRST={commands:'ask',web:'ask',helpers:'auto',addons:'ask'},FIRST_OF={codex:{commands:'auto',web:'never'}},LEVELS_OF={codex:{commands:['ask','auto']}};
+const HAVE=Object.freeze({claude:Object.keys(ABILITIES),codex:['commands','web','helpers'],gemini:['commands','web','helpers'],copilot:['commands','web','helpers']});
 export const canDo=id=>HAVE[id]||[];
-export const firstLevel=what=>FIRST[what];
-export const abilityOf=(agents,id,what)=>{const v=agents?.[id]?.able?.[what];return !canDo(id).includes(what)?'never':LEVELS.includes(v)?v:FIRST[what];};
+export const firstLevel=(id,what)=>FIRST_OF[id]?.[what]||FIRST[what];
+export const levelsOf=(id,what)=>canDo(id).includes(what)?LEVELS_OF[id]?.[what]||LEVELS:[];
+export const abilityOf=(agents,id,what)=>{const v=agents?.[id]?.able?.[what];return !canDo(id).includes(what)?'never':levelsOf(id,what).includes(v)?v:firstLevel(id,what);};
+// These start without a question of their own, so with "ask me" the person is asked once, before the agent starts.
+export const ASKED_FIRST=Object.freeze({codex:{web:'search the web during this task',helpers:'use subagents during this task'},copilot:{helpers:'use subagents during this task'}});
 // Commands need the agent's own copy, so a task that only reads never gets them.
 export function abilitiesFor(agents,id,{edit=false}={}){const all=Object.fromEntries(canDo(id).map(w=>[w,w==='commands'&&!edit?'never':abilityOf(agents,id,w)]));return Object.values(all).some(v=>v!=='never')?all:null;}
 
@@ -21,8 +27,8 @@ export function abilityArgs(able,edit){
   // A project's own settings never load: they can hold hooks, and an agent can write them.
   return [...(addons?[]:['--safe-mode']),'--print','--input-format','stream-json','--output-format','stream-json','--verbose','--permission-mode','manual','--permission-prompt-tool','stdio','--settings',ASK_ALL,'--setting-sources','user','--tools',toolsFor(able,edit).join(','),...(addons?[]:['--disallowedTools','mcp__*','--strict-mcp-config']),'--no-chrome'];
 }
-export function abilityRules(able,edit){
-  const say={commands:'You may run commands in the current folder, for example to run its tests. Use Read, Glob and Grep to look at files, not commands: each command may wait for the person. Do not commit, push or change Git settings, and do not work in other folders.',web:'You may look things up on the web. Do not send any of the project’s contents there.',helpers:'You may use subagents when parts of the work are independent.',addons:'You may use the skills and connectors that are installed, when the task needs them.'};
+export function abilityRules(able,edit,id='claude'){
+  const say={commands:id==='codex'?'You may run commands in the current folder, for example to run its tests. They run in a sandbox without the internet. If one cannot work there, ask to run it outside, and the person decides. Do not commit, push or change Git settings, and do not work in other folders.':id!=='claude'?'You may run commands in the current folder, for example to run its tests. Use your reading and searching tools to look at files, not commands: each command may wait for the person. Do not commit, push or change Git settings, and do not work in other folders.':'You may run commands in the current folder, for example to run its tests. Use Read, Glob and Grep to look at files, not commands: each command may wait for the person. Do not commit, push or change Git settings, and do not work in other folders.',web:'You may look things up on the web. Do not send any of the project’s contents there.',helpers:'You may use subagents when parts of the work are independent.',addons:'You may use the skills and connectors that are installed, when the task needs them.'};
   const list=Object.keys(ABILITIES).filter(w=>on(able,w));return list.length?'On top of the rules above, this is allowed:\n'+list.map(w=>'- '+say[w]).join('\n')+'\nSome steps wait for the person’s yes. If they say no, find another way or explain what is missing. Do not try the same step in another form.':'';
 }
 

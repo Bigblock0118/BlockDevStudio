@@ -5,6 +5,7 @@ import {access,mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promi
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import {APP_SERVER} from './codex-app.mjs';
 import {addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryOut} from '../changes.mjs';
 import {editArgs,reviewArgs} from '../claude.mjs';
 import {findCommand} from '../providers.mjs';
@@ -56,9 +57,9 @@ test('the app runs an edit task in a copy, takes feedback, and adds or throws aw
   try{
     const {dir,g}=await repo(tmp),session='0a1b2c3d-1111-4222-8333-444455556666';
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
-const fs=require('fs'),a=process.argv.slice(2);if(a[0]==='app-server')process.exit(1);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{
+${APP_SERVER}const fs=require('fs'),a=process.argv.slice(2);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{
 const write=a[a.indexOf('--sandbox')+1]==='workspace-write',out=t=>{console.log(JSON.stringify({type:'thread.started',thread_id:'${session}'}));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:t}}));};
-if(write&&(!a.includes('sandbox_workspace_write.network_access=false')||!a.includes('sandbox_workspace_write.writable_roots=[]')||!p.includes('separate copy')))process.exit(5);
+if(write&&!p.includes('separate copy'))process.exit(5);
 if(p.includes('LIMIT')){out('Half an answer');console.error('user me@home.example sk-abcdefghijklmnopqrstuv');console.log(JSON.stringify({type:'turn.failed',error:{message:'You have hit your usage limit, me@home.example'}}));return;}
 if(p.includes('BREAK')){fs.writeFileSync('half.txt','half');process.exit(3);}
 if(a.includes('resume')){if(!p.includes('Answer: make it 7'))process.exit(6);fs.writeFileSync('player.gd','speed = 7\\njump = 2\\n');}

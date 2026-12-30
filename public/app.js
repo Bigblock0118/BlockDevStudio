@@ -66,7 +66,7 @@ function picks(){
   else if(out)n.append(names[who]+' is kept out of '+p.name+'. Pick another agent, or ',link('change its permissions','/settings#roles',''),'.');
   else if(!local&&!p)n.append('Agents need a project. ',link('Add one','/settings#projects',''));
   else if(local)n.textContent='Runs on this PC and sees only what you write here'+(p?.notes?' and '+p.name+'’s shared notes':'')+'.';
-  else if(who)n.textContent=names[who]+' reads the project'+(p?.notes?' and its shared notes':'')+(edits?', works in a separate copy, and cannot push or merge.'+(git.get(p?.id)?.dirty?' Your unsaved changes are not in that copy.':''):' and reports back. It cannot change files.')+' Start sends what it reads to '+maker[who]+' and uses your plan.'+(who==='gemini'&&git.get(p?.id)?.dirty?' It reads your last saved version, without your unsaved changes.':'');
+  else if(who)n.textContent=names[who]+' reads the project'+(p?.notes?' and its shared notes':'')+(edits?', works in a separate copy, and cannot push or merge.'+(git.get(p?.id)?.dirty?' Your unsaved changes are not in that copy.':''):' and reports back. It cannot change files.')+' Start sends what it reads to '+maker[who]+' and uses your plan.'+(who==='gemini'&&!edits&&git.get(p?.id)?.dirty?' It reads your last saved version, without your unsaved changes.':'');
   for(const b of $('buttons').children)b.disabled=blocked||!agents;
 }
 const added=Attach.create($('files'),{area:$('prompt'),fail:say});

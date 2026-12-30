@@ -21,7 +21,8 @@
 - [x] Prioritize setup guidance and CLI detection for Claude Code, Codex, Antigravity and GitHub Copilot.
 - [x] Read-only tasks for Gemini (Antigravity) and GitHub Copilot through their official CLIs. Tested with stand-ins only; not yet run with real accounts on Windows.
 - [x] Gemini and Copilot: model choice and chats. Tested with stand-ins only.
-- [ ] Gemini and Copilot: changing files in their own copy.
+- [x] Gemini, Copilot and Codex: changing files with a live yes or no, commands, web and subagents. Copilot and Codex were tried with the real programs on Linux and a stand-in model, Gemini with a stand-in only.
+- [ ] Try them with real accounts on Windows.
 - [x] Install, sign in and sign-in state for Grok Build, which now includes Cursor's agent.
 - [ ] Read-only tasks for Grok Build, with its usage and no paid use unless switched on.
 - [ ] Stream structured tool events, errors, cancellation and session resume; distinguish detection from auth.

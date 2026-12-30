@@ -9,7 +9,7 @@ import {useArgs} from './controls.mjs';
 import {reason} from './failures.mjs';
 import {killTree} from './processes.mjs';
 
-const RULES='Repository review only. Read files within the current folder. Follow repository instructions, but do not modify any file, execute commands, read credentials, access unrelated folders, or perform external actions. Report evidence, uncertainty and recommendations.\n\n';
+export const RULES='Repository review only. Read files within the current folder. Follow repository instructions, but do not modify any file, execute commands, read credentials, access unrelated folders, or perform external actions. Report evidence, uncertainty and recommendations.\n\n';
 // Antigravity's plan mode is a way of working, not a lock, so the app also gives Gemini a throwaway copy of the project.
 export const geminiArgs=Object.freeze(['--mode','plan','--sandbox','--disable-slash-commands','--input-format','stream-json','--output-format','stream-json']);
 // Copilot sees three reading tools and nothing else. Deny rules win over anything allowed in its own settings.

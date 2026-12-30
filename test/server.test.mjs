@@ -20,12 +20,12 @@ test('local server rejects cross-origin requests, queues and executes a mocked r
     echo '{"id":2,"result":{"accountId":"SENSITIVE_MOCK_ID","rateLimits":{"planType":"plus","primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":1900000000},"secondary":{"usedPercent":8,"windowDurationMins":10080,"resetsAt":1900000000}}}}'
     cat >/dev/null; exit 0
   fi
-  if test "$7" = "resume"; then
-    test "$1 $2 $3 $4 $5 $6 $8 $9" = "--ask-for-approval never exec --sandbox read-only --json ${session} -" || exit 7
+  if test "$9" = "resume"; then
+    test "$1 $2 $3 $4 $5 $6 $7 $8 \${10} \${11}" = "--ask-for-approval never exec --sandbox read-only --json -c web_search=\\"disabled\\" ${session} -" || exit 7
     grep -q '^Answer: Keep' || exit 6
     printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"Codex kept them."}}' '{"type":"turn.completed","usage":{"input_tokens":150,"cached_input_tokens":90,"output_tokens":12}}'; exit 0
   fi
-  test "$1" = "--ask-for-approval" && test "$2" = "never" && test "$3" = "exec" && test "$4" = "--sandbox" && test "$5" = "read-only" && test "$6" = "--json" && test "$7" = "-" || exit 8
+  test "$1" = "--ask-for-approval" && test "$2" = "never" && test "$3" = "exec" && test "$4" = "--sandbox" && test "$5" = "read-only" && test "$6" = "--json" && test "$7 $8 $9" = "-c web_search=\\"disabled\\" -" || exit 8
   if grep -q ASK_ME; then
     printf '%s\\n' '{"type":"thread.started","thread_id":"${session}"}' '${JSON.stringify({type:'item.completed',item:{type:'agent_message',text:ask('Codex: keep old saves?')}})}' '{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":7}}'; exit 0
   fi

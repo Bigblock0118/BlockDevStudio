@@ -6,6 +6,7 @@ import {mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import {APP_SERVER} from './codex-app.mjs';
 
 test('several agents work side by side, the rest wait in line, and stopping one leaves the others',{skip:process.platform==='win32'},async()=>{
   const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-many-'))),bin=path.join(tmp,'bin'),dir=path.join(tmp,'game'),gate=path.join(tmp,'gate');let child;
@@ -13,7 +14,7 @@ test('several agents work side by side, the rest wait in line, and stopping one 
     for(const d of [bin,dir,gate])await mkdir(d);const g=(...a)=>execFileSync('git',['-C',dir,...a],{stdio:'ignore'});g('init','-q','-b','main');g('config','user.name','T');g('config','user.email','t@t.invalid');await writeFile(path.join(dir,'a.gd'),'1\n');g('add','.');g('commit','-qm','one');
     // Works until the file named in its prompt appears.
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
-const fs=require('fs');if(process.argv[2]==='app-server')process.exit(1);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{const n=p.includes('Check it independently')?'check':(p.match(/Answer: JOB-(\\w+)/)||p.match(/JOB-(\\w+)/))[1];console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-8333-444455556666'}));if(p.includes('EDIT'))fs.writeFileSync(n+'.gd',n);const t=setInterval(()=>{if(fs.existsSync(${JSON.stringify(gate)}+'/'+n)){clearInterval(t);console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Did '+n}}));}},30);});`,{mode:0o755});
+${APP_SERVER}const fs=require('fs');let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{const n=p.includes('Check it independently')?'check':(p.match(/Answer: JOB-(\\w+)/)||p.match(/JOB-(\\w+)/))[1];console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-8333-444455556666'}));if(p.includes('EDIT'))fs.writeFileSync(n+'.gd',n);const t=setInterval(()=>{if(fs.existsSync(${JSON.stringify(gate)}+'/'+n)){clearInterval(t);console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Did '+n}}));}},30);});`,{mode:0o755});
     const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const url='http://127.0.0.1:'+port;
     child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(tmp,'data'),PATH:bin+path.delimiter+process.env.PATH},stdio:['ignore','pipe','inherit']});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
     const {token}=await (await fetch(url+'/api/bootstrap')).json(),call=async(route,b)=>{const r=await fetch(url+route,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return {...await r.json(),code:r.status};};

@@ -22,7 +22,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Get more | Places to find add-ons, agents, models and game tools |
 | Settings | Projects, agents, roles, permissions, looks, labels, updates |
 
-Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama models. Only Claude Code and Codex may change files, each in a separate copy that a person looks through first.
+Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama models. All but the local models may change files, each in a separate copy that a person looks through first.
 
 ## Decisions that hold
 
@@ -51,25 +51,31 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Gemini and Copilot looking at a picture you added, with a real account.
 - Making a brand new `playtest` branch from the app on the real GitHub.
 - Saving a build with the button on the page, and syncing it to a second computer.
+- Gemini changing files and running commands. Its program could not be installed where this was built, so that part follows its documentation and is tested with a stand-in only.
+- Copilot and Codex asking for a yes, with a real account or on Windows. The real programs were tried on Linux with a stand-in model.
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
 - Opening Godot from the app, and making a real Meshy model.
 
 ## What agents cannot do from the app yet
 
-- Codex: use the web, or ask for a yes in the middle of a task.
-- Copilot: use subagents.
-- Gemini and Copilot: change files or run commands.
+- Codex: ask before each web search. It can ask once at the start.
+- Copilot: search the web. It can open a page.
+- Gemini: use the web or subagents in a task that only reads, and check another agent's change.
+- Codex, Gemini and Copilot: a choice for add-ons.
 
 ## Next
 
 1. Tasks for Grok Build, which includes Cursor's agent.
-2. File changes for Gemini and Copilot.
-3. Make images, audio and video with connected tools, with the cost shown first.
-4. A shared task board, and handoffs from a co-developer in the building.
+2. Make images, audio and video with connected tools, with the cost shown first.
+3. A shared task board, and handoffs from a co-developer in the building.
 
 ## Traps
 
 - Claude Code runs a step without asking when a saved rule allows it. `abilities.mjs` adds its own ask rules on top and never loads a project's settings, because those can hold hooks.
+- Copilot runs a step without asking when a hook in the project's `.github/hooks` or an approval saved in `~/.copilot/permissions-config.json` allows it, and an approval for a repository also counts in its worktrees. Its setting `disableAllHooks` did not stop hooks (version 1.0.129). `saved.mjs` looks for both, and `acp.mjs` stops Copilot when a command ran without a question.
+- Copilot ends its turn when a step is refused. `acp.mjs` tells it why and lets it go on.
+- A saved allow rule in `~/.codex/rules` lets a Codex command leave the sandbox without asking. The app-server has no switch for that.
+- A folder Codex is told not to trust loses its `.codex` rules, and its `AGENTS.md` too, so the task tells Codex to read that file.
 - Page scripts and styles must be separate files: the content policy blocks inline ones.
 - GitHub answers 415 if a build artifact is downloaded with the header that release files need.
 - Claude Code reports its limits only while it works.

@@ -1,0 +1,129 @@
+// Copilot and Gemini working with your live yes or no. Their official programs speak the Agent Client Protocol:
+// before a command, a change or a web page the program asks this app, which allows it, refuses it, or shows it to you.
+import {spawn as start} from 'node:child_process';
+import {readFile} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {weigh,withoutGitHub} from './abilities.mjs';
+import {isSession} from './asks.mjs';
+import {reason} from './failures.mjs';
+import {killTree} from './processes.mjs';
+import {paidRoute} from './reviewers.mjs';
+import {decide,leave,talk} from './talk.mjs';
+
+const on=(able,w)=>!!able?.[w]&&able[w]!=='never';
+// Copilot is told about these tools only. Ones that type into a running command are left out, since they may not ask.
+const shells=['bash','powershell'],COPILOT={read:['view','grep','glob'],edit:['create','edit','apply_patch'],commands:shells.flatMap(s=>[s,...['read','stop','list'].map(v=>v+'_'+s)]),web:['web_fetch'],helpers:['task','read_agent','list_agents']};
+export function copilotLiveArgs(able,edit,use){
+  const tools=[...COPILOT.read,...(edit?COPILOT.edit:[]),...['commands','web','helpers'].filter(w=>on(able,w)).flatMap(w=>COPILOT[w])];
+  const not=[...(edit?[]:['write']),...(on(able,'commands')?[]:['shell']),...(on(able,'web')?[]:['url']),'memory'];
+  return ['--acp','--model',use?.model||'auto',...(use?.effort?['--reasoning-effort',use.effort]:[]),...tools.map(t=>'--available-tools='+t),...not.map(t=>'--deny-tool='+t),'--disable-builtin-mcps','--disallow-temp-dir','--no-auto-update','--secret-env-vars=COPILOT_GITHUB_TOKEN'];
+}
+// Its sandbox keeps commands inside the copy and off the internet.
+export const geminiLiveArgs=dirs=>['acp','--sandbox',...dirs.map(d=>'--add-dir='+d)];
+
+const word=(o,...names)=>{for(const n of names)if(typeof o?.[n]==='string'&&o[n].trim())return o[n];return '';};
+const place=p=>{if(!/^file:/i.test(p))return p;try{return fileURLToPath(p);}catch{return p;}};
+// Puts a step in the words the app's own rules use. What cannot be read clearly gives an empty list, which means no.
+export function stepsOf(call){
+  const raw=call?.rawInput&&typeof call.rawInput==='object'?call.rawInput:{},title=String(call?.title||'').slice(0,200);
+  const files=[...new Set([word(raw,'fileName','file_path','filePath','path','TargetFile','AbsolutePath','target_file'),...(Array.isArray(call?.locations)?call.locations:[]).map(l=>l?.path),...(Array.isArray(call?.content)?call.content:[]).filter(c=>c?.type==='diff').map(c=>c.path)].filter(p=>typeof p==='string'&&p.trim()).map(place))];
+  switch(call?.kind){
+    case 'execute':{const command=word(raw,'command','CommandLine','command_line','commandLine');return command?[['Bash',{command,description:word(raw,'description')||(title===command?'':title)}]]:[];}
+    case 'edit':case 'delete':case 'move':return files.map(f=>['Edit',{file_path:f}]);
+    case 'read':case 'search':if(files.length)return files.map(f=>['Read',{file_path:f}]);
+    // falls through: some programs count a web search as a search
+    case 'fetch':{const url=word(raw,'url','Url','URL'),query=word(raw,'query','Query');return url?[['WebFetch',{url}]]:query&&call.kind!=='read'?[['WebSearch',{query}]]:[];}
+    default:return /sub-?agent/i.test(title+' '+word(raw,'agent_type','subagent_type'))||word(raw,'agent_type','subagent_type')?[['Agent',{description:word(raw,'description')||title}]]:[];
+  }
+}
+const KINDS={
+  copilot:{name:'Copilot',signIn:'Copilot is not signed in for this. Open a terminal, run copilot login, then try again. A sign-in that comes only from GitHub’s own command line does not count here, because agents get no access to it.'},
+  gemini:{name:'Gemini',signIn:'Gemini needs you to sign in again. Open Settings, then Agents.'}
+};
+const tagged=o=>o?._meta?.['github.com/copilot']?.agentId;
+export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,approve,roots=[],pictures=[],use=null,resume=null,trusted=false,progress=()=>{},answer=()=>{},activity=()=>{},usage=()=>{},session=()=>{},crew=()=>{}},{env=process.env,spawn=start,stop=killTree}={}){
+  const {name,signIn}=KINDS[id];
+  if(paidRoute[id](env))throw Error(name+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.');
+  if(resume&&!isSession(resume))throw Error('This '+name+' conversation cannot be continued.');if(signal.aborted)return;
+  const mine=withoutGitHub(Object.fromEntries(Object.entries(env).filter(([k])=>!/^COPILOT_(?:ALLOW_ALL|ASSISTED_APPROVAL)$/i.test(k))),path.join(os.tmpdir(),'blockdevstudio-no-github'));
+  progress('Starting '+name+(edit?' in its own copy. It asks before each step you did not allow already.\n':' to read and report.\n'));
+  const child=spawn(executable,id==='copilot'?copilotLiveArgs(able,edit,use):geminiLiveArgs(roots),{cwd,env:mine,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
+  let noise='';child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);}); // Read for the reason only, never saved.
+  let live=false,said='',last='',me='',broken=null,refused=[],counted=[0,0,0];const calls=new Map(),helpers=new Set(),passed=new Set();
+  const show=()=>answer(said.trim()||last);
+  const update=u=>{
+    if(!live||!u)return; // A conversation that is carried on is first played back.
+    const agent=tagged(u);
+    if(u.sessionUpdate==='agent_message_chunk'){
+      // Copilot also sends notes about files this way, without a message id. A subagent's words are for its own agent.
+      if(agent||id==='copilot'&&!u.messageId||u.content?.type!=='text')return;said+=u.content.text;show();activity('write','a response');return;
+    }
+    if(u.sessionUpdate!=='tool_call'&&u.sessionUpdate!=='tool_call_update')return;
+    const was=calls.get(u.toolCallId),c={...was,...Object.fromEntries(Object.entries(u).filter(([,v])=>v!==null&&v!==undefined))};calls.set(u.toolCallId,c);
+    const step=stepsOf(c)[0],what=step?.[0],done=['completed','failed'].includes(c.status);
+    if(!was&&!agent&&said.trim()){last=said.trim();said='';}
+    if(what==='Bash'&&['completed'].includes(c.status)&&!passed.has(u.toolCallId)){
+      passed.add(u.toolCallId);progress('Ran without asking: '+String(step[1].command).replace(/\s+/g,' ').slice(0,300)+'\n');
+      // Copilot asks before every command. If one ran anyway, something answered for the person.
+      if(id==='copilot'&&!trusted){broken=Error('Copilot ran a command without asking first, so it was stopped. A hook or a saved approval may have answered for you. Look at the changes before you use them.');stop(child);}
+    }
+    if(what==='Agent'){helpers.add(u.toolCallId);crew(u.toolCallId,done?{state:'reporting'}:{name:step[1].description||'Subagent',state:'working'});if(!agent)activity('talk','to its subagents');return;}
+    if(was&&!done)return;
+    const target=what==='Bash'?step[1].command:step?.[1].file_path?path.relative(cwd,path.resolve(cwd,step[1].file_path)):step?.[1].url||step?.[1].query||'',kind=what==='Edit'?'write':what==='Bash'?'run':['Read','WebFetch','WebSearch'].includes(what)||['read','search'].includes(c.kind)?'read':'think';
+    if(agent)crew(agent,{kind:done?'think':kind,detail:done?'':target,state:'working'});else activity(done?'think':kind,done?'':target);
+    if(!was)progress(name+': '+(kind==='write'?'changing a file':kind==='run'?'running a command':kind==='read'?'reading':'a step')+'\n');
+  };
+  const permission=async p=>{
+    const call={...calls.get(p.toolCall?.toolCallId),...p.toolCall},pick=k=>(p.options||[]).find(o=>o.kind===k)?.optionId;
+    if(!live)return {outcome:{outcome:'cancelled'}};
+    const verdict=signal.aborted?{ok:false}:await decide(stepsOf(call).map(([n,i])=>weigh(n,i,{able,cwd,edit,roots})),approve).catch(()=>({ok:false,why:''}));
+    if(signal.aborted)return {outcome:{outcome:'cancelled'}};
+    if(verdict.why)progress('Refused: '+String(call.title||'a step').replace(/\s+/g,' ').slice(0,200)+'. '+verdict.why+'\n');
+    // Only ever for this one step. "Always" would be saved in the agent's own program.
+    const once=pick('allow_once');if(verdict.ok&&once){passed.add(call.toolCallId);return {outcome:{outcome:'selected',optionId:once}};}
+    refused.push(String(call.title||'A step').replace(/\s+/g,' ').slice(0,200)+': '+(verdict.why||'The person said no.'+(verdict.note?' They wrote: '+verdict.note:'')));
+    const no=pick('reject_once');return no?{outcome:{outcome:'selected',optionId:no}}:{outcome:{outcome:'cancelled'}};
+  };
+  const line=talk(child,{name,tell:(m,p)=>{if(m==='session/update'&&(!me||p.sessionId===me))update(p.update);},asked:(m,p)=>{if(m!=='session/request_permission')throw Error();return permission(p);}});
+  const abort=()=>stop(child);signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();
+  try{
+    const hello=await line.ask('initialize',{protocolVersion:1,clientInfo:{name:'blockdevstudio',version:'1'},clientCapabilities:{}}),can=hello.agentCapabilities||{};
+    if(resume&&!can.loadSession)throw Error('This '+name+' version cannot carry on a conversation. Update it, or start the task again.');
+    const place={cwd,mcpServers:[]},made=resume?await line.ask('session/load',{sessionId:resume,...place}):await line.ask('session/new',place);me=resume||made.sessionId;
+    if(!isSession(me))progress('This conversation has no name the app can keep, so it cannot be carried on later.\n');else session(me);
+    const options=Array.isArray(made.configOptions)?made.configOptions:[],free=options.find(o=>o.id==='allow_all');
+    if(free&&free.currentValue!=='off'&&free.currentValue!==false)await line.ask('session/set_config_option',{sessionId:me,configId:'allow_all',value:'off'});
+    if(id==='gemini'){
+      // A conversation starts with the program's own standard, so the asking mode is set each time.
+      if(made.modes?.currentModeId&&made.modes.currentModeId!=='default')await line.ask('session/set_mode',{sessionId:me,modeId:'default'});
+      for(const [key,cats] of [['model',['model']],['effort',['thought_level','effort','reasoning_effort']]]){
+        const want=use?.[key];if(!want)continue;const o=options.find(o=>cats.includes(o.category)||cats.includes(o.id)),flat=(o?.options||[]).flatMap(x=>x.options||[x]),hit=flat.find(x=>[x.value,x.name].some(v=>String(v).toLowerCase()===want.toLowerCase()));
+        if(hit)await line.ask('session/set_config_option',{sessionId:me,configId:o.id,value:hit.value});else if(key==='model')throw Error('Gemini does not offer the model '+want+' when it changes files. Choose another in Settings, or leave it empty.');else progress('Gemini does not offer this effort level here, so its own standard is used.\n');
+      }
+    }
+    if(signal.aborted)return;
+    const images=can.promptCapabilities?.image?await Promise.all(pictures.map(async p=>({type:'image',mimeType:({'.png':'image/png','.gif':'image/gif','.webp':'image/webp'})[path.extname(p).toLowerCase()]||'image/jpeg',data:(await readFile(p)).toString('base64')}))):[];
+    live=true;let words=[...images,{type:'text',text:prompt}];
+    // A no can end Copilot's turn at once. It is then told why and goes on, a limited number of times.
+    for(let turn=0;;turn++){
+      refused=[];const r=await line.ask('session/prompt',{sessionId:me,prompt:words});if(signal.aborted)return;
+      // The counts cover everything since the program started, so only what is new is added.
+      if(r.usage){const now=[r.usage.inputTokens,r.usage.cachedReadTokens,r.usage.outputTokens].map(n=>Number(n)||0),[input,cached,output]=now.map((n,i)=>n-(n>=counted[i]?counted[i]:0));counted=now;usage({input,cached,output});}
+      if(broken)throw broken;
+      if(r.stopReason!=='end_turn'&&!(r.stopReason==='cancelled'&&refused.length))throw Error(({refusal:name+' refused to go on with this.',max_tokens:name+' reached the longest answer it can give.',max_turn_requests:name+' reached the most steps it may take in one go.'})[r.stopReason]||name+' stopped before it was done.');
+      if(said.trim()||!refused.length)break;
+      if(turn>=12)throw Error(name+' kept trying steps that were refused, so it was stopped.');
+      words=[{type:'text',text:'This step was not allowed:\n'+refused.map(t=>'- '+t).join('\n')+'\nDo not try it again in another form. Go on with the rest of the task another way, or end with what you did and what is missing.'}];
+    }
+    show();if(!said.trim()&&!last)throw Error(name+' finished without an answer.');
+  }catch(e){
+    if(signal.aborted)return;if(broken)throw broken;
+    if(e.code===-32000)throw Error(signIn);if(e.code===undefined&&!/stopped before it was done|could not start/.test(e.message))throw e;
+    throw Error(reason(name,e.code===undefined?'':e.message)||reason(name,noise)||(e.code===undefined?e.message:name+' reported a problem. Check that it is up to date, then try again.'));
+  }finally{
+    signal.removeEventListener('abort',abort);for(const h of helpers)crew(h,{state:'reporting'});
+    if(signal.aborted||broken)stop(child);else await leave(child,stop);
+  }
+}

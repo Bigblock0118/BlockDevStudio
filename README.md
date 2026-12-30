@@ -73,12 +73,20 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 - Commands cannot use your GitHub sign-in, and GitHub connectors can only read. Posting goes through the choices above.
 - A task does not start with add-ons on if your Claude Code settings name a key or another provider.
 
+**What Codex, Copilot and Gemini may do while they work.** The same table has a column for each. They have no choice for add-ons.
+- **Codex** keeps its own sandbox: commands can write only in its copy and have no internet. *By itself* is its standard for commands, and it asks you before one leaves the sandbox. With *Ask me* it asks before every command that does more than look. It cannot ask before each web search, so its web access starts as *Never*, and *Ask at the start* asks once per task.
+- **Copilot** asks before each command and each web page. Commands run as you, without a sandbox. It opens pages but has no search. Its subagents are asked about once, at the start.
+- **Gemini** works this way only in a task that may change files, with its own sandbox on. A task that only reads stays as it was, without commands, web or subagents. This has not been run with the real program yet.
+- If steps are already allowed for good in the agent's own program, they would run without asking here. The app shows them to you before a task that changes files starts. Codex's rules also count in its read-only tasks, where they are not shown.
+- Copilot and Gemini do not change files in a project that brings its own hooks for them, because a hook can answer in your place.
+- Copilot needs its own sign-in (`copilot login`). A sign-in that comes only from the GitHub CLI does not count, since agents get no access to that.
+
 Claude tasks do not load a project's `CLAUDE.md` by themselves, so each task tells Claude to read `CLAUDE.md` and `AGENTS.md` first.
 
 ## Pictures and files
 **+ Add pictures or files** is on the home page, in every chat, where you answer an agent, and where you send a change back. You can also paste a picture, or drop files on the text box. Pictures show as small previews. Click one to see it larger. Up to 10 files of 25 MB each.
 - They are copied into the data folder (`files`), given only to the agent of that task or chat, and deleted with it. What the agent looks at goes to its maker, like the rest of the task.
-- In a task, Claude, Codex and Copilot open them there, and Gemini gets them in its temporary copy. An agent that changes files can also put them into its copy of the project, and you see that with its other changes.
+- In a task, Claude, Codex and Copilot open them there, and Gemini gets them in its temporary copy, or opens them there when it may change files. An agent that changes files can also put them into its copy of the project, and you see that with its other changes.
 - In a plain chat, text files go into the message, and the agent gets the pictures. A local model has to be one that can see.
 
 ## Letting an agent change files

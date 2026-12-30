@@ -6,6 +6,7 @@ import {mkdir,mkdtemp,readFile,readdir,realpath,rm,symlink,writeFile} from 'node
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import {APP_SERVER} from './codex-app.mjs';
 import {Readable} from 'node:stream';
 import {layOut,notesFor,shareProject} from '../hub.mjs';
 import {bringFiles,folderFor,libraryFor,openLibrary,readLibrary,saveToLibrary} from '../library.mjs';
@@ -59,7 +60,7 @@ test('a change can bring in library files, and only reading agents are given the
     for(const d of [v,bin,repo,data])await mkdir(d);await layOut(v,'Studio');await shareProject(v,'Game A');await put(v,'Game A','Barrel.glb','good');
     const git=(...a)=>execFileSync('git',['-C',repo,'-c','user.name=t','-c','user.email=t@example.invalid',...a]);await writeFile(path.join(repo,'a.txt'),'a');git('init','-q');git('add','-A');git('commit','-qm','one');
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
-const fs=require('fs'),a=process.argv.slice(2);if(a[0]==='app-server')process.exit(1);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{if(!p.includes('Barrel.glb'))process.exit(4);fs.writeFileSync('library-files.txt','Projects/Game A/Library/Models/Barrel.glb -> art/barrel.glb\\nProjects/Game B/x.glb -> x.glb');console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Done'}}));});
+${APP_SERVER}const fs=require('fs'),a=process.argv.slice(2);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{if(!p.includes('Barrel.glb'))process.exit(4);fs.writeFileSync('library-files.txt','Projects/Game A/Library/Models/Barrel.glb -> art/barrel.glb\\nProjects/Game B/x.glb -> x.glb');console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Done'}}));});
 `,{mode:0o755});
     await writeFile(path.join(bin,'claude'),`#!${process.execPath}
 const a=process.argv.slice(2);if(a[0]==='auth'){console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',subscriptionType:'max'}));process.exit();}

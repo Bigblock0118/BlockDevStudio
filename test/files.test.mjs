@@ -6,6 +6,7 @@ import {mkdir,mkdtemp,realpath,rm,utimes,writeFile} from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import {APP_SERVER} from './codex-app.mjs';
 import {clearOld,fileName} from '../files.mjs';
 
 test('an uploaded name can never leave its folder or trip Windows',()=>{
@@ -25,7 +26,7 @@ test('added files reach each agent in a form it can use, and go away with the ta
     await mkdir(path.join(data,'files','00000000-0000-4000-8000-000000000009'),{recursive:true});
     // Each stand-in answers with the arguments and the words it was given.
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
-const a=process.argv.slice(2);if(a[0]==='app-server')process.exit(1);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{const fs=require('fs'),ask=p.includes('ASK_ME')&&!a.includes('resume');if(p.includes('PUT_IT'))fs.writeFileSync('library-files.txt','Added/shot.png -> art/shot.png\\nAdded/../../state.json -> art/state.json\\nAdded/none.png -> art/none.png\\n');console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-8333-444455556666'}));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:a.filter(x=>x.startsWith('--image')).join('|')+' SAID '+p+(ask?'\\n\`\`\`ask\\n{"question":"Which one?","options":[]}\\n\`\`\`':'')}}));});`,{mode:0o755});
+${APP_SERVER}const a=process.argv.slice(2);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{const fs=require('fs'),ask=p.includes('ASK_ME')&&!a.includes('resume');if(p.includes('PUT_IT'))fs.writeFileSync('library-files.txt','Added/shot.png -> art/shot.png\\nAdded/../../state.json -> art/state.json\\nAdded/none.png -> art/none.png\\n');console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-8333-444455556666'}));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:a.filter(x=>x.startsWith('--image')).join('|')+' SAID '+p+(ask?'\\n\`\`\`ask\\n{"question":"Which one?","options":[]}\\n\`\`\`':'')}}));});`,{mode:0o755});
     await writeFile(path.join(bin,'claude'),`#!${process.execPath}
 const a=process.argv.slice(2),out=o=>console.log(JSON.stringify(o));if(a[0]==='auth'){out({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',subscriptionType:'max'});process.exit();}
 let p='',done=false;const end=()=>{if(done)return;done=true;const m=a.includes('stream-json')&&a[a.indexOf('--input-format')+1]==='stream-json'?JSON.parse(p.split('\\n')[0]).message.content:[{type:'text',text:p}];out({type:'result',subtype:'success',is_error:false,session_id:'0a1b2c3d-1111-4222-8333-444455556666',result:m.map(c=>c.type).join('+')+' '+a.filter(x=>x.startsWith('--add-dir')).join('|')+' SAID '+m.at(-1).text});};
