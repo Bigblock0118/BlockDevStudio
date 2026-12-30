@@ -3,6 +3,7 @@ import {existsSync} from 'node:fs';
 import {readFile,readdir,stat} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {paidRoute} from './reviewers.mjs';
 import {hasAlternateRoute,subscriptionStatus} from './claude.mjs';
 import {findCommand,findProviderExecutable,getModels,nativeExecutable,providers,resolveCodexLaunch} from './providers.mjs';
 
@@ -62,6 +63,9 @@ export async function agentStates({env=process.env,exec=run,launch=launchOf,mode
       let status;try{status=JSON.parse((await exec(go.command,[...go.prefix,'auth','status'])).out);}catch{return {...base,state:'signin'};}
       return {...base,state:subscriptionStatus(status)?'ready':status?.loggedIn?'other':'signin'};
     }
+    if(paidRoute[p.id]?.(env))return {...base,state:'other'};
+    if(p.id==='copilot')return {...base,state:'unchecked'}; // Its CLI has no command that only reports the sign-in.
+    if(p.id==='gemini')return {...base,state:(await exec(go.command,[...go.prefix,'login','--status'])).ok?'ready':'signin'};
     const r=await exec(go.command,[...go.prefix,'login','status']),said=r.out+r.err;
     return {...base,state:!r.ok||/not logged in/i.test(said)?'signin':/chatgpt/i.test(said)?'ready':'other'};
   }));

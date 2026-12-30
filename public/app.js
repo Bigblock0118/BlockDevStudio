@@ -1,7 +1,7 @@
 {
 const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
-const runs={claude:'Claude',codex:'Codex',ollama:'Local model'},names={...runs,gemini:'Gemini',copilot:'Copilot',cursor:'Cursor',grok:'Grok'},openWork=t=>['open','review'].includes(t.work?.state),OPEN=['running','cancelling','answered'];
+const runs={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Local model'},maker={claude:'Anthropic',codex:'OpenAI',gemini:'Google',copilot:'GitHub'},canEdit=id=>['claude','codex'].includes(id),names={...runs,cursor:'Cursor',grok:'Grok'},openWork=t=>['open','review'].includes(t.work?.state),OPEN=['running','cancelling','answered'];
 let token='',state={projects:[],tasks:[],chats:[]},active=null,activity=null,agents=null,limits=null,was='',opened='',shown='',many=6,failed=[],git=new Map();
 const say=t=>{$('notice').textContent=t||'';$('notice').hidden=!t;if(t)$('notice').scrollIntoView({block:'nearest'});};
 async function api(url,b){if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;const res=await fetch(url,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,...(b?{'Content-Type':'application/json'}:{})},body:b?JSON.stringify(b):undefined});if(res.status===403)token='';const d=await res.json();if(!res.ok)throw Error(d.error||'That did not work.');return d;}
@@ -42,18 +42,18 @@ function picks(){
   keep($('project'),state.projects.map(p=>[p.id,p.name]),saved('project'));if(!state.projects.length)$('project').replaceChildren(new Option('No projects yet',''));
   if(agents)keep($('agent'),agents.map(a=>[a.provider+'|'+(a.model||''),a.name]),saved('agent'));
   const [who]=$('agent').value.split('|'),p=state.projects.find(p=>p.id===$('project').value),local=who==='ollama',none=agents&&!agents.length,blocked=!!none||!local&&!p;
-  $('edit-row').hidden=local||!!none;const edits=$('edit').checked&&!local;
+  $('edit-row').hidden=!canEdit(who)||!!none;const edits=$('edit').checked&&canEdit(who);
   const n=$('agent-note');n.replaceChildren();
   if(none)n.append('No agent was found on this computer. ',link('Connect one','/settings#agents',''));
   else if(!local&&!p)n.append('Agents need a project. ',link('Add one','/settings#projects',''));
   else if(local)n.textContent='Runs on this PC and sees only what you write here'+(p?.notes?' and '+p.name+'’s shared notes':'')+'.';
-  else if(who)n.textContent=names[who]+' reads the project'+(p?.notes?' and its shared notes':'')+(edits?', works in a separate copy, and cannot push or merge.'+(git.get(p?.id)?.dirty?' Your unsaved changes are not in that copy.':''):' and reports back. It cannot change files.')+' Start sends what it reads to '+(who==='codex'?'OpenAI':'Anthropic')+' and uses your plan.';
+  else if(who)n.textContent=names[who]+' reads the project'+(p?.notes?' and its shared notes':'')+(edits?', works in a separate copy, and cannot push or merge.'+(git.get(p?.id)?.dirty?' Your unsaved changes are not in that copy.':''):' and reports back. It cannot change files.')+' Start sends what it reads to '+maker[who]+' and uses your plan.'+(who==='gemini'&&git.get(p?.id)?.dirty?' It reads your last saved version, without your unsaved changes.':'');
   for(const b of $('buttons').children)b.disabled=blocked||!agents;
 }
 async function add(start){
   const text=$('prompt').value.trim();if(!text){$('prompt').focus();return;}const [provider,model]=$('agent').value.split('|'),line=text.split('\n')[0].trim(),title=line.length>90?line.slice(0,88).replace(/\s+\S*$/,'')+'…':line;say('');
   for(const b of $('buttons').children)b.disabled=true;
-  try{const t=await api('/api/tasks',{title,prompt:text,projectId:$('project').value||null,provider,model,edit:$('edit').checked&&provider!=='ollama'});$('prompt').value='';$('edit').checked=false;if(start)await api('/api/tasks/'+t.id+'/run',{confirm:true});}catch(e){say(e.message);}
+  try{const t=await api('/api/tasks',{title,prompt:text,projectId:$('project').value||null,provider,model,edit:$('edit').checked&&canEdit(provider)});$('prompt').value='';$('edit').checked=false;if(start)await api('/api/tasks/'+t.id+'/run',{confirm:true});}catch(e){say(e.message);}
   await load().catch(()=>{});picks();
 }
 const remove=t=>{if(confirm('Delete “'+t.title+'” and its answer?'))return act(t,'delete');};
@@ -89,6 +89,6 @@ $('clear').onclick=async()=>{for(const t of [...failed])if(!await act(t,'dismiss
 (async()=>{
   let lost=false;const poll=async()=>{try{await load();if(lost){lost=false;say('');}}catch{lost=true;say('BlockDevStudio is not responding. Check that it is still running.');}setTimeout(poll,1500);};await poll();const direct=()=>{const id=location.hash.slice(1);if(state.tasks.some(t=>t.id===id))open(id);};direct();addEventListener('hashchange',direct);
   const every=(fn,ms)=>{const go=async()=>{try{await fn();}catch{}setTimeout(go,ms);};go();};
-  every(async()=>{agents=await api('/api/chat-agents');picks();},60e3);every(status,30e3);every(async()=>{limits=await api('/api/limits');plans();},60e3);
+  every(async()=>{agents=await api('/api/task-agents');picks();},60e3);every(status,30e3);every(async()=>{limits=await api('/api/limits');plans();},60e3);
 })();
 }

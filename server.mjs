@@ -8,6 +8,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {runClaudeReview} from './claude.mjs';
 import {killTree} from './processes.mjs';
+import {paidRoute,runReviewer} from './reviewers.mjs';
 import {ASK_RULES,isSession,parseAsk,replyPrompt} from './asks.mjs';
 import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
 import {createPresence} from './presence.mjs';
@@ -50,6 +51,7 @@ async function initialize() {
   for(const task of state.tasks) if(['running','cancelling'].includes(task.status)){task.status='interrupted';task.finishedAt=new Date().toISOString();}
     else{delete task.go;if(task.status==='answered')task.status='waiting';} // Never start work on its own after a restart.
   for(const c of state.chats||[]){if(['running','queued'].includes(c.status)){c.status='failed';c.error='BlockDevStudio was closed before this was answered.';}for(const m of c.messages)for(const x of m.cards||[])if(x.status==='busy')x.status='open';}
+  for(const task of state.tasks)if(task.spare)try{await dropSpare(await copyGit(),task);}catch{} // Left behind when the app was closed mid-task.
   await save();
 }
 process.on('exit',()=>{if(ownsLock){try{unlinkSync(lockFile);}catch(e){if(e.code!=='ENOENT')console.error('Could not clear instance lock:',e.message);}}});
@@ -108,7 +110,8 @@ async function withCopy(task,fn){
   if(active?.id===task.id||active?.copy===task.id)throw error('An agent is still working in that copy.',409);if(holding.has(task.id))throw error('Another step on this change is still running.',409);
   holding.add(task.id);try{return await fn(await copyGit());}finally{holding.delete(task.id);}
 }
-const recordWork=(git,task)=>record(git,task.work,{who:task.provider==='codex'?'Codex':'Claude',title:task.title});
+const NAMES={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot'},reviewer=id=>['gemini','copilot'].includes(id);
+const recordWork=(git,task)=>record(git,task.work,{who:NAMES[task.provider],title:task.title});
 // A copy left behind by a stopped task: keep it when it holds changes, tidy it away when it does not.
 async function settle(task){await withCopy(task,async git=>{await recordWork(git,task);if(!task.work.files)await closeWork(git,task,'none');});await save();}
 async function closeWork(git,task,state){await dropCopy(git,task.work);if(state!=='added')await dropBranch(git,task.work);task.work.state=state;}
@@ -185,7 +188,7 @@ async function startTask(task){
   const from=task.status;if(!['queued','answered','failed'].includes(from))throw error('This task cannot run now',409);
   const resume=!!(task.reply&&task.session&&task.ask); // Carries on the same conversation with the person's answer.
   const project=state.projects.find(p=>p.id===task.projectId);
-  if(!['codex','claude','ollama'].includes(task.provider)) throw error('This provider is not enabled yet');
+  if(!['codex','claude','gemini','copilot','ollama'].includes(task.provider)) throw error('This provider is not enabled yet');
   let exe=null;
   if(task.provider==='codex'){
     if(!project)throw error('Choose a repository for Codex.');
@@ -194,6 +197,11 @@ async function startTask(task){
   } else if(task.provider==='claude'){
     if(!project)throw error('Choose a repository for Claude.');
     if(!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id==='claude'))))throw error('Claude was not found. Check it in Settings.');
+    if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
+  } else if(reviewer(task.provider)){
+    if(!project)throw error('Choose a repository for '+NAMES[task.provider]+'.');
+    if(paidRoute[task.provider](process.env))throw error(NAMES[task.provider]+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.');
+    if(!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id===task.provider))))throw error(NAMES[task.provider]+' was not found. Check it in Settings.');
     if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
   } else {
     const models=await getModels().catch(()=>{throw error('Ollama is not responding at localhost:11434');});
@@ -249,6 +257,11 @@ async function runAgent(task,{cwd,exe,controller,resume,chat=false,prompt='',fil
       progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u),crew:(id,change)=>setCrew(task,id,change),limit:noteClaudeLimit
     });
+  } else if(reviewer(task.provider)){
+    await runReviewer(task.provider,exe,cwd,resume?replyPrompt(task.ask.question,task.reply):notes+task.prompt,controller.signal,{
+      resume:resume?task.session:null,session:id=>{task.session=id;},progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
+      activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u)
+    });
   } else {
     setActivity(task,'write','a response');
     const response=await fetch(OLLAMA+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:task.model,messages:chat?messages:[{role:'system',content:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:notes+task.prompt}],stream:true,options:{num_ctx:32768}}),signal:controller.signal,redirect:'error'});
@@ -261,6 +274,7 @@ async function runAgent(task,{cwd,exe,controller,resume,chat=false,prompt='',fil
     buffer+=decoder.decode();if(buffer.trim()){const event=JSON.parse(buffer);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);if(event.done)addUsage(task,{input:event.prompt_eval_count,output:event.eval_count});}
   }
 }
+async function dropSpare(git,task){if(!task.spare)return;await dropCopy(git,task.spare);await dropBranch(git,task.spare);delete task.spare;}
 // The copy goes back to its last recorded state, but unfinished edits are recorded first so none are lost.
 async function resetWork(git,task){await recordWork(git,task);await resetCopy(git,task.work);}
 async function executeTask(task,project,exe,controller,resume){
@@ -275,6 +289,11 @@ async function executeTask(task,project,exe,controller,resume){
       await save();cwd=workDir(task);
     }
     if(task.checkOf){const of=state.tasks.find(t=>t.id===task.checkOf);if(!of?.work)throw Error('That change is gone.');cwd=workDir(of);}
+    // Gemini gets a throwaway copy, so your project is safe even if it writes a file.
+    if(task.provider==='gemini'){
+      const git=await copyGit();await dropSpare(git,task);task.spare=await openCopy(git,project.path,path.join(dataDir,'work'),task.id);await save();
+      append(task,'Gemini reads a temporary copy of your last saved version.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
+    }
     if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:shared?.text||''});
     if(controller.signal.aborted)ended='cancelled';
     else{
@@ -285,6 +304,7 @@ async function executeTask(task,project,exe,controller,resume){
     }
   }catch(e){ended=controller.signal.aborted?'cancelled':'failed';append(task,e.message+'\n');}
   finally{
+    if(task.spare)try{await dropSpare(await copyGit(),task);}catch{append(task,'The temporary copy could not be removed yet. It is removed the next time BlockDevStudio starts.\n');}
     if(task.edit&&openWork(task)&&ended!=='waiting')try{
       const git=await copyGit();await recordWork(git,task);
       if(!task.work.files){await closeWork(git,task,'none');append(task,'No files were changed.\n');}
@@ -292,8 +312,8 @@ async function executeTask(task,project,exe,controller,resume){
     }catch(e){append(task,'The changes could not be read: '+e.message+'\n');if(ended==='completed')ended='failed';}
     task.status=ended;task.finishedAt=ended==='waiting'?null:now();active=null;if(task.provider==='codex')limits.codex.checkedAt=null; // Usage changed: ask again.
     desktop?.postMessage({type:'busy',busy:false});
-    if(task.status==='review')tell({type:'waiting',id:task.id,title:(task.provider==='codex'?'Codex':'Claude')+' has a change for you to look at',question:task.title});
-    if(task.status==='waiting')tell({type:'waiting',id:task.id,title:(task.provider==='codex'?'Codex':'Claude')+' needs your answer',question:task.ask.question});
+    if(task.status==='review')tell({type:'waiting',id:task.id,title:NAMES[task.provider]+' has a change for you to look at',question:task.title});
+    if(task.status==='waiting')tell({type:'waiting',id:task.id,title:NAMES[task.provider]+' needs your answer',question:task.ask.question});
     await save().catch(e=>console.error('Failed to save task',e));void startAnswered();}
 }
 // An answer given while another agent was busy starts as soon as that one ends.
@@ -459,8 +479,8 @@ const server=http.createServer(async(req,res)=>{
       if(req.method==='GET'&&vaultRoute[2]==='note'){const found=await vaultFile(v.path,url.searchParams.get('path'));if(found?.kind!=='note')throw error('Note not found',404);return json(res,200,{text:await readNote(found)});}
       if(req.method==='POST'&&vaultRoute[2]==='remove'){if(state.hub===v.id)delete state.hub;state.vaults=state.vaults.filter(x=>x!==v);await save();return json(res,200,{ok:true});} // The folder stays.
     }
-    if(req.method==='GET'&&route==='/api/chat-agents'){
-      const models=await getModels().catch(()=>[]);return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...models.map(m=>({provider:'ollama',model:m.name,name:m.name+' (on this PC)'}))]);
+    if(req.method==='GET'&&['/api/chat-agents','/api/task-agents'].includes(route)){
+      const models=await getModels().catch(()=>[]);return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...(route==='/api/task-agents'?['gemini','copilot']:[]).filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+' (reads only)'})),...models.map(m=>({provider:'ollama',model:m.name,name:m.name+' (on this PC)'}))]);
     }
     if(req.method==='POST'&&route==='/api/chats'){
       const b=await body(req),role=oneOf(b.role,ROLES),provider=oneOf(b.provider,['claude','codex','ollama']),text=textField(b.text,24000);let place=null;
@@ -525,10 +545,10 @@ const server=http.createServer(async(req,res)=>{
       const p={id:randomUUID(),name,path:dir,createdAt:now()};state.projects.push(p);await save();return json(res,201,p);
     }
     if(req.method==='POST'&&route==='/api/tasks'){
-      const b=await body(req);if(!['codex','claude','ollama'].includes(b.provider))throw error('Provider is not enabled.');
-      if(['codex','claude'].includes(b.provider)&&!state.projects.some(p=>p.id===b.projectId))throw error('Select a project.');
+      const b=await body(req);if(!['codex','claude','gemini','copilot','ollama'].includes(b.provider))throw error('Provider is not enabled.');
+      if(b.provider!=='ollama'&&!state.projects.some(p=>p.id===b.projectId))throw error('Select a project.');
       const task={id:randomUUID(),title:textField(b.title,120),prompt:textField(b.prompt,24000),projectId:b.projectId||null,provider:b.provider,model:b.provider==='ollama'?textField(b.model,200):null,status:'queued',createdAt:now(),log:'',answer:'',...(b.edit===true?{edit:true}:{})};
-      if(task.edit&&task.provider==='ollama')throw error('Local models cannot change files. Choose Claude or Codex.');
+      if(task.edit&&!['codex','claude'].includes(task.provider))throw error((NAMES[task.provider]||'A local model')+' cannot change files. Choose Claude or Codex.');
       state.tasks.unshift(task);await save();return json(res,201,task);
     }
     const changed=route.match(/^\/api\/tasks\/([\w-]+)\/changes(?:\/(add|undo|discard|more|check|try|stop))?$/);
