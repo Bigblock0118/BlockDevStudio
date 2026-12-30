@@ -123,7 +123,7 @@ Cursor's command line agent is now part of Grok Build. Sign in with either accou
 - It does not work in a project that has its own hooks in `.grok/hooks`.
 - Pictures and videos made with Grok in Studio follow the same limit and stop point.
 - It uses Grok's own models only. Models of other companies can be billed on top of the plan, so they are refused.
-- It runs only on your plan. It does not start with `XAI_API_KEY` or another key set, or once the plan's limit is used up. **Usage left** shows the limit when Grok reports it. If paid use past the limit is switched on in your account, a task that is already running can still pass the limit. The app says so there.
+- It runs only on your plan. It does not start with `XAI_API_KEY` or another key set, or once the plan's limit is used up, or when Grok does not say how much is left. **Usage left** shows the limit. If paid use past the limit is switched on in your account, a task that is already running can still pass the limit. The app says so there.
 
 ## Pictures and files
 **+ Add pictures or files** is on the home page, in every chat, where you answer an agent, and where you send a change back. You can also paste a picture, or drop files on the text box. Pictures show as small previews. Click one to see it larger. Up to 10 files of 25 MB each.
@@ -294,7 +294,7 @@ In a library, the Studio page can make files and save each one with its source a
 | Grok Build | Images, and videos of 6 or 10 seconds | SuperGrok or higher. Uses the weekly Grok allowance. Results carry a watermark that may not be removed |
 | ComfyUI | Images, sound, music and video, from workflows you export and add | A good graphics card. Free. Each model has its own license |
 
-Codex and Grok run without API keys, with every tool but the picture and video ones switched off, and stop after one result. Codex does not start on a key, on a plan billed per use, or once a limit is used up. Grok does not report how much is left, so bought Extra Usage Credits can be used after the weekly allowance. ComfyUI is reached only at `127.0.0.1` on port 8188 or 8000, and workflows with nodes that cost credits are refused. Services that need an API key, such as ElevenLabs, are left out, because the app stores no keys.
+Codex and Grok run without API keys, with every tool but the picture and video ones switched off, and stop after one result. Codex does not start on a key, on a plan billed per use, or once a limit is used up. Grok starts only while it reports that some of the plan is left, but a run that already started can pass the limit and use paid credit. ComfyUI is reached only at `127.0.0.1` on port 8188 or 8000, and workflows with nodes that cost credits are refused. Services that need an API key, such as ElevenLabs, are left out, because the app stores no keys.
 
 ## Making models with Meshy
 
