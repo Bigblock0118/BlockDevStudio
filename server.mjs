@@ -556,7 +556,7 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
     else if(resume){talk=await readTalk(talksDir,task.session);talk.push({role:'user',content:reply,...pics});}
     else talk=[{role:'system',content:tools?LOCAL_RULES+'\n\n'+(edit?EDIT_RULES:direct?DIRECT_RULES:RULES)+'\n\n'+words+ASK_RULES:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:extra+notes+task.prompt,...pics}];
     const keep=direct?keeper(path.join(undoDir,task.id),task.changed||=[]):null;
-    await runLocal({model:task.model,messages:talk,cwd:tools?root:null,edit:edit||direct,able:able||{},all:pc&&!edit,closed:pc&&!edit?[dataDir]:[],...(keep?{before:async f=>{await keep.before(f);await save();},after:keep.after}:{}),approve:step=>askStep(task,step,controller.signal),signal:controller.signal,godot:await godotProgram(),
+    await runLocal({model:task.model,messages:talk,cwd:tools?root:null,edit:edit||direct,able:able||{},all:pc&&!edit,closed:pc&&!edit?[dataDir]:[],...(keep?{before:async f=>{await keep.before(f);await save();},after:keep.after}:{}),approve:step=>askStep(task,step,controller.signal),signal:controller.signal,godot:godotProgram,
       progress:m=>append(task,m),answer:m=>{task.answer=m.slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u)});
     if(tools&&!chat&&!controller.signal.aborted){const id=isSession(task.session)?task.session:randomUUID();await keepTalk(talksDir,id,talk);task.session=id;}
   }

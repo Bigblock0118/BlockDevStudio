@@ -36,6 +36,8 @@ test('with every file on the PC open, keys, sign-ins and the app’s own data st
     assert.match(await doStep('read_file',{path:far},o),/one/);
     for(const p of ['.ssh/id_rsa','.ssh/config','.codex/auth.json','data/state.json'])for(const [n,i] of [['read_file',{}],['write_file',{content:'x'}]])await assert.rejects(doStep(n,{path:path.join(top,p),...i},o),/closed/,p);
     const seen=await doStep('list_files',{folder:top},o);assert.match(seen,/notes\.txt/);assert.doesNotMatch(seen,/auth|id_rsa|state\.json/);
+    // The closed folder under its other name, as Windows short names and links give it.
+    const other=path.join(top,'other');await symlink(data,other,'junction');const by={...o,closed:[other]};await assert.rejects(doStep('read_file',{path:path.join(data,'state.json')},by),/closed/);assert.doesNotMatch(await doStep('list_files',{folder:top},by),/state\.json/);
     await doStep('write_file',{path:far,content:'two'},o);await doStep('write_file',{path:far,content:'three'},o);await doStep('write_file',{path:made,content:'new'},o);await doStep('delete_file',{path:later},o);
     assert.equal(list.length,3);const lost=path.join(top,'lost.txt');await writeFile(lost,'a');await doStep('write_file',{path:lost,content:'b'},o);await writeFile(lost,'by the person');
     const r=await putBack(kept,list);assert.equal(r.done.length,3);assert.deepEqual(r.left,[lost]);assert.equal(await readFile(far,'utf8'),'one');assert.equal(await readFile(later,'utf8'),'one');await assert.rejects(stat(made));assert.equal(await readFile(lost,'utf8'),'by the person');

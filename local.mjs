@@ -72,7 +72,7 @@ async function command(input,{cwd,able,approve,signal,godot,find,env=process.env
   if(!PROGRAMS.includes(program))no('Only these programs can be started: '+PROGRAMS.join(', ')+'.');
   if(args.length>60||args.some(a=>typeof a!=='string'||a.length>2000||a.includes('\0')))no('Give the arguments as a list of short texts.');
   const line=shown(program,args);if(program==='git'&&risky(line,cwd))no('Git can only be used to look: status, diff, log and show.');
-  const found=findProgram(program,{godot,find});if(!found)no(program+' was not found on this PC.');
+  const found=findProgram(program,{godot:program==='godot'&&typeof godot==='function'?await godot():godot,find});if(!found)no(program+' was not found on this PC.');
   const always=risky(line,cwd)||args.some(a=>INLINE.test(a));
   if(able.commands!=='auto'||always){const a=await approve({what:'run a command',text:line,note:text(input.why,200),again:'local '+line,always});if(signal.aborted)return '';if(!a.ok)return 'The person said no to this command.'+(a.note?' They wrote: '+a.note:'')+' Do not try it again in another form.';}
   const clean=Object.fromEntries(Object.entries(withoutGitHub(env,path.join(cwd,'.no-github'))).filter(([k])=>!/KEY(?!_0$)|TOKEN|SECRET|PASSWORD|CREDENTIAL|^NODE_TEST_CONTEXT$/i.test(k)));
@@ -92,9 +92,11 @@ export function toolList(edit,commands){
       tool('delete_file','Delete one file.',{path:str('The file')},['path'])]:[]),
     ...(commands?[tool('run_command','Run one program in the project folder, for example its tests. No shell, pipes or redirects.',{program:{type:'string',enum:[...PROGRAMS]},args:{type:'array',items:{type:'string'},description:'Each argument on its own'},why:str('Why you need it, in a few words')},['program','args'])]:[])];
 }
+// Windows can name one folder in two ways (RUNNER~1 and runneradmin), so a closed folder counts under both.
+const bothNames=async(list=[])=>[...new Set([...list,...await Promise.all(list.map(p=>realpath(p).catch(()=>p)))])];
 // Carries out one step. A step that cannot be done is told to the model, so it can try something else.
 export async function doStep(name,input,o){
-  const {cwd,edit=false,all=false,closed=[],before=async()=>{},after=async()=>{},signal={aborted:false}}=o,reach={all,closed},i=input&&typeof input==='object'?input:{};
+  const {cwd,edit=false,all=false,before=async()=>{},after=async()=>{},signal={aborted:false}}=o,closed=await bothNames(o.closed),reach={all,closed},i=input&&typeof input==='object'?input:{};
   if(name==='list_files'){
     const at=await inside(cwd,i.folder,reach),base=await realpath(cwd),found=[];await walk(at.full,base,found,signal,{n:0,closed});const want=text(i.contains,200).toLowerCase().replace(/^\*+/,''),list=found.filter(f=>f.toLowerCase().includes(want));
     return list.length?clip(list.slice(0,400).join('\n'))+(list.length>400?'\n['+(list.length-400)+' more. Name a folder or use contains.]':''):'No files found.';
