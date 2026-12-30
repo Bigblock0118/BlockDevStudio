@@ -95,9 +95,11 @@ export function approvalProblem(task,check,kind){
   if(!w.head||!w.autoReview||!check||check.id!==w.autoReview||check.checkOf!==task.id||check.projectId!==task.projectId||check.checked!==w.head)return 'Ask another agent to check this version.';
   if(task.status!=='review'||check.status!=='completed')return 'The work or its check did not finish successfully.';
   if(!['claude','codex'].includes(task.provider)||!['claude','codex'].includes(check.provider)||check.provider===task.provider)return 'A different agent must check this change.';
-  if(typeof check.answer!=='string')return 'The checker gave no answer.';
-  if(/^needs work\b/i.test(check.answer.trim()))return 'The checker requested corrections.';
-  if(!/^looks good\.?$/i.test(check.answer.trim()))return 'The checker did not clearly approve this change.';
+  // Codex includes progress messages in the transcript. Only its last completed message is a verdict.
+  const answer=check.provider==='codex'?check.lastMessage:check.answer;
+  if(typeof answer!=='string')return 'The checker gave no answer.';
+  if(/^needs work\b/i.test(answer.trim()))return 'The checker requested corrections.';
+  if(!/^looks good\.?$/i.test(answer.trim()))return 'The checker did not clearly approve this change.';
   if(w.check&&w.check.ok!==true)return 'The project check did not pass.';
   if(kind&&w.check?.kind!==kind)return 'Run the project check for this version first.';
   return '';

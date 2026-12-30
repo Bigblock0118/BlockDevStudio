@@ -50,6 +50,11 @@ const maker=work=>({id:'m',provider:'codex',projectId:'p',title:'Speed',status:'
 const approval={id:'c',checkOf:'m',projectId:'p',checked:'rev',provider:'claude',status:'completed',answer:'Looks good.'};
 test('automatic additions require independent approval of the current revision and passing tests',()=>{
   const t=maker({head:'rev'});
+  const claude={...t,provider:'claude'},codex={...approval,provider:'codex',answer:'Reading files\nlooks good'};
+  assert.equal(approvalProblem(claude,{...codex,lastMessage:'looks good'}),'');
+  assert.match(approvalProblem(claude,{...codex,lastMessage:'needs work'}),/corrections/);
+  assert.match(approvalProblem(claude,{...codex,lastMessage:'Uncertain\nlooks good'}),/clearly/);
+  assert.match(approvalProblem(claude,{...codex,answer:'looks good'}),/no answer/);
   assert.match(approvalProblem(t,null),/Ask another/);
   for(const [fields,reason] of [
     [{answer:'needs work\nFix speed'},/corrections/],[{status:'failed'},/finish/],[{status:'waiting'},/finish/],
@@ -79,7 +84,7 @@ test('approved changes respect opt-in, local work and conflicts, record attribut
     w.autoReview=check.id;await writeFile(file,'speed = 3\n');g('commit','-qam','other change');
     assert.equal(await add(),false);assert.match(w.autoReason,/same places/);assert.equal(w.state,'review');assert.equal(t.autoAdds.length,1);
     assert.equal(await readFile(file,'utf8'),'speed = 3\n');
-  }finally{await rm(tmp,{recursive:true,force:true});}
+  }finally{await rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
 });
 test('a try-out uses fixed commands and hands over no keys',async()=>{
   const tmp=await mkdtemp(path.join(os.tmpdir(),'forge-try-'));
@@ -91,9 +96,63 @@ test('a try-out uses fixed commands and hands over no keys',async()=>{
     assert.deepEqual(tryCommands('godot','G','D').map(c=>c.args),[['--headless','--path','D','--import'],['--headless','--path','D','--quit-after','300']]);assert.deepEqual(godotErrors('ok\nSCRIPT ERROR: bad\n  at: x\nERROR: y'),['SCRIPT ERROR: bad','ERROR: y']);
   }finally{await rm(tmp,{recursive:true,force:true});}
 });
+async function startTestServer(t,tmp,bin){
+    const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const url='http://127.0.0.1:'+port;
+    const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,LOCALAPPDATA:tmp,USERPROFILE:tmp,HOME:tmp,CODEX_HOME:tmp,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(tmp,'data'),PATH:bin+path.delimiter+process.env.PATH},stdio:['ignore','pipe','inherit']});t.after(async()=>{if(child&&child.exitCode===null){child.kill();await new Promise(r=>child.once('close',r));}});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
+    const {token}=await (await fetch(url+'/api/bootstrap')).json(),call=async(route,b,headers={})=>{const r=await fetch(url+route,{method:b?'POST':'GET',headers:{...headers,'X-Forge-Token':token,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return {status:r.status,...await r.json()};};
+    const find=async id=>(await call('/api/state')).state.tasks.find(t=>t.id===id),until=async(id,want)=>{let t;for(let i=0;i<80;i++){t=await find(id);if(t.status===want)return t;await new Promise(r=>setTimeout(r,100));}assert.fail(t.status+': '+t.log);};
+    return {call,until,url};
+}
+test('final Codex verdict controls automatic addition before the next queued task starts',async t=>{
+  const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-verdict-'))),bin=path.join(tmp,'bin'),data=path.join(tmp,'data');
+  try{
+    const {dir}=await repo(tmp),git=gitFor(gitExe,path.join(tmp,'none')),id='abcd1234-1234',project={id:'game',name:'Game',path:dir};
+    const work=await openCopy(git,dir,path.join(data,'work'),id);
+    await writeFile(path.join(work.dir,'player.gd'),'approved');await record(git,work);
+    const task={id,projectId:project.id,provider:'claude',title:'Speed',prompt:'Change speed',status:'review',edit:true,work};
+    await writeFile(path.join(data,'state.json'),JSON.stringify({projects:[project],tasks:[task]}));
+    // Use the supported npm launcher layout on Windows so no real provider is started.
+    await mkdir(bin);let entry=path.join(bin,'codex');
+    if(process.platform==='win32'){
+      const pkg=path.join(bin,'node_modules','@openai','codex');
+      await mkdir(path.join(pkg,'bin'),{recursive:true});await writeFile(entry+'.cmd','');
+      await writeFile(path.join(pkg,'package.json'),JSON.stringify({name:'@openai/codex',bin:{codex:'bin/codex.js'}}));
+      entry=path.join(pkg,'bin','codex.js');
+    }
+    await writeFile(entry,`#!${process.execPath}
+const fs=require('fs'),path=require('path'),gate=path.join(process.env.FORGE_DATA_DIR,'release');
+if(process.argv[2]==='app-server')process.exit(1);
+const say=text=>console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}));
+let prompt='';process.stdin.on('data',c=>prompt+=c).on('end',()=>{
+    if(!prompt.includes('Check it independently'))return say(fs.readFileSync('player.gd','utf8'));
+    if(!prompt.includes('overrides the general instruction'))process.exit(2);
+    say('Reading the files');
+    if(!fs.existsSync(gate+'.ready')){fs.writeFileSync(gate+'.ready','');return say('needs work');}
+    const timer=setInterval(()=>{if(fs.existsSync(gate)){clearInterval(timer);say('looks good');}},20);
+    setTimeout(()=>process.exit(3),10000).unref();
+});
+`,{mode:0o755});
+    const {call,until,url}=await startTestServer(t,tmp,bin);
+    const route='/api/projects/game/',setting={enabled:true,path:dir,confirm:true};
+    assert.equal((await call(route+'auto-add',setting)).status,403);
+    await call(route+'update',{autoAdd:true});
+    assert.equal((await call('/api/state')).state.projects[0].autoAdd,undefined);
+    assert.equal((await call(route+'auto-add',setting,{Origin:url,'Sec-Fetch-Site':'same-origin'})).status,200);
+    const review=()=>call('/api/tasks/'+id+'/changes/check',{confirm:true,provider:'codex'});
+    const first=await review();assert.equal((await until(first.id,'completed')).answer,'Reading the files\nneeds work');
+    assert.match((await until(id,'review')).work.autoReason,/corrections/);
+    const second=await review();assert.equal(second.status,201);
+    const next=await call('/api/tasks',{projectId:'game',title:'Next',prompt:'Read speed',provider:'codex'});
+    await call('/api/tasks/'+next.id+'/run',{confirm:true});
+    assert.ok((await until(next.id,'queued')).go);
+    await writeFile(path.join(data,'release'),'');
+    assert.equal((await until(next.id,'completed')).answer,'approved');
+    const done=await until(id,'completed');assert.equal(done.work.state,'added');assert.equal(done.autoAdds[0].check,second.id);
+  }finally{t.after(()=>rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200}));}
+});
 test('the app runs an edit task in a copy, takes feedback, and adds or throws away',async t=>{
   if(process.platform==='win32'){t.skip('POSIX mock executable');return;}
-  const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-edit-'))),bin=path.join(tmp,'bin');await mkdir(bin);let child;
+  const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-edit-'))),bin=path.join(tmp,'bin');await mkdir(bin);
   try{
     const {dir,g}=await repo(tmp),session='0a1b2c3d-1111-4222-8333-444455556666';
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
@@ -107,10 +166,8 @@ else if(p.includes('Check it independently')){if(write||!p.includes('+speed = 7'
 else if(write&&p.includes('EDIT'))fs.writeFileSync('player.gd','speed = 9\\njump = 2\\n');
 out('Done in '+process.cwd());});
 `,{mode:0o755});
-    const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const url='http://127.0.0.1:'+port;
-    child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(tmp,'data'),PATH:bin+path.delimiter+process.env.PATH},stdio:['ignore','pipe','inherit']});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
-    const {token}=await (await fetch(url+'/api/bootstrap')).json(),call=async(route,b)=>{const r=await fetch(url+route,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return {status:r.status,...await r.json()};};
-    const p=await call('/api/projects',{name:'Game',path:dir}),find=async id=>(await call('/api/state')).state.tasks.find(t=>t.id===id),until=async(id,want)=>{let t;for(let i=0;i<80;i++){t=await find(id);if(t.status===want)return t;await new Promise(r=>setTimeout(r,100));}assert.fail(t.status+': '+t.log);};
+    const {call,until}=await startTestServer(t,tmp,bin);
+    const p=await call('/api/projects',{name:'Game',path:dir});
     assert.equal((await call('/api/projects/'+p.id+'/auto-add',{enabled:true,path:dir,confirm:true})).status,403);
     await call('/api/projects/'+p.id+'/update',{autoAdd:true});
     assert.equal((await call('/api/state')).state.projects.find(x=>x.id===p.id).autoAdd,undefined);
@@ -135,5 +192,5 @@ out('Done in '+process.cwd());});
     // Two started in the same moment: one runs, the other waits for its turn.
     const pair=[];for(const n of [1,2])pair.push((await call('/api/tasks',{title:'P'+n,prompt:'plain look',provider:'codex',projectId:p.id})).id);assert.deepEqual((await Promise.all(pair.map(id=>call('/api/tasks/'+id+'/run',{confirm:true})))).map(r=>r.status),[200,200]);for(const id of pair)await until(id,'completed');
     const look=await until(await make('plain look',false),'completed');assert.equal(look.work,undefined);
-  }finally{if(child&&child.exitCode===null){child.kill();await new Promise(r=>child.once('close',r));}await rm(tmp,{recursive:true,force:true});}
+  }finally{t.after(()=>rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200}));}
 });
