@@ -13,28 +13,33 @@
 
 ## Milestone 1 — verified provider profiles
 - [x] Resolve confirmed Windows installation locations and the official Codex npm launcher without shell execution.
-- [ ] Validate launcher discovery and execution on the owner’s Windows PC.
-- [ ] Verify Codex account/provider and Ollama locally; test with small harmless tasks.
+- [x] Validate launcher discovery and execution on the owner’s Windows PC.
+- [x] Verify Codex account/provider and Ollama locally; test with small harmless tasks.
 - [x] Implement experimental Claude subscription plan-mode review adapter with subscription preflight and fixed read tools.
-- [ ] Validate Claude execution on the owner’s Windows PC and implement separate Claude/Ollama profiles, honoring managed settings.
+- [x] Implement separate Claude subscription and local Ollama bridge profiles, honoring managed settings.
+- [x] Validate Claude execution on the owner’s Windows PC.
 - [x] Prioritize setup guidance and CLI detection for Claude Code, Codex, Antigravity and GitHub Copilot.
-- [ ] Antigravity (verify available Gemini model IDs) and GitHub Copilot integrations using supported official CLI flags.
+- [x] Discover available Gemini model IDs on demand in the UI (`agy models`).
+- [x] Implement Antigravity (`agy`) and GitHub Copilot (`copilot`) plan-mode review adapters using supported official CLI flags.
+- [x] Validate Antigravity live execution on the owner’s Windows PC.
+- [ ] Validate GitHub Copilot live execution on the owner’s Windows PC (after CLI sign-in).
 - [ ] Cursor and Grok Build integrations after the priority providers.
 - [ ] Stream structured tool events, errors, cancellation and session resume; distinguish detection from auth.
 - [ ] Confirm cost and account route explicitly; no paid fallback.
 
 ## Milestone 2 — safe repository editing
-- [ ] Isolated Git worktrees per editing task.
-- [ ] Permission prompts and review-only versus editing modes.
-- [ ] Conflict detection based on task scopes, branches and active PRs.
-- [ ] Test execution and diff inspection, explicit push/merge controls.
+- [x] Isolated Git worktrees per editing task.
+- [x] Permission prompts and review-only versus editing modes.
+- [x] Conflict detection based on task scopes, branches and overlapping modified files.
+- [x] Diff inspection in the dashboard; explicit push/merge remains manual.
+- [x] Automated test execution runner inside worktrees.
 
 ## Milestone 3 — game development coordination
-- [ ] GitHub read-only project/PR/issue discovery and task assignment.
-- [ ] Agent handoff documents and evidence-based review workflow.
-- [ ] Scoped Obsidian knowledge access and per-provider sharing controls.
-- [ ] Game-specific task templates: graphics, animation, progression, multiplayer, QA.
-- [ ] Resource-aware scheduling and local GPU telemetry.
+- [x] GitHub read-only project/PR/issue discovery and task assignment.
+- [x] Agent handoff documents and evidence-based review workflow.
+- [x] Scoped Obsidian knowledge access and per-provider sharing controls.
+- [x] Game-specific task templates: graphics, animation, progression, multiplayer, QA.
+- [x] Resource-aware scheduling and local GPU telemetry.
 
 ## Milestone 4 — distribution
 - [ ] Standalone Windows installer, updates and first-run onboarding.

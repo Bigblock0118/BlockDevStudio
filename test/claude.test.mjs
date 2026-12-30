@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {subscriptionStatus,hasAlternateRoute,reviewArgs,checkClaudeSubscription} from '../claude.mjs';
+import {subscriptionStatus,hasAlternateRoute,reviewArgs,editArgs,buildClaudeArgs,buildClaudeOllamaEnv,checkClaudeSubscription} from '../claude.mjs';
 
 test('Claude subscription preflight fails closed for missing, API, local, and third-party routes',async()=>{
   const status={loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',subscriptionType:'pro'};
@@ -22,4 +22,18 @@ test('Claude review uses only fixed read-only flags and disables external tool r
   assert.ok(reviewArgs.includes('--safe-mode'));
   assert.ok(reviewArgs.includes('--strict-mcp-config'));
   assert.ok(!reviewArgs.includes('--dangerously-skip-permissions'));
+});
+test('Claude edit args allow Edit/Write in isolated worktrees while blocking MCP and bash',()=>{
+  assert.equal(editArgs[editArgs.indexOf('--permission-mode')+1],'acceptEdits');
+  assert.equal(editArgs[editArgs.indexOf('--tools')+1],'Read,Glob,Grep,Edit,Write');
+  assert.equal(editArgs[editArgs.indexOf('--disallowedTools')+1],'mcp__*');
+  assert.ok(!editArgs.includes('--dangerously-skip-permissions'));
+  assert.deepEqual(buildClaudeArgs({mode:'edit',model:'qwen3:8b'}).slice(-2),['--model','qwen3:8b']);
+});
+test('Claude Ollama profile clears cloud credentials and points only to local Ollama',()=>{
+  const env=buildClaudeOllamaEnv({PATH:'x',ANTHROPIC_API_KEY:'secret',CLAUDE_CODE_USE_BEDROCK:'1'},'http://127.0.0.1:11434');
+  assert.equal(env.ANTHROPIC_BASE_URL,'http://127.0.0.1:11434');
+  assert.equal(env.ANTHROPIC_AUTH_TOKEN,'ollama');
+  assert.equal(env.ANTHROPIC_API_KEY,'');
+  assert.equal(env.CLAUDE_CODE_USE_BEDROCK,undefined);
 });

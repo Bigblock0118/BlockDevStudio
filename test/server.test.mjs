@@ -96,7 +96,7 @@ test('Ollama discovery and stream completion via mock local endpoint', async t=>
       assert.equal(provider.ready,false);
       assert.equal(provider.authentication,'unverified');
     }
-    for(const id of ['gemini','copilot']){
+    for(const id of ['cursor','grok']){
       assert.equal((await req('/api/tasks','POST',{title:'Not enabled',prompt:'Review',provider:id})).status,400);
     }
     const task=await (await req('/api/tasks','POST',{title:'Mock Ollama',prompt:'Hello',provider:'ollama',model:'mock:9b'})).json();
@@ -148,7 +148,7 @@ test('priority provider setup instructions and Copilot discovery',async()=>{
     assert.match(p.setup.docs,/^https:\/\//);
   }
   const copilot=providers.find(p=>p.id==='copilot');
-  assert.equal(copilot.runnable,false);
+  assert.equal(copilot.runnable,true);
   const dir=await mkdtemp(path.join(os.tmpdir(),'forge-copilot-'));
   try{
     const file=path.join(dir,'copilot'+(process.platform==='win32'?'.exe':''));
