@@ -35,6 +35,7 @@
 - [x] Isolated Git worktrees per editing task. Tried with real Claude and Codex on Windows.
 - [x] Review-only by default, with a separate choice to allow changes for one task.
 - [x] Choose per agent what may be posted on GitHub: never, ask first, or by itself.
+- [x] Let an agent repair, look over and merge pull requests, with a choice per agent and a switch per project. Not yet tried on the real GitHub.
 - [x] Warn when cards, agents' changes, unsaved changes and open pull requests touch the same files or systems.
 - [ ] Test execution and diff inspection, explicit push/merge controls.
 
