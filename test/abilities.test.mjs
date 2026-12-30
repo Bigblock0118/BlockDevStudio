@@ -9,12 +9,12 @@ import {abilitiesFor,abilityArgs,risky,weigh,withoutGitHub} from '../abilities.m
 import {choices,setControl} from '../controls.mjs';
 
 const cwd=path.resolve('/work/copy'),all={commands:'auto',web:'auto',helpers:'auto',addons:'auto'};
-test('only Claude has these, asking first is the standard and reading tasks never get commands',async()=>{
-  const offered=await choices(async()=>[]);assert.deepEqual(offered.codex.able,[]);assert.equal(offered.claude.first.commands,'ask');
-  assert.equal(abilitiesFor({},'codex',{edit:true}),null);assert.equal(abilitiesFor({},'claude').commands,'never');assert.equal(abilitiesFor({},'claude',{edit:true}).commands,'ask');
+test('each agent has the abilities its program supports, and reading tasks never get commands',async()=>{
+  const offered=await choices(async()=>[]);for(const id of ['codex','gemini','copilot'])assert.deepEqual(offered[id].able,['commands','web','helpers']);assert.deepEqual(offered.ollama.able,[]);assert.deepEqual(offered.codex.levels.commands,['ask','auto']);assert.deepEqual([offered.codex.first.web,offered.codex.first.commands,offered.copilot.first.commands,offered.gemini.first.commands],['never','auto','ask','ask']);assert.equal(offered.claude.first.commands,'ask');
+  assert.equal(abilitiesFor({},'ollama',{edit:true}),null);assert.equal(abilitiesFor({codex:{able:{commands:'never'}}},'codex',{edit:true}).commands,'auto');assert.equal(abilitiesFor({},'copilot').commands,'never');assert.equal(abilitiesFor({},'claude').commands,'never');assert.equal(abilitiesFor({},'claude',{edit:true}).commands,'ask');
   let set={};for(const what of offered.claude.able)set=setControl(set,'claude',{able:{what,level:'never'}},offered);assert.equal(abilitiesFor(set,'claude',{edit:true}),null);
   assert.equal(setControl(set,'claude',{able:{what:'web',level:'ask'}},offered).claude.able.web,undefined);
-  for(const [id,a] of [['codex',{what:'web',level:'auto'}],['claude',{what:'merge',level:'auto'}],['claude',{what:'web',level:'yes'}]])assert.throws(()=>setControl({},id,{able:a},offered),/cannot be given/);
+  for(const [id,a] of [['codex',{what:'commands',level:'never'}],['copilot',{what:'addons',level:'ask'}],['ollama',{what:'web',level:'auto'}],['claude',{what:'merge',level:'auto'}],['claude',{what:'web',level:'yes'}]])assert.throws(()=>setControl({},id,{able:a},offered),/cannot be given/);
 });
 test('every step goes through this app, and your own setup loads only with add-ons',()=>{
   const plain=abilityArgs({...all,addons:'never',commands:'never'},true),full=abilityArgs(all,true);

@@ -21,7 +21,8 @@
 - [x] Prioritize setup guidance and CLI detection for Claude Code, Codex, Antigravity and GitHub Copilot.
 - [x] Read-only tasks for Gemini (Antigravity) and GitHub Copilot through their official CLIs. Tested with stand-ins only; not yet run with real accounts on Windows.
 - [x] Gemini and Copilot: model choice and chats. Tested with stand-ins only.
-- [ ] Gemini and Copilot: changing files in their own copy.
+- [x] Gemini, Copilot and Codex: changing files with a live yes or no, commands, web and subagents. Copilot and Codex were tried with the real programs on Linux and a stand-in model, Gemini with a stand-in only.
+- [ ] Try them with real accounts on Windows.
 - [x] Install, sign in and sign-in state for Grok Build, which now includes Cursor's agent.
 - [ ] Read-only tasks for Grok Build, with its usage and no paid use unless switched on.
 - [ ] Stream structured tool events, errors, cancellation and session resume; distinguish detection from auth.
@@ -50,7 +51,9 @@
 - [x] Ask an agent to design a room style or sky.
 - [x] Studio vault split by project, with only a project's own notes given to its agents.
 - [x] Test builds page: versions, checks, played marks, and one pull request for a build that works.
-- [ ] Validate the Test builds page against a live test branch; take one update back out from the page; tell the person when a new build is ready.
+- [ ] Validate the Test builds page against a live test branch; tell the person when a new build is ready.
+- [x] Playtest reports from each person, side by side.
+- [x] Take one update out of the test branch, or go back to an earlier build, and reverse either.
 - [x] Save test builds into one folder with a section per game, ready to sync.
 - [x] Rules page for shared files in every new studio vault.
 - [x] Shared task board with online status, kept in the studio vault. Not yet tried between two real computers.
@@ -64,6 +67,7 @@
 - [x] List of coding agents that could be added, with setup steps and plan links.
 - [x] Studio page: view and compare 3D models, images, audio and video.
 - [x] File library in the studio vault, listed for agents and able to supply files to their changes.
+- [x] Reviews for library files: approval, license, source, credits, and checks before a game uses them.
 - [x] Studio page: make 3D models with Meshy, with the cost shown first.
 - [x] Open installed game tools from projects, Studio files and Settings.
 - [ ] Studio page: make images, audio and video with connected tools, with the cost shown first.
@@ -74,6 +78,8 @@
 - [x] Claude: commands and tests, the web, subagents and add-ons, with a live yes or no for each step.
 - [x] Pictures and files in tasks and chats.
 - [x] Several agents at once, one to six.
+- [x] Run and test page: play a Godot game, live console, collected errors, its own tests by part or group, exports, and handing an error to an agent.
+- [ ] Run and test page, next part: a host and a guest at once for co-op, performance capture, and testing an agent’s copy with the full tests.
 - [x] Search across tasks, chats, notes and files from every page.
 - [x] Desktop notifications per kind: needs you, failed, finished, chat answers.
 - [ ] Search inside code files.

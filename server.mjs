@@ -1,22 +1,25 @@
 import http from 'node:http';
 import { readFile, writeFile, mkdir, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { unlinkSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import {runClaudeReview} from './claude.mjs';
+import {READ_RULES,runClaudeReview} from './claude.mjs';
+import {runLive} from './acp.mjs';
+import {codexAbilityArgs,runCodex} from './codex.mjs';
+import {ownHooks,projectHooks,savedYes} from './saved.mjs';
 import {killTree} from './processes.mjs';
 import {hide,reason} from './failures.mjs';
-import {fileList,paidRoute,plainPaths,runReviewer} from './reviewers.mjs';
+import {fileList,paidRoute,plainPaths,RULES,runReviewer} from './reviewers.mjs';
 import {ASK_RULES,isSession,parseAsk,replyPrompt} from './asks.mjs';
 import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
-import {canPost,choices,held,may,pickUse,setControl,useArgs,useFor} from './controls.mjs';
+import {canPost,choices,held,may,PERMISSIONS,pickUse,setControl,useArgs,useFor} from './controls.mjs';
 import {createPresence} from './presence.mjs';
 import {moving,next,note,passOn,readFlow,verdict,VERDICT_RULES} from './flow.mjs';
 import {outsideAgents} from './outside.mjs';
-import {abilitiesFor,abilityRules} from './abilities.mjs';
+import {abilitiesFor,abilityRules,ASKED_FIRST} from './abilities.mjs';
 import {claim,forget,packed,paths,receive,shownPicture,sweep} from './files.mjs';
 import {holdsKey,levelOf,needsFiles,parsePosts,post,postRules,POSTS} from './posting.mjs';
 import {readToolbox} from './toolbox.mjs';
@@ -28,18 +31,22 @@ import {findVaults,listVault,readNote,sendFile,vaultFile} from './vaults.mjs';
 import {listHistory,readHistory} from './history.mjs';
 import {tidy,untidy} from './cleanup.mjs';
 import {ADDED_RULE,bringFiles,libraryFor,openLibrary,readLibrary,saveToLibrary} from './library.mjs';
-import {chooseTool,findTools,launch,openTool,shownFile,TOOLS} from './tools.mjs';
+import {chooseTool,findTools,godotGap,launch,openTool,shownFile,TOOLS} from './tools.mjs';
+import {brief,createGodot,hasTemplates,readGame} from './godot.mjs';
 import {backUp,checkUpdate,fetchUpdate} from './updates.mjs';
 import {createMeshy} from './meshy.mjs';
-import {badName,keepNote,layOut,logBuild,notesFor,shareProject} from './hub.mjs';
+import {decide,inspect,LICENSES,STATUSES} from './assets.mjs';
+import {badName,keepNote,layOut,notesFor,shareProject} from './hub.mjs';
 import {checkFolder,saveBuild,saved} from './testfolder.mjs';
+import {AREAS,cleanAreas,cleanName,cleanReport,dropReport,readAreas,readReports,saveAreas,saveReport} from './playtests.mjs';
+import {plan,undo} from './rollback.mjs';
 import {BEAT,QUIET,beat,boardPlace,loose,moveBoard,newId,overlaps,readBoard,readPrs,readTeam,saveCard,teamFile} from './board.mjs';
 import {draftPr,gameFile,ghApi,makeBranch,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
 import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
 import {canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
 import {agentStates,findProjects,LOOKS,openTerminal,setCharacter,setLabel,setRooms} from './setup.mjs';
 import {findConnectors,freeSpace,marketPlugins,pulling,startPull,stopPull} from './finds.mjs';
-import {acquireLock,replaceFile} from './storage.mjs';
+import {acquireLock,releaseLock,replaceFile} from './storage.mjs';
 import { detect, findCommand, nativeExecutable, getModels, OLLAMA, resolveCodexLaunch,findProviderExecutable,providers } from './providers.mjs';
 const exec=promisify(execFile);
 const base=path.dirname(fileURLToPath(import.meta.url));
@@ -76,7 +83,7 @@ async function initialize() {
   await sweep(filesDir,JSON.stringify(state));
   await save();
 }
-process.on('exit',()=>{if(ownsLock){try{unlinkSync(lockFile);}catch(e){if(e.code!=='ENOENT')console.error('Could not clear instance lock:',e.message);}}});
+process.on('exit',()=>{if(ownsLock){try{releaseLock(lockFile,port);}catch(e){console.error('Could not clear instance lock:',e.message);}}});
 const now=()=>new Date().toISOString();
 function error(message,status=400){return Object.assign(new Error(message),{status});}
 function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
@@ -105,7 +112,7 @@ const running=new Map(),newRun=(id,more)=>({id,copy:null,activity:{kind:'think',
 const full=()=>running.size>=settings().together,inUse=id=>[...running.values()].some(r=>r.copy===id);
 const later=message=>Object.assign(error(message,409),{later:true}); // Not now, but it can start when another agent is done.
 const showBusy=()=>desktop?.postMessage({type:'busy',busy:running.size>0});
-const settings=()=>({together:Number.isInteger(state.settings?.together)?Math.min(6,Math.max(1,state.settings.together)):3,theme:['light','dark'].includes(state.settings?.theme)?state.settings.theme:'system',notify:state.settings?.notify!==false,notices:noticesOn(state.settings?.notices),next:state.settings?.next!==false,outside:state.settings?.outside!==false,around:state.settings?.around!==false});
+const settings=()=>({together:Number.isInteger(state.settings?.together)?Math.min(6,Math.max(1,state.settings.together)):3,theme:['light','dark'].includes(state.settings?.theme)?state.settings.theme:'system',notify:state.settings?.notify!==false,notices:noticesOn(state.settings?.notices),next:state.settings?.next!==false,outside:state.settings?.outside!==false,around:state.settings?.around!==false,approved:state.settings?.approved!==false});
 function tell(notice){const s=settings();if(notice&&s.notify&&s.notices[notice.kind])desktop?.postMessage({type:'notice',...notice});}
 // A step in the middle of a handoff is not told: flowTell speaks when the handoff ends or needs you.
 const midway=task=>task.status==='review'&&moving(task)||task.status==='completed'&&state.tasks.some(t=>t.id===task.checkOf&&moving(t)&&t.flow.checkId===task.id);
@@ -134,7 +141,7 @@ const hub=()=>state.vaults?.find(v=>v.id===state.hub)||null;
 // Notes for an agent: the Everyone folder plus this project's own folder. Solo projects get none.
 async function sharedNotes(project,about,edit=false){
   const vault=hub();if(!vault||!project?.notes)return null;
-  try{const notes=await notesFor(vault.path,project.notes,about),lib=await libraryFor(vault.path,project.notes,about,{edit});return {...notes,text:notes.text+lib.text,files:lib.count,dirs:lib.dirs};}catch{return {text:'',given:[],left:[],files:0,dirs:[],problem:true};}
+  try{const notes=await notesFor(vault.path,project.notes,about),lib=await libraryFor(vault.path,project.notes,about,{edit,onlyApproved:settings().approved});return {...notes,text:notes.text+lib.text,files:lib.count,dirs:lib.dirs};}catch{return {text:'',given:[],left:[],files:0,dirs:[],problem:true};}
 }
 // The folder behind "project/ID", "vault/ID" or "library/ID".
 async function shownFolder(from){
@@ -149,7 +156,7 @@ async function lookForUpdate(force){
   const found=await checkUpdate(gh,version);fresh={at:Date.now(),found};return found;
 }
 const updateView=f=>({version,installed,found:f?{newer:f.newer,version:f.version||'',at:f.at||'',notes:f.notes||'',size:f.file?.size||0,problem:f.problem||''}:null,fetching:fetching&&{percent:fetching.percent,error:fetching.error}});
-const inTheWay=()=>[...savings.values()].some(s=>!s.error)?'A test build is being saved. Update when it is done.':running.size?'An agent is working. Update when it is done.':trials.size?'A change is being tried. Update when that is done.':meshy?.busy()?'A Meshy model is being made. Update when it is done.':'';
+const inTheWay=()=>[...savings.values()].some(s=>!s.error)?'A test build is being saved. Update when it is done.':running.size?'An agent is working. Update when it is done.':trials.size?'A change is being tried. Update when that is done.':meshy?.busy()?'A Meshy model is being made. Update when it is done.':godot.busy()?'A game is running from the Run and test page. Update when it is done.':'';
 async function installUpdate(){
   if(!installed||!desktop)throw error('Only the installed desktop app can update itself.',409);if(fetching&&!fetching.error)throw error('The update is already on its way.',409);const wait=inTheWay();if(wait)throw error(wait,409);
   const me=fetching={percent:0,error:''};
@@ -231,6 +238,13 @@ async function buildSetup(p){
   return {repo,api:ghApi(gh),where:{branch:p.builds?.branch||'playtest',main:p.builds?.main||'main',need:p.builds?.need||null}};
 }
 async function testBranch(p){const s=await buildSetup(p),made=await makeBranch(s.api,s.repo,{branch:s.where.branch,main:p.builds?.main});p.builds={...p.builds,branch:made.branch,main:made.main};buildReads.delete(p.id);return {...made,repo:s.repo};}
+// Your own reports are kept here too. Everyone else's come from the studio vault, where each person has their own files.
+const undoing=new Set(),playVault=p=>hub()&&p.notes?hub().path:null;
+async function reportsOf(p,shas){
+  const root=playVault(p),kept=state.played?.[p.id]||{},{reports,people}=root?await readReports(root,p.notes,shas):{reports:[],people:[]},me=state.me,own=me?.name||'You';
+  const list=[...shas.filter(s=>kept[s]).map(s=>({sha:s,areas:{},...kept[s],name:own,mine:true})),...reports.filter(r=>!me||r.by!==me.id).map(({by,...r})=>r)];
+  return {list,people:[...new Set([...(me?.name?[me.name]:[]),...list.map(r=>r.name),...people])],areas:(root&&await readAreas(root,p.notes))||p.areas||AREAS,shared:!!root};
+}
 // Pages ask often, so one answer is shared for a short while.
 async function getBuilds(p,fresh=false){
   const old=buildReads.get(p.id);if(old&&(old.busy||(!fresh&&Date.now()-old.at<30e3)))return old.result;
@@ -285,6 +299,12 @@ const recordWork=(git,task)=>record(git,task.work,{who:NAMES[task.provider],titl
 async function settle(task){await withCopy(task,async git=>{await recordWork(git,task);if(!task.work.files)await closeWork(git,task,'none');});await save();}
 async function closeWork(git,task,state){await dropCopy(git,task.work);if(state!=='added')await dropBranch(git,task.work);task.work.state=state;}
 const trials=new Map();
+// ---- Playing, testing and exporting a Godot project from its page.
+const godot=createGodot({exports:path.join(dataDir,'exports')});
+const godotProgram=async()=>(await findTools({...state.tools,...(state.godot?{godot:state.godot}:{})})).find(t=>t.id==='godot')?.path||'';
+// Which version of the project is running, so a problem can be traced to it later.
+async function gameFacts(p){try{const git=await copyGit(),info=await gitInfo(p.path);if(!info.available)return {};return {branch:info.branch,commit:(await git.at(p.path,['rev-parse','--short','HEAD'])).out.trim(),unsaved:info.changed};}catch{return {};}}
+async function lastChanges(p,file){if(!/^res:\/\/[^\0]+$/.test(file||''))return [];try{return (await (await copyGit()).at(p.path,['log','-5','--format=%h %ad %s','--date=short','--',':(literal)'+file.slice(6)])).out.trim().split('\n').filter(Boolean).map(l=>l.slice(0,200));}catch{return [];}}
 async function trialTool(dir){const kind=await tryKind(dir);return {kind,executable:kind==='godot'?(state.godot||findCommand(['godot','godot4'])):kind?findCommand(['node']):null};}
 function append(task,chunk){task.log=(task.log+hide(chunk)).slice(-MAX_LOG);}
 // What the agent is doing now. Kept in memory only, never written to disk.
@@ -426,8 +446,6 @@ async function startTask(task){
   showBusy();if(task.card&&project&&!resume)cardStarted(task,project);
   void executeTask(task,project,exe,controller,resume);
 }
-// Codex may write in its own copy only: no network, no temporary folders, no other folders from its settings.
-const CODEX_EDIT=['workspace-write','-c','sandbox_workspace_write.network_access=false','-c','sandbox_workspace_write.writable_roots=[]','-c','sandbox_workspace_write.exclude_tmpdir_env_var=true','-c','sandbox_workspace_write.exclude_slash_tmp=true'];
 // A step that waits for your yes. It is kept in memory: if the app closes, the agent stops and nothing was allowed.
 function askStep(task,step,signal){
   const run=running.get(task.id);if(step.again&&run?.agreed.has(step.again))return Promise.resolve({ok:true});
@@ -439,17 +457,48 @@ function askStep(task,step,signal){
     tell(stepNotice(task,NAMES[task.provider],step));
   });
 }
+// Some abilities start without a question of their own. With "ask me", the person says yes or no before the agent starts.
+async function agreed(task,able,signal){
+  if(!able)return able;const out={...able};
+  for(const [w,what] of Object.entries(ASKED_FIRST[task.provider]||{}))if(out[w]==='ask')out[w]=(await askStep(task,{what,text:task.title,again:'start '+w},signal)).ok?'auto':'never';
+  return Object.values(out).some(v=>v!=='never')?out:null;
+}
+// Approvals saved in the agent's own program would skip this app, so the person sees them before the agent starts.
+async function savedCard(task,id,cwd,signal){
+  const project=state.projects.find(p=>p.id===task.projectId),saved=await savedYes(id,{places:[project?.path,task.work?.root,task.work?.dir,cwd].filter(Boolean)});delete task.trusts;if(!saved.list.length)return;
+  const a=await askStep(task,{what:'start, with these steps already allowed in '+NAMES[id]+' itself',text:saved.list.join('\n').slice(0,6000),note:'They run without asking here'+(id==='codex'?', also outside its sandbox':'')+'. To be asked, remove them from '+saved.file+' and start again.',again:'saved '+saved.list.join('\n'),always:true},signal);
+  if(!a.ok&&!signal.aborted)throw Error(NAMES[id]+' was not started, because steps are already allowed in its own settings. Remove them from '+saved.file+', then start the task again.');
+  task.trusts=true;
+}
+// Whether this agent can work with live questions here. A project's own hooks could answer them, so it may not change files then.
+async function canAsk(task,cwd,edit,signal){
+  if(!edit&&task.provider==='gemini')return false; // It reads a throwaway copy in its plan mode, as before.
+  const hooks=await projectHooks(task.provider,task.work?.dir||cwd,cwd);
+  if(hooks.length&&edit)throw Error(NAMES[task.provider]+' cannot change files in this project, because its hooks could answer questions meant for you: '+hooks.join(', ')+'. Use Claude or Codex here, or remove the hooks from the project.');
+  if(hooks.length){append(task,'This project has hooks for '+NAMES[task.provider]+', so it only reads, without the web or subagents.\n');return false;}
+  const own=await ownHooks(task.provider);if(own.length)append(task,'Your own '+NAMES[task.provider]+' hooks run too: '+own.join(', ')+'.\n');
+  if(edit)await savedCard(task,task.provider,cwd,signal);return !signal.aborted;
+}
 const carryOn=task=>task.ask.by?passOn(task.ask,task.reply):replyPrompt(task.ask.question,task.reply);
 // Runs one turn of one agent. A chat brings its own words. A task uses the review rules.
 async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,prompt='',files=false,messages=null,notes='',edit=false}){
   const added=await addedFiles(task,{chat,files,resume,cwd,edit}),extra=added?.text||'';if(added?.dir&&task.provider!=='gemini')dirs=[...dirs,added.dir];
   const pictures=(added?.pictures||[]).map(p=>p.name?path.join(filesDir,task.id,p.name):p),reply=resume&&!chat?extra+carryOn(task):'';
   const use=chat?useFor(control(task.provider)):task.ran||{}; // A task uses exactly what was checked and recorded when it started.
-  if(task.provider==='codex'){
-    const instruction=chat?extra+prompt:(resume?'':ASK_RULES+'\n\n')+(edit?EDIT_RULES:'Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.')+'\n\n'+(resume?reply:extra+notes+task.prompt);
+  // A plain chat and a check of another agent's change stay as they were: they only read.
+  let able=chat||task.checkOf?null:await agreed(task,abilitiesFor(state.settings?.agents,task.provider,{edit}),controller.signal);if(controller.signal.aborted)return;
+  if(edit&&task.provider!=='claude')able||={};
+  if(able&&!resume)notes=abilityRules(able,edit,task.provider)+'\n\n'+notes;
+  const live={able,use,pictures,resume:resume?task.session:null,session:id=>{task.session=id;},progress:m=>append(task,m),approve:step=>askStep(task,step,controller.signal),usage:u=>{if(u.total)task.usage=task.usageBefore;addUsage(task,u);}};
+  if(task.provider==='codex'&&edit){
+    await savedCard(task,'codex',cwd,controller.signal);
+    await runCodex(exe,cwd,EDIT_RULES+'\n\n'+(resume?reply:READ_RULES+ASK_RULES+'\n\n'+extra+notes+task.prompt),controller.signal,{...live,answer:m=>{task.answer=m.slice(-MAX_LOG);append(task,'Assistant response received.\n');},
+      item:(starts,i)=>{if(starts)codexActivity(task,i);else setActivity(task,'think');codexCrew(task,i);append(task,(starts?'item.started · ':'item.completed · ')+(i.type||'event')+'\n');},usage:u=>live.usage({...u,total:true})}); // Codex reports the whole conversation so far, not one turn.
+  } else if(task.provider==='codex'){
+    const instruction=chat?extra+prompt:(resume?'':ASK_RULES+'\n\n')+'Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.'+'\n\n'+(resume?reply:extra+notes+task.prompt);
     const shots=pictures.map(p=>'--image='+p);
     if(resume&&!isSession(task.session))throw Error('This Codex conversation cannot be continued.');
-    const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox',...(edit?CODEX_EDIT:['read-only']),...(chat?['--skip-git-repo-check']:[]),'--json',...useArgs('codex',use),...(resume?['resume',...shots,task.session]:shots),'-'],{cwd,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
+    const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox','read-only',...(chat?['--skip-git-repo-check']:[]),'--json',...useArgs('codex',use),...codexAbilityArgs(able),...(resume?['resume',...shots,task.session]:shots),'-'],{cwd,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
     child.stdin.on('error',()=>{});child.stdin.end(instruction);
     let buffer='',noise='',why='',failed=false;
     child.stdout.setEncoding('utf8');
@@ -476,13 +525,17 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
     if((code!==0||failed)&&!controller.signal.aborted)throw Error(reason('Codex',why)||code!==0&&reason('Codex',noise)||'Codex stopped before it was done'+(code?' (code '+code+')':'')+'. The technical log may say why.');
     if(!task.answer&&!controller.signal.aborted)throw Error('Codex finished without a response. Check its sign-in and the events above.');
   } else if(task.provider==='claude'){
-    const able=chat||task.checkOf?null:abilitiesFor(state.settings?.agents,'claude',{edit});if(able&&!resume)notes=abilityRules(able,edit)+'\n\n'+notes;
     await runClaudeReview(exe,cwd,chat?extra+prompt:resume?reply:extra+notes+task.prompt,controller.signal,{
       ...(chat?{intro:'',files}:{}),...(edit?{edit:EDIT_RULES}:{}),...(able?{able,roots:edit?added?.dir?[added.dir]:[]:dirs,approve:step=>askStep(task,step,controller.signal)}:{}),extra:[...useArgs('claude',use),...(edit?added?.dir?['--add-dir='+added.dir]:[]:dirs.map(d=>'--add-dir='+d))],pictures:added?.dir?[]:added?.pictures||[], // Never while it may edit: an added folder could then be changed.
       resume:resume?task.session:null,session:id=>{task.session=id;},
       progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u),crew:(id,change)=>setCrew(task,id,change),limit:noteClaudeLimit
     });
+  } else if(able&&reviewer(task.provider)&&await canAsk(task,cwd,edit,controller.signal)){
+    // Gemini has no tool that lists files, so it gets the names here too.
+    const words=resume?reply:(task.provider==='gemini'?await copyFiles(cwd):'')+extra+notes+task.prompt;
+    await runLive(task.provider,exe,cwd,edit?EDIT_RULES+'\n\n'+(resume?'':ASK_RULES+'\n\n')+words:(resume?'':RULES+ASK_RULES+'\n\n')+words,controller.signal,{...live,edit,roots:edit?added?.dir?[added.dir]:[]:dirs,trusted:!!task.trusts,
+      answer:m=>{task.answer=plainPaths(m,cwd).slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),crew:(id,change)=>setCrew(task,id,change)});
   } else if(reviewer(task.provider)){
     await runReviewer(task.provider,exe,cwd,chat?extra+prompt:resume?reply:(task.spare?await copyFiles(cwd):'')+extra+notes+task.prompt,controller.signal,{
       ...(chat?{intro:'',files}:{}),dirs,use,pictures,resume:resume?task.session:null,session:id=>{task.session=id;},progress:message=>append(task,message),answer:message=>{task.answer=(task.spare?plainPaths(message,cwd):message).slice(-MAX_LOG);},
@@ -509,7 +562,7 @@ const allFiles=t=>[...(t.files||[]),...(t.talk||[]).flatMap(q=>q.files||[]),...(
 async function addedFiles(task,{chat,files,resume,cwd,edit}){
   const all=allFiles(task),list=(chat?task.messages.filter(m=>m.from==='you').at(-1)?.files:resume?task.replyFiles:task.files)||[];if(!all.length)return null;
   if(task.provider==='ollama'||chat&&!files&&task.provider!=='gemini')return list.length?packed(filesDir,task.id,list):null;
-  const got=await paths(filesDir,task.id,list,task.provider==='gemini'?chat?geminiFiles(task):path.join(cwd,'added-files'):null,all);
+  const got=await paths(filesDir,task.id,list,task.provider==='gemini'&&(chat||!edit)?chat?geminiFiles(task):path.join(cwd,'added-files'):null,all);
   if(list.length&&task.provider==='gemini'&&got.pictures.length)got.text+='Look at the pictures with your view_file tool.\n\n';
   if(list.length&&edit)got.text+=ADDED_RULE;return got;
 }
@@ -530,7 +583,7 @@ async function executeTask(task,project,exe,controller,resume){
     }
     if(task.checkOf){const of=state.tasks.find(t=>t.id===task.checkOf);if(!of?.work)throw Error('That change is gone.');cwd=workDir(of);}
     // Gemini gets a throwaway copy, so your project is safe even if it writes a file.
-    if(task.provider==='gemini'){
+    if(task.provider==='gemini'&&!task.edit){
       const git=await copyGit();await dropSpare(git,task);task.spare=await openCopy(git,project.path,path.join(dataDir,'work'),task.id);await save();
       append(task,'Gemini reads a temporary copy of your last saved version.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
     }
@@ -547,7 +600,7 @@ async function executeTask(task,project,exe,controller,resume){
   finally{
     if(task.spare)try{await dropSpare(await copyGit(),task);}catch{append(task,'The temporary copy could not be removed yet. It is removed the next time BlockDevStudio starts.\n');}
     if(task.edit&&openWork(task)&&ended!=='waiting')try{
-      const vault=hub(),shares=vault&&project?.notes&&allowed(task.provider,'notes'),mine=allFiles(task).length?path.join(filesDir,task.id):null,got=shares||mine?await bringFiles(shares?vault.path:null,shares?project.notes:null,workDir(task),mine):null;
+      const vault=hub(),shares=vault&&project?.notes&&allowed(task.provider,'notes'),mine=allFiles(task).length?path.join(filesDir,task.id):null,got=shares||mine?await bringFiles(shares?vault.path:null,shares?project.notes:null,workDir(task),mine,{onlyApproved:settings().approved}):null;
       if(got){append(task,'Files asked for: '+got.done.length+(got.done.length===1?' file':' files')+' copied in.\n'+got.refused.map(r=>'Not copied: '+r+'\n').join(''));if(got.done.length)task.answer=(task.answer+'\n\nCopied into the project’s copy:\n'+got.done.map(d=>'- '+d).join('\n')).slice(-MAX_LOG);if(got.refused.length)task.answer=(task.answer+'\n\nNot copied in:\n'+got.refused.map(r=>'- '+r).join('\n')).slice(-MAX_LOG);}
       const git=await copyGit();await recordWork(git,task);
       if(!task.work.files){await closeWork(git,task,'none');append(task,'No files were changed.\n');}
@@ -724,7 +777,7 @@ async function doStep(chat,card){
 // Agents keep a conversation per folder, so chats about this project carry on from the saved words instead.
 function moveFolder(p,dir){
   for(const c of state.chats||[])if(c.place?.project===p.id){c.session=null;for(const k of c.messages.flatMap(m=>m.cards||[])){if(k.status==='open'&&['move_files','bin_files'].includes(k.do))k.status='skipped';if(k.undo?.moves)k.undo.at||=p.path;}}
-  p.path=dir;buildReads.delete(p.id);
+  p.path=dir;buildReads.delete(p.id);godot.forget(p.id);
 }
 async function undoStep(chat,card){
   if(card.undo?.tasks){const back=(state.cleared||[]).filter(t=>card.undo.tasks.includes(t.id));state.cleared=state.cleared.filter(t=>!back.includes(t));state.tasks=[...state.tasks,...back].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt));}
@@ -733,7 +786,8 @@ async function undoStep(chat,card){
   delete card.undo;return 'Put back.';
 }
 const staticRoutes={'/search.js':['search.js','text/javascript; charset=utf-8'],'/search.css':['search.css','text/css; charset=utf-8'],'/flow.js':['flow.js','text/javascript; charset=utf-8'],'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/attach.js':['attach.js','text/javascript; charset=utf-8'],'/steps.js':['steps.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
-for(const [name,type] of [['rooms.js','text/javascript'],['rooms.css','text/css']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];
+Object.assign(staticRoutes,{'/godot':['godot.html','text/html; charset=utf-8'],'/godot.css':['godot.css','text/css; charset=utf-8'],'/godot.js':['godot.js','text/javascript; charset=utf-8']});
+for(const [name,type] of [['rooms.js','text/javascript'],['rooms.css','text/css'],['review.js','text/javascript']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];
 Object.assign(staticRoutes,{'/board':['board.html','text/html; charset=utf-8'],'/board.css':['board.css','text/css; charset=utf-8'],'/board.js':['board.js','text/javascript; charset=utf-8']});
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -780,7 +834,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&route==='/api/settings/try-notice'){if(!desktop)throw error('Only the desktop app can send notifications.',409);desktop.postMessage({type:'notice',kind:'try',title:'Notifications work',question:'This is what one looks like. Press it to open the app.',to:'/settings#general',seen:[]});return json(res,200,{ok:true});}
     if(req.method==='GET'&&route==='/api/settings'){const found=findCommand(['godot','godot4']);return json(res,200,{...settings(),me:state.me||null,godot:state.godot||'',godotFound:!!(state.godot||found),dataDir,version,desktop:!!desktop});}
     if(req.method==='POST'&&route==='/api/settings'){
-      const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);for(const k of ['notify','next','outside','around'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}if(b.notices!==undefined){const list=Object.entries(b.notices||{});if(!list.every(([k,v])=>NOTICES.includes(k)&&typeof v==='boolean'))throw error('Choose on or off.');next.notices={...next.notices,...Object.fromEntries(list)};}if(b.together!==undefined){if(!Number.isInteger(b.together)||b.together<1||b.together>6)throw error('Choose 1 to 6 agents.');next.together=b.together;}
+      const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);for(const k of ['notify','next','outside','around','approved'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}if(b.notices!==undefined){const list=Object.entries(b.notices||{});if(!list.every(([k,v])=>NOTICES.includes(k)&&typeof v==='boolean'))throw error('Choose on or off.');next.notices={...next.notices,...Object.fromEntries(list)};}if(b.together!==undefined){if(!Number.isInteger(b.together)||b.together<1||b.together>6)throw error('Choose 1 to 6 agents.');next.together=b.together;}
       if(b.myName!==undefined){const name=textField(b.myName,60);state.me={...state.me,id:state.me?.id||newId(),name};}
       state.settings=next;await save();if(b.myName!==undefined||b.around!==undefined)void sayAround();desktop?.postMessage({type:'theme',theme:settings().theme});void startWaiting();return json(res,200,settings());
     }
@@ -830,14 +884,24 @@ const server=http.createServer(async(req,res)=>{
       await save();return json(res,200,{ok:true,notes:p.notes||null});
     }
     if(req.method==='POST'&&route==='/api/test-folder'){const b=await body(req);state.testFolder=b.path===''?'':await checkFolder(b.path);await save();return json(res,200,{folder:state.testFolder});}
-    const built=route.match(/^\/api\/projects\/([\w-]+)\/builds(?:\/(setup|played|pr|save|show|branch))?$/);
+    const built=route.match(/^\/api\/projects\/([\w-]+)\/builds(?:\/(setup|played|pr|save|show|branch|areas|undo))?$/);
     if(built){
       const p=state.projects.find(p=>p.id===built[1]);if(!p)throw error('Project not found',404);const marks=()=>state.played?.[p.id]||{};
-      if(req.method==='GET'&&!built[2]){const seen=await getBuilds(p,url.searchParams.has('fresh'));const at=state.testFolder||'',kept=await Promise.all(seen.builds.map(b=>at?saved(at,p.notes||p.name,b):null));return json(res,200,{...seen,folder:at,canShow:process.platform==='win32',builds:seen.builds.map((b,i)=>({...b,game:gameFile(b),saved:kept[i],saving:savings.get(b.sha)||null,played:marks()[b.sha]||null,...(b.state==='passed'&&b.total?{draft:draftPr(b,seen.updates)}:{})}))});}
+      if(req.method==='GET'&&!built[2]){const seen=await getBuilds(p,url.searchParams.has('fresh'));const said=await reportsOf(p,seen.builds.map(b=>b.sha)),at=state.testFolder||'',kept=await Promise.all(seen.builds.map(b=>at?saved(at,p.notes||p.name,b):null));return json(res,200,{...seen,me:state.me?.name||'',people:said.people,areas:said.areas,shared:said.shared,folder:at,canShow:process.platform==='win32',builds:seen.builds.map((b,i)=>({...b,game:gameFile(b),saved:kept[i],saving:savings.get(b.sha)||null,played:marks()[b.sha]||null,reports:said.list.filter(r=>r.sha===b.sha),...(b.state==='passed'&&b.total?{draft:draftPr(b,seen.updates,new Date(),said.list.filter(r=>r.sha===b.sha))}:{})}))});}
       if(req.method==='POST'&&built[2]){
         const b=await body(req);
         if(built[2]==='setup'){if(!goodBranch(b.branch)||!goodBranch(b.main)||b.branch===b.main)throw error('Use two different branch names.');const need=b.need===undefined?p.builds?.need:Array.isArray(b.need)&&b.need.length<=30&&b.need.every(n=>typeof n==='string'&&n.trim()&&n.length<=80)?b.need.map(n=>n.trim()):null;if(need===null)throw error('Those checks could not be read.');p.builds={branch:b.branch,main:b.main,...(need?{need}:{})};buildReads.delete(p.id);await save();return json(res,200,{ok:true});}
         if(built[2]==='branch'){if(b.confirm!==true)throw error('Confirm first.');const made=await testBranch(p);await save();return json(res,201,made);}
+        if(built[2]==='areas'){p.areas=cleanAreas(b.areas);if(!p.areas.length)throw error('List at least one thing to test.');const root=playVault(p);if(root)await saveAreas(root,p.notes,p.areas);await save();return json(res,200,{areas:p.areas});}
+        if(built[2]==='undo'){
+          if(b.confirm!==true)throw error('Confirm first.');if(undoing.has(p.id))throw error('The test branch is being changed right now.',409);undoing.add(p.id);
+          try{
+            const s=await buildSetup(p),seen=await getBuilds(p,true);if(!seen.exists)throw error('The test branch was not found.',404);if(b.head!==seen.head)throw error('Someone just added an update. Look once more.',409);
+            if(b.to&&['failed','running'].includes(seen.builds.find(x=>x.sha===b.to)?.state))throw error('The tests for that build have not passed, so pick another one.',409);
+            const step=plan(seen.updates,b.to?{to:b.to}:{out:b.out});if((await s.api('repos/'+s.repo)).default_branch===s.where.branch)throw error('This is the main branch of the repository, so it cannot be changed from here.',409);
+            const done=await undo(await copyGit(),p.path,{...s.where,head:seen.head,...step});buildReads.delete(p.id);return json(res,201,done);
+          }finally{undoing.delete(p.id);}
+        }
         const seen=await getBuilds(p),build=seen.builds.find(x=>x.sha===b.sha);if(!build)throw error('That build is no longer waiting.',404);
         if(built[2]==='show'){if(process.platform!=='win32')throw error('This works in Windows only.',409);const dir=state.testFolder&&await saved(state.testFolder,p.notes||p.name,build);if(!dir)throw error('That build is not in the folder any more.',404);await launch(path.join(process.env.SystemRoot||'C:\\Windows','explorer.exe'),[dir],dataDir);return json(res,200,{ok:true});}
         if(built[2]==='save'){
@@ -847,11 +911,30 @@ const server=http.createServer(async(req,res)=>{
           void saveBuild(findCommand(['gh']),s.repo,state.testFolder,p.notes||p.name,build,file,{progress:n=>{me.percent=n;}}).then(()=>savings.delete(b.sha),e=>{me.error=e.status?e.message:'The build could not be saved.';});return json(res,202,{ok:true});
         }
         if(built[2]==='played'){
-          const result=oneOf(b.result,['works','problem','clear']),note=typeof b.note==='string'?b.note.trim().slice(0,2000):'';if(result==='problem'&&!note)throw error('Say what went wrong.');
-          const all={...marks()};if(result==='clear')delete all[b.sha];else all[b.sha]={result,note,at:now()};(state.played||={})[p.id]=Object.fromEntries(Object.entries(all).slice(-200));await save();
-          let kept=null;if(result!=='clear'&&hub()&&p.notes)kept=await logBuild(hub().path,p.notes,now().slice(0,10)+' `'+b.sha.slice(0,9)+'` '+(result==='works'?'played and works':'has a problem')+(note?': '+note:'')).then(()=>true,()=>false);return json(res,200,{ok:true,kept});
+          const clear=b.result==='clear',report=clear?null:{...cleanReport(b),at:now()},root=playVault(p);
+          const me=b.name!==undefined?{id:state.me?.id||newId(),name:cleanName(b.name)}:state.me;if(!clear&&!me?.name)throw error('Write your name first, so your team can tell the reports apart.');
+          let kept=null;if(root&&me)kept=await (clear?dropReport(root,p.notes,build,me):saveReport(root,p.notes,build,report,me)).then(()=>true,e=>{if(e.status===409)throw e;return false;});
+          if(me){const fresh=me.name!==state.me?.name;state.me={...state.me,...me};if(fresh)void sayAround();}const all={...marks()};delete all[b.sha];if(!clear)all[b.sha]=report;(state.played||={})[p.id]=Object.fromEntries(Object.entries(all).slice(-200));await save();return json(res,200,{ok:true,kept});
         }
-        if(b.confirm!==true)throw error('Confirm first.');const s=await buildSetup(p),pr=await openPr(s.api,s.repo,s.where,b.sha,{title:textField(b.title,200),body:textField(b.body,60000)},marks()[b.sha]?.result==='works');buildReads.delete(p.id);return json(res,201,pr);
+        if(b.confirm!==true)throw error('Confirm first.');const bad=(await reportsOf(p,[b.sha])).list.filter(r=>!r.mine&&r.result==='problem');if(bad.length&&b.despite!==true)throw error(bad.map(r=>r.name).join(' and ')+' found a problem in this build. Look at the report first.',409);
+        const s=await buildSetup(p),pr=await openPr(s.api,s.repo,s.where,b.sha,{title:textField(b.title,200),body:textField(b.body,60000)},marks()[b.sha]?.result==='works');buildReads.delete(p.id);return json(res,201,pr);
+      }
+    }
+    const playing=route.match(/^\/api\/projects\/([\w-]+)\/godot(?:\/(run|stop|brief|skip|show))?$/);
+    if(playing){
+      const p=state.projects.find(p=>p.id===playing[1]),what=playing[2];if(!p)throw error('Project not found',404);
+      if(req.method==='GET'&&what==='run')return json(res,200,{run:godot.view(p.id,Number(url.searchParams.get('after'))||0)||null});
+      if(req.method==='GET'&&!what){const [game,exe]=await Promise.all([readGame(p.path),godotProgram()]);return json(res,200,{game,ready:!!exe,gap:game&&exe?await godotGap(p.path,exe):null,templates:game?.presets.length&&exe?await hasTemplates(exe):null,skip:p.godot?.skip||[],facts:game?await gameFacts(p):{},canShow:process.platform==='win32'});}
+      if(req.method==='POST'&&what){
+        const b=await body(req);
+        if(what==='stop'){godot.stop(p.id);return json(res,200,{ok:true});}
+        if(what==='skip'){if(!Array.isArray(b.skip)||b.skip.length>500||b.skip.some(s=>typeof s!=='string'||s.length>200))throw error('Those tests could not be read.');p.godot={...p.godot,skip:b.skip};await save();return json(res,200,{ok:true});}
+        if(what==='show'){if(process.platform!=='win32')throw error('This works in Windows only.',409);const dir=godot.run(p.id)?.made?.folder;if(!dir||!await stat(dir).catch(()=>null))throw error('That export is not there any more.',404);await launch(path.join(process.env.SystemRoot||'C:\\Windows','explorer.exe'),[dir],dataDir);return json(res,200,{ok:true});}
+        if(what==='brief'){const run=godot.run(p.id);if(!run||run.id!==b.run)throw error('That run is gone. Run it again first.',409);const e=run.errors.find(e=>e.id===b.error);return json(res,200,brief(run,{error:b.error||null,edit:b.edit===true},p,await lastChanges(p,e?.at?.file)));}
+        if(b.confirm!==true)throw error('Confirm first.');const list=v=>v===undefined?[]:Array.isArray(v)&&v.every(x=>typeof x==='string')?v:null;if(!list(b.tests)||!list(b.groups))throw error('Those tests could not be read.');
+        const exe=await godotProgram();if(!nativeExecutable(exe))throw error('Godot was not found. Open Settings, then Game tools, and say where it is.',409);
+        const gap=await godotGap(p.path,exe);if(gap&&b.agreed!==true)return json(res,200,{gap});
+        return json(res,202,{run:await godot.start(p,exe,{what:b.what,tests:list(b.tests),groups:list(b.groups),preset:b.preset,debug:b.debug},await gameFacts(p))});
       }
     }
     if(req.method==='GET'&&route==='/api/board')return json(res,200,await board());
@@ -866,9 +949,15 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&route==='/api/meshy/price')return json(res,200,await meshy.price(textField((await body(req)).prompt,800)));
     if(req.method==='POST'&&route==='/api/meshy/make'){const b=await body(req);if(b.confirm!==true)throw error('Agree to the cost first.');const name=textField(b.name,80);await openLibrary(...libraryPlace(b.to));return json(res,201,await meshy.start({quote:b.quote,credits:b.credits,name,to:b.to}));}
     const made=req.method==='POST'&&route.match(/^\/api\/meshy\/([\w-]+)\/(again|forget)$/);if(made){await meshy[made[2]](made[1]);return json(res,200,{ok:true});}
+    // One library file: what is known about it, and what a person decides.
+    const asset=req.method==='POST'&&route.match(/^\/api\/asset\/([\w-]+)(\/decide)?$/);
+    if(asset){
+      const b=await body(req),dir=await openLibrary(...libraryPlace(asset[1])),users=state.projects.filter(p=>asset[1]==='everyone'?p.notes:p.id===asset[1]),godot=(await Promise.all(users.map(p=>tryKind(p.path)))).includes('godot');
+      if(asset[2])await decide(dir,b.path,b,{godot});return json(res,200,{...await inspect(dir,b.path,users,{godot}),statuses:STATUSES,licenses:LICENSES});
+    }
     const lib=route.match(/^\/api\/library\/([\w-]+)$/);
     if(lib&&req.method==='POST'){const dir=await openLibrary(...libraryPlace(lib[1]));return json(res,200,{dir,...await readLibrary(dir)});}
-    if(lib&&req.method==='PUT'){const [root,project]=libraryPlace(lib[1]),q=k=>String(url.searchParams.get(k)||'').slice(0,2000);return json(res,201,await saveToLibrary(root,project,{name:q('name').slice(0,240),from:req,madeWith:q('with'),about:q('about')}));}
+    if(lib&&req.method==='PUT'){const [root,project]=libraryPlace(lib[1]),q=k=>String(url.searchParams.get(k)||'').slice(0,2000);return json(res,201,await saveToLibrary(root,project,{name:q('name').slice(0,240),from:req,madeWith:q('with'),about:q('about'),license:q('license'),source:q('source')}));}
     if(req.method==='GET'&&route==='/api/studio/items'){const [,kind,id]=String(url.searchParams.get('from')).match(/^(project|vault)\/([\w-]+)$/)||[],v=(kind==='project'?state.projects:kind==='vault'?state.vaults:null)?.find(v=>v.id===id);if(!v)throw error('Project or vault not found',404);return json(res,200,await listVault(v.path,{kinds:['model','picture','video','sound']}));}
     const vaultRoute=route.match(/^\/api\/vaults\/([\w-]+)\/(items|note|remove)$/);
     if(vaultRoute){
@@ -878,7 +967,7 @@ const server=http.createServer(async(req,res)=>{
       if(req.method==='POST'&&vaultRoute[2]==='remove'){if(state.hub===v.id)delete state.hub;state.vaults=state.vaults.filter(x=>x!==v);await save();return json(res,200,{ok:true});} // The folder stays.
     }
     if(req.method==='GET'&&['/api/chat-agents','/api/task-agents'].includes(route)){
-      const models=await getModels().catch(()=>[]),offered=await choices();return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(route==='/api/task-agents'?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.name+' (on this PC)'}))].filter(a=>route==='/api/task-agents'?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,edit:allowed(a.provider,'edit'),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))}));
+      const models=await getModels().catch(()=>[]),offered=await choices();return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(route==='/api/task-agents'&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.name+' (on this PC)'}))].filter(a=>route==='/api/task-agents'?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,edit:allowed(a.provider,'edit'),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))}));
     }
     if(req.method==='POST'&&route==='/api/chats'){
       const b=await body(req),role=oneOf(b.role,ROLES),provider=oneOf(b.provider,['claude','codex','gemini','copilot','ollama']),text=textField(b.text,24000);let place=null;
@@ -912,6 +1001,7 @@ const server=http.createServer(async(req,res)=>{
         if(state.projects.some(x=>x!==p&&x.path===dir))throw error('Another project already uses that folder.',409);
         if(state.tasks.some(t=>t.projectId===p.id&&(openWork(t)||['running','cancelling','waiting','answered'].includes(t.status)||t.status==='queued'&&t.go))||(state.chats||[]).some(c=>c.place?.project===p.id&&['running','queued'].includes(c.status)))throw error('An agent’s work on this project is still open. Finish it first, then change the folder.',409);
         if(state.chats?.some(c=>c.place?.project===p.id&&c.messages.some(m=>m.cards?.some(k=>k.status==='busy'))))throw error('Files in this project are being moved right now. Try again in a moment.',409);
+        if(godot.running(p.id))throw error('This game is running. Stop it first, then change the folder.',409);
         moved=dir;
       }
       if(change[2]==='update'){const next={...(b.name!==undefined?{name:textField(b.name,120)}:{}),...(b.style!==undefined?{style:oneOf(b.style,looksNow('styles'))}:{}),...(b.layout!==undefined?{layout:oneOf(b.layout,LOOKS.layouts)}:{})};Object.assign(p,next);if(next.layout&&p.rooms)p.rooms=setRooms(p.rooms,{rows:null},true);if(moved&&moved!==p.path)moveFolder(p,moved);}
@@ -921,7 +1011,8 @@ const server=http.createServer(async(req,res)=>{
         if(state.tasks.some(t=>t.projectId===p.id&&openWork(t)))throw error('This project still has an agent’s change that you have not added or thrown away.',409);
         if(state.tasks.some(t=>t.projectId===p.id&&['queued','running','cancelling','waiting','answered'].includes(t.status)))throw error('This project still has open tasks. Finish or delete them first.',409);
         for(const c of state.chats||[])if(c.place?.project===p.id&&running.has(c.id))throw error('An agent is talking about this project now. Stop it first.',409);
-        state.projects.splice(i,1); // The folder and finished tasks stay.
+        if(godot.running(p.id))throw error('This game is running. Stop it first.',409);
+        godot.forget(p.id);state.projects.splice(i,1); // The folder and finished tasks stay.
       }
       await save();return json(res,200,{ok:true});
     }
@@ -965,7 +1056,7 @@ const server=http.createServer(async(req,res)=>{
       if(b.provider!=='ollama'&&!state.projects.some(p=>p.id===b.projectId))throw error('Select a project.');
       const task={id:randomUUID(),title:textField(b.title,120),prompt:textField(b.prompt,24000),projectId:b.projectId||null,provider:b.provider,model:b.provider==='ollama'?textField(b.model,200):null,status:'queued',createdAt:now(),log:'',answer:'',...(b.edit===true?{edit:true}:{})};
       if(b.use&&b.provider!=='ollama'){const {model='',effort=''}=b.use,own=pickUse((await choices())[b.provider],{model:model||control(b.provider).model,effort});if(!model)delete own.model;if(own.model||own.effort)task.use=own;}
-      if(task.edit&&!['codex','claude'].includes(task.provider))throw error((NAMES[task.provider]||'A local model')+' cannot change files. Choose Claude or Codex.');
+      if(task.edit&&!PERMISSIONS.edit.includes(task.provider))throw error('A local model cannot change files. Choose another agent.');
       if(b.flow){if(!task.edit)throw error('Only a task that may change files can be handed on.');task.flow=readFlow(b.flow);const no=barred(task.flow.check,'check',task.projectId);if(no)throw error(no,403);}
       if(b.card!==undefined){const p=boardProject(b.projectId);if(!(await readBoard(boardOf(p),state.me?.id,boardCopy(p))).cards.some(c=>c.id===b.card))throw error('That card is no longer on the board.',404);task.card=b.card;}
       const bar=taskBar(task);if(bar)throw error(bar,403);const files=await claim(filesDir,b.files,task.id);if(files.length)task.files=files;state.tasks.unshift(task);await save();return json(res,201,task);
@@ -1004,7 +1095,7 @@ const server=http.createServer(async(req,res)=>{
         if(what==='discard'){need('open','review');await withCopy(task,async git=>{await closeWork(git,task,'discarded');task.status='cancelled';task.finishedAt=now();await save();});}
         if(['add','discard'].includes(what)&&task.flow){dropCheck(task);if(moving(task)||task.flow.state==='ask')stopFlow(task,'You decided before it was done.','off');await save();}
         if(what==='check'){
-          need('review');if(moving(task))throw error('This change is already being handed on. Stop that first.',409);const t=await newCheck(task,oneOf(b.provider,['claude','codex']));
+          need('review');if(moving(task))throw error('This change is already being handed on. Stop that first.',409);const t=await newCheck(task,oneOf(b.provider,PERMISSIONS.check));
           state.tasks.unshift(t);await startOrLine(t);return json(res,201,{id:t.id});
         }
         if(what==='try'){
@@ -1079,7 +1170,7 @@ server.on('error',e=>{
   if(server.listening)server.close();
 });
 server.listen(port,host,async()=>{
-  try {await initialize();meshy=createMeshy({dir:path.join(dataDir,'meshy'),jobs:state.makes||=[],save,keep:(job,from)=>{const [root,project]=libraryPlace(job.to);return saveToLibrary(root,project,{name:job.name+'.glb',from,madeWith:'Meshy, for '+job.credits+' credits',about:'Asked for: '+job.prompt});}});if(state.makes.length)await meshy.resume();ready=true;void sayAround();}
+  try {await initialize();meshy=createMeshy({dir:path.join(dataDir,'meshy'),jobs:state.makes||=[],save,keep:(job,from)=>{const [root,project]=libraryPlace(job.to);return saveToLibrary(root,project,{name:job.name+'.glb',from,madeWith:'Meshy, for '+job.credits+' credits',source:'Meshy',about:'Asked for: '+job.prompt});}});if(state.makes.length)await meshy.resume();ready=true;void sayAround();}
   catch(e){console.error('BlockDevStudio could not start: '+e.message);process.exitCode=1;server.close();return;}
   desktop?.postMessage({type:'ready',theme:settings().theme});
   console.log('BlockDevStudio: '+origin+'\nKeep this terminal open. Press Ctrl+C to stop.');
@@ -1087,6 +1178,6 @@ server.listen(port,host,async()=>{
 });
 // Tells the others at once that this computer is leaving.
 function sayBye(){const v=hub(),me=state.me;if(v&&me?.told)try{const f=teamFile(v.path,me.id),r=JSON.parse(readFileSync(f,'utf8'));writeFileSync(f,JSON.stringify({...r,at:now(),off:true,work:[],edits:[]}));}catch{}}
-function shutdown(){sayBye();meshy?.stop();for(const r of running.values())r.controller.abort();for(const t of trials.values())t.abort();presence.stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();}
+function shutdown(){sayBye();meshy?.stop();for(const r of running.values())r.controller.abort();for(const t of trials.values())t.abort();godot.stopAll();presence.stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();}
 for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.on(sig,shutdown);
 desktop?.on('message',e=>{if(e.data==='stop')shutdown();if(e.data?.type==='picked')picking?.(typeof e.data.path==='string'?e.data.path:'');});

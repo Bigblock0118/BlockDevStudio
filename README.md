@@ -84,12 +84,20 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 - Commands cannot use your GitHub sign-in, and GitHub connectors can only read. Posting goes through the choices above.
 - A task does not start with add-ons on if your Claude Code settings name a key or another provider.
 
+**What Codex, Copilot and Gemini may do while they work.** The same table has a column for each. They have no choice for add-ons.
+- **Codex** keeps its own sandbox: commands can write only in its copy and have no internet. *By itself* is its standard for commands, and it asks you before one leaves the sandbox. With *Ask me* it asks before every command that does more than look. It cannot ask before each web search, so its web access starts as *Never*, and *Ask at the start* asks once per task.
+- **Copilot** asks before each command and each web page. Commands run as you, without a sandbox. It opens pages but has no search. Its subagents are asked about once, at the start.
+- **Gemini** works this way only in a task that may change files, with its own sandbox on. A task that only reads stays as it was, without commands, web or subagents. This has not been run with the real program yet.
+- If steps are already allowed for good in the agent's own program, they would run without asking here. The app shows them to you before a task that changes files starts. Codex's rules also count in its read-only tasks, where they are not shown.
+- Copilot and Gemini do not change files in a project that brings its own hooks for them, because a hook can answer in your place.
+- Copilot needs its own sign-in (`copilot login`). A sign-in that comes only from the GitHub CLI does not count, since agents get no access to that.
+
 Claude tasks do not load a project's `CLAUDE.md` by themselves, so each task tells Claude to read `CLAUDE.md` and `AGENTS.md` first.
 
 ## Pictures and files
 **+ Add pictures or files** is on the home page, in every chat, where you answer an agent, and where you send a change back. You can also paste a picture, or drop files on the text box. Pictures show as small previews. Click one to see it larger. Up to 10 files of 25 MB each.
 - They are copied into the data folder (`files`), given only to the agent of that task or chat, and deleted with it. What the agent looks at goes to its maker, like the rest of the task.
-- In a task, Claude, Codex and Copilot open them there, and Gemini gets them in its temporary copy. An agent that changes files can also put them into its copy of the project, and you see that with its other changes.
+- In a task, Claude, Codex and Copilot open them there, and Gemini gets them in its temporary copy, or opens them there when it may change files. An agent that changes files can also put them into its copy of the project, and you see that with its other changes.
 - In a plain chat, text files go into the message, and the agent gets the pictures. A local model has to be one that can see.
 
 ## Letting an agent change files
@@ -172,17 +180,34 @@ A new studio vault starts with `Everyone/Rules for shared files.md`: where thing
 Notes in a folder named `Reference` are for people, and ones in `Archive` are out of date: the app hands neither to agents. One vault can be the studio vault, shared by several projects. It has an `Everyone` folder and a folder per project under `Projects`. Choose the projects that share it on the Vaults page. A task or a project chat is then given the notes in `Everyone` and in its own project's folder, up to about 40,000 characters, with the most related notes first. The task shows which notes it was given. This decides what an agent is handed; it does not stop a read-only agent from opening other files on the computer. A finished answer can be kept as a new note, and existing notes are never replaced.
 
 ## Test builds page
-Watches a shared test branch (`playtest` unless changed) of a project hosted on GitHub. It lists each tested version, its updates and who added them, its check results and its download. Mark a build as working or as having a problem; the mark is also added to `Test builds.md` in the studio vault. Reading uses the official GitHub CLI (`gh`) with its own sign-in.
+Watches a shared test branch (`playtest` unless changed) of a project hosted on GitHub. It lists each tested version, its updates and who added them, its check results and its download. Reading uses the official GitHub CLI (`gh`) with its own sign-in.
 
-For a build that passed its checks and was marked as working, **Open one pull request** shows the text first. After you confirm, it creates a `test-build/...` branch at exactly that version and opens one pull request. Nothing is merged. It does not add updates to the test branch or take updates out.
+For a build that passed its checks and was marked as working, **Open one pull request** shows the text first. After you confirm, it creates a `test-build/...` branch at exactly that version and opens one pull request. Nothing is merged. If someone else reported a problem in that build, the text says so before you go on.
+
+**Playtest reports.** Each person writes their own report for a build: whether it works, how each thing to test went, and a note. The page shows one column per tester. When the project shares notes, reports are kept in the studio vault under `Projects/<project>/Playtests`, one file per person per build, so two synced computers never write the same file. Your name is asked for once and can be changed in **Settings, General**. The list of things to test is under **Branches, checks and what to test**, and in `What to test.md` beside the reports. Agents are not handed these files. The older `Test builds.md` list is no longer added to.
+
+**Going back.** **Take out** removes one update from the test branch and keeps everything else. **Go back to this build** removes every update after a build. **Put back** or **Undo** reverses either one. Each asks first, then adds one new version to the test branch with Git and your own sign-in: nothing is erased or force-pushed, the main branch is not touched, and what came from the main version always stays. If newer updates changed the same places, nothing happens and the files are named. This needs Git 2.40 or newer. Merging a taken-out branch again does not bring its update back, so use **Put back**, and do that before the test build goes to the main branch, because the page lists only what is not on main yet.
 
 **Making the branch.** Adding a project from GitHub also makes `playtest` from the newest main version, unless you untick that in **Settings, Projects**. **Make the test branch** on this page does it for a project you already have. An existing branch is never changed. The project's GitHub checks must run on `playtest` too, or its builds show as not tested.
 
 **Test builds folder.** Choose a folder, and **Save to Test builds** downloads a passed build, compares it with GitHub's checksum and unpacks it into a section for that game, in a folder named by date and version. A Stone and Embers build takes about 1.4 GB unpacked. Sync the folder with a program such as Syncthing to share playable builds. It must be outside every Git project. If Syncthing is used, ignore `.saving-*`, the short-lived folder of a build that is still being unpacked.
 
+## Run and test page
+For a Godot project on this computer: play it, run its own tests, and export it. The app uses the Godot program from **Settings, Game tools**, and shows what it prints as it happens. Errors are collected with their file, line and calls, and the same error is counted instead of repeated.
+
+- **Tests** are the files in `tests` or `test` that end in `_test` or `_check` (or start with `test_`): scenes, and scripts that extend `SceneTree`. A test file that takes `--shard=I/N` with a `SHARD_STARTS` list runs part by part. One that takes `--only=NAME,NAME` can run single groups of checks, and what failed can be run again alone. A test passes only if Godot ends normally, no check failed, no script error came up and at least one check ran.
+- **Fix this error** gives the error, its calls, the version and the end of the output to the agent you pick, as a normal task that changes a separate copy. **Only find the cause** changes nothing.
+- **Export** uses the project's own export settings and saves into the app's data folder under `exports`. The newest three of each are kept. Godot's export templates must be installed.
+
+Play and tests run on the project as it is, with unsaved changes. Before tests, Godot refreshes its import files, as opening the project does. One thing runs per project at a time, and each test may take 25 minutes. Keys and tokens in the environment are not handed to the game. The output stays in memory until the next run or until the app closes.
+
 ## File library
 
 Every project that shares notes has a `Library` folder in the studio vault, and `Everyone` has one for all of them. Each holds `Models`, `Pictures`, `Sounds`, `Videos`, `Documents` and `Other`. Add files on the Studio page, or save there from any program. An added file gets a note beside it (`barrel.glb.md`) with what it is, what made it and when. Nothing is ever replaced.
+
+Each file also has a review under its preview: its license, where it came from, who to credit, and a result (needs a look, approved, works in the game, needs changes, do not use). It is kept in the properties of the note beside the file, with a `## Reviews` history, so it syncs with the vault and shows in Obsidian. An approval needs a license and counts for that exact file: if the file changes, it has to be approved again. The checks only read the file. They cover whether Godot can import the type, damaged or wrongly named files, model compression and missing parts, triangles, texture size, WAV and OGG kinds, duplicates, and where a project already has the same file. A problem never blocks a person, but the button then says **Approve anyway**.
+
+By default an agent can bring only approved files into a project. **Settings**, **Shared notes** turns that off. Files marked as not to be used are never listed or copied.
 
 Agents with the shared notes permission get a list of their own project's library and the one for everyone, best matches first. Claude and Copilot are given those folders to read while they cannot edit, and Codex can read them from its sandbox. A task that may change files asks for a library file in `library-files.txt`; the app checks the request, copies the file into the agent's copy of the project and shows it with the other changes for review.
 

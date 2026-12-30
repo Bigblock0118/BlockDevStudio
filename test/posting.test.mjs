@@ -5,16 +5,17 @@ import {mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import {APP_SERVER} from './codex-app.mjs';
 import {branchFor,holdsKey,levelOf,parsePosts,post,postRules} from '../posting.mjs';
 import {choices,setControl} from '../controls.mjs';
 
 const block=(...list)=>'All done.\n```github\n'+JSON.stringify(list)+'\n```';
 test('an agent is offered only what it may post, and asking first is the standard',async()=>{
-  assert.equal(levelOf({},'codex','pr'),'ask');const offered=await choices(async()=>[]);assert.deepEqual(offered.ollama.posts,[]);assert.deepEqual(offered.copilot.posts,['comment','issue']);
+  assert.equal(levelOf({},'codex','pr'),'ask');const offered=await choices(async()=>[]);assert.deepEqual(offered.ollama.posts,[]);assert.deepEqual(offered.copilot.posts,offered.codex.posts);
   let all=setControl({},'codex',{post:{what:'pr',level:'auto'}},offered);all=setControl(all,'codex',{post:{what:'comment',level:'never'}},offered);assert.deepEqual(all.codex.posts,{pr:'auto',comment:'never'});
   const rules=postRules(all,'codex',{edit:true});assert.match(rules,/"pr"/);assert.doesNotMatch(rules,/"comment"/);assert.doesNotMatch(postRules(all,'codex'),/"pr"/);
   assert.deepEqual(setControl(all,'codex',{post:{what:'pr',level:'ask'}},offered).codex.posts,{comment:'never'});
-  for(const [id,p] of [['copilot',{what:'pr',level:'auto'}],['ollama',{what:'comment',level:'ask'}],['codex',{what:'merge',level:'auto'}],['codex',{what:'pr',level:'always'}]])assert.throws(()=>setControl({},id,{post:p},offered),/cannot be given/);
+  for(const [id,p] of [['ollama',{what:'pr',level:'auto'}],['ollama',{what:'comment',level:'ask'}],['codex',{what:'merge',level:'auto'}],['codex',{what:'pr',level:'always'}]])assert.throws(()=>setControl({},id,{post:p},offered),/cannot be given/);
 });
 test('requests are read from the answer, and unknown ones are dropped',()=>{
   const got=parsePosts(block({kind:'pr',title:'Fix  it',body:'Why\r\n\n```js\nx\n```\nmore'},{kind:'merge'},{kind:'comment',number:0,body:'x'},{kind:'comment',number:7,body:'Hi'},{kind:'branch'},{kind:'branch'}));
@@ -34,7 +35,7 @@ test('the app posts what was allowed, asks for the rest, and holds back risky fi
     await mkdir(bin);await mkdir(dir);const g=(...a)=>execFileSync('git',['-C',dir,...a],{encoding:'utf8',stdio:['ignore','pipe','ignore']});execFileSync('git',['init','-q','--bare',far]);
     g('init','-q','-b','main');g('config','user.name','T');g('config','user.email','t@t.invalid');g('remote','add','origin','https://github.com/o/r');g('config','url.'+far+'.pushInsteadOf','https://github.com/o/r');await writeFile(path.join(dir,'a.gd'),'1\n');g('add','.');g('commit','-qm','one');
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
-const fs=require('fs'),a=process.argv.slice(2);if(a[0]==='app-server')process.exit(1);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{
+${APP_SERVER}const fs=require('fs'),a=process.argv.slice(2);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{
 if(p.includes('EDIT')){if(!p.includes('"pr"'))process.exit(4);fs.writeFileSync('a.gd','2\\n');}if(p.includes('RISKY'))fs.writeFileSync('run.bat','x');
 console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-8333-444455556666'}));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:p.includes('EDIT')?${JSON.stringify(block({kind:'pr',title:'Speed',body:'Faster'}))}:${JSON.stringify(block({kind:'comment',number:4,body:'Looks fine'}))}}}));});`,{mode:0o755});
     await writeFile(path.join(bin,'gh'),`#!${process.execPath}

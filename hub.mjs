@@ -1,4 +1,4 @@
-import {mkdir,realpath,stat,writeFile,appendFile} from 'node:fs/promises';
+import {mkdir,realpath,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {listVault,readNote,vaultFile} from './vaults.mjs';
 
@@ -10,6 +10,8 @@ const fail=(message,status=400)=>Object.assign(Error(message),{status});
 export const badName=name=>/[<>:"/\\|?*\x00-\x1f]|^\.|[. ]$/.test(name)||/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name);
 // Never replaces a file that is already there.
 const place=async(file,text)=>{try{await writeFile(file,text,{flag:'wx'});return true;}catch(e){if(e.code==='EEXIST')return false;throw e;}};
+// True when a folder exists and is really inside the vault, not a link to somewhere else.
+export async function sameFolder(root,rel){try{const inside=path.relative(await realpath(root),await realpath(path.join(root,rel)));return !!inside&&!inside.startsWith('..')&&!path.isAbsolute(inside);}catch{return false;}}
 export async function folder(root,rel){
   const dir=path.join(root,rel);await mkdir(dir,{recursive:true});
   const inside=path.relative(await realpath(root),await realpath(dir));if(!inside||inside.startsWith('..')||path.isAbsolute(inside))throw fail('That folder leads outside the studio vault.',409);return dir;
@@ -28,9 +30,9 @@ const words=s=>new Set(String(s).toLowerCase().match(/[\p{L}\d]{4,}/gu)||[]);
 export async function notesFor(root,project,about,max=MAX_NOTES){
   const scopes=[EVERYONE+'/',PROJECTS+'/'+project+'/'],want=words(about),{items}=await listVault(root);
   const score=i=>(/(^|\/)start here\.md$/i.test(i.path)?1000:i.path===EVERYONE+'/'+RULES_FILE?900:0)+[...words(i.path+' '+i.title+' '+i.text+' '+(i.tags||[]).join(' '))].filter(w=>want.has(w)).length;
-  // Notes in a folder named Reference are for people, and ones in Archive are out of date. Agents are not handed those.
+  // Notes in a folder named Reference are for people, and ones in Archive are out of date. Agents are not handed those, nor the many playtest reports.
   // A note about one library file is given with the library list instead.
-  const mine=items.filter(i=>{const own=i.kind==='note'&&scopes.find(s=>i.path.startsWith(s)),rest=own&&i.path.slice(own.length);return own&&!/^(.*\/)?(reference|archive)\//i.test(rest)&&!/^Library\/.*\.[a-z0-9]{1,12}\.md$/i.test(rest);}).map(i=>({...i,score:score(i)})).sort((a,b)=>b.score-a.score||b.changed-a.changed);
+  const mine=items.filter(i=>{const own=i.kind==='note'&&scopes.find(s=>i.path.startsWith(s)),rest=own&&i.path.slice(own.length);return own&&!/^(.*\/)?(reference|archive)\/|^playtests\//i.test(rest)&&!/^Library\/.*\.[a-z0-9]{1,12}\.md$/i.test(rest);}).map(i=>({...i,score:score(i)})).sort((a,b)=>b.score-a.score||b.changed-a.changed);
   const given=[],left=[],parts=[];let size=0;
   for(const i of mine){
     const found=i.size<=max-size?await vaultFile(root,i.path):null;let text='';if(found)try{text=(await readNote(found)).trim();}catch{}
@@ -45,8 +47,4 @@ export async function keepNote(root,project,title,text){
   const rel=project?PROJECTS+'/'+project+'/Reports':EVERYONE,dir=await folder(root,rel);
   for(let n=1;n<100;n++){const file=name+(n>1?' '+n:'')+'.md';if(await place(path.join(dir,file),text))return rel+'/'+file;}
   throw fail('There are too many notes with that name.',409);
-}
-export async function logBuild(root,project,line){
-  const rel=PROJECTS+'/'+project,file=path.join(await folder(root,rel),'Test builds.md');await place(file,'# Test builds\n\n');
-  const at=await vaultFile(root,rel+'/Test builds.md');if(!at||!(await stat(at.file)).isFile())throw fail('The build list could not be opened.',409);await appendFile(at.file,'- '+line.replace(/\s+/g,' ')+'\n');
 }

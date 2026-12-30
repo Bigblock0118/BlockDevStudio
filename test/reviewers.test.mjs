@@ -66,7 +66,6 @@ const fs=require('fs');let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{i
     child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env,stdio:['ignore','pipe','inherit']});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
     const {token}=await (await fetch(url+'/api/bootstrap')).json(),call=async(route,b)=>{const r=await fetch(url+route,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return {status:r.status,data:await r.json()};};
     const p=(await call('/api/projects',{name:'Game',path:dir})).data;assert.ok((await call('/api/task-agents')).data.some(a=>a.provider==='gemini'));assert.deepEqual((await call('/api/chats',{role:'chat',provider:'gemini',text:'hi',place:{project:p.id}})).status,400);
-    assert.equal((await call('/api/tasks',{title:'x',prompt:'x',provider:'gemini',projectId:p.id,edit:true})).status,400);
     const t=(await call('/api/tasks',{title:'Look',prompt:'Look',provider:'gemini',projectId:p.id})).data;assert.equal((await call('/api/tasks/'+t.id+'/run',{confirm:true})).status,200);
     let now;for(let i=0;i<80;i++){now=(await call('/api/state')).data.state.tasks[0];if(['completed','failed'].includes(now.status))break;await new Promise(r=>setTimeout(r,100));}
     assert.equal(now.status,'completed',now.log);assert.equal(now.answer,'I read one in  a.gd');assert.match(now.log,/1 unsaved changes/);assert.equal(now.spare,undefined);

@@ -40,7 +40,7 @@ function render(){
   fill('saved',saved.map(t=>card(t,button('Start',()=>act(t,'run',{confirm:true}),'go'),button('Delete',()=>remove(t)))));
   fill('done',done.slice(0,many).map(t=>card(t,button('Open',()=>open(t.id)))));$('done').hidden=false;$('more').hidden=done.length<=many;if(!done.length)$('done').querySelector('.cards').append(el('p','empty','Finished work shows up here, with each agent’s answer.'));
   document.title=(needs.length?'('+needs.length+') ':'')+'BlockDevStudio';
-  $('projects').querySelector('.cards').replaceChildren(...state.projects.map(p=>{const c=el('article','project'),g=git.get(p.id),d=el('div');d.append(link('Test builds','/builds#'+p.id,''),link('See its rooms','/live',''),...opens(p));c.append(el('b','',p.name),el('small','',!g?'Checking its files':!g.available?'Not in Git yet, so agents cannot work here':'On '+g.branch+(g.dirty?', '+g.changed+(g.changed===1?' unsaved change':' unsaved changes'):', nothing unsaved')),d);return c;}));
+  $('projects').querySelector('.cards').replaceChildren(...state.projects.map(p=>{const c=el('article','project'),g=git.get(p.id),d=el('div');d.append(...(programs?.projects[p.id]?.includes('godot')?[link('Run and test','/godot#'+p.id,'')]:[]),link('Test builds','/builds#'+p.id,''),link('See its rooms','/live',''),...opens(p));c.append(el('b','',p.name),el('small','',!g?'Checking its files':!g.available?'Not in Git yet, so agents cannot work here':'On '+g.branch+(g.dirty?', '+g.changed+(g.changed===1?' unsaved change':' unsaved changes'):', nothing unsaved')),d);return c;}));
   if(!state.projects.length)$('projects').querySelector('.cards').append(el('p','empty','Add your first project so agents have something to work on.'));
   picks();detail();
 }
@@ -69,7 +69,7 @@ function picks(){
   else if(out)n.append(names[who]+' is kept out of '+p.name+'. Pick another agent, or ',link('change its permissions','/settings#roles',''),'.');
   else if(!local&&!p)n.append('Agents need a project. ',link('Add one','/settings#projects',''));
   else if(local)n.textContent='Runs on this PC and sees only what you write here'+(p?.notes?' and '+p.name+'’s shared notes':'')+'.';
-  else if(who)n.textContent=names[who]+' reads the project'+(p?.notes?' and its shared notes':'')+(edits?', works in a separate copy, and cannot push or merge.'+(git.get(p?.id)?.dirty?' Your unsaved changes are not in that copy.':''):' and reports back. It cannot change files.')+' Start sends what it reads to '+maker[who]+' and uses your plan.'+(who==='gemini'&&git.get(p?.id)?.dirty?' It reads your last saved version, without your unsaved changes.':'');
+  else if(who)n.textContent=names[who]+' reads the project'+(p?.notes?' and its shared notes':'')+(edits?', works in a separate copy, and cannot push or merge.'+(git.get(p?.id)?.dirty?' Your unsaved changes are not in that copy.':''):' and reports back. It cannot change files.')+' Start sends what it reads to '+maker[who]+' and uses your plan.'+(who==='gemini'&&!edits&&git.get(p?.id)?.dirty?' It reads your last saved version, without your unsaved changes.':'');
   const f=flowNow();if(f&&!blocked)n.append(' The check sends the change to '+maker[f.check]+' and uses that plan too, once for each version.'+(f.tests==='auto'?' Its tests run the changed code on this PC before you have looked at it, except when it changes files that can run things.':''));
   if(forCard&&p?.id===forCard.project)n.append(' This is for a card on your board, which moves along when the agent starts.');
   for(const b of $('buttons').children)b.disabled=blocked||!agents;

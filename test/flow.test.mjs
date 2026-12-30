@@ -5,6 +5,7 @@ import {access,mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promi
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import {APP_SERVER} from './codex-app.mjs';
 import {next,passOn,readFlow,verdict} from '../flow.mjs';
 
 test('only a clear first line counts as a verdict',()=>{
@@ -27,7 +28,7 @@ test('a change is checked, fixed, checked again and tested by itself, and never 
     await writeFile(path.join(dir,'package.json'),'{"type":"module"}');await writeFile(path.join(dir,'n.mjs'),'export const n=1;\n');await writeFile(path.join(dir,'n.test.mjs'),"import {n} from './n.mjs';import test from 'node:test';import a from 'node:assert';import {writeFileSync} from 'node:fs';test('n',()=>{writeFileSync('left-over.txt','x');a.ok(n<100);});\n");g('add','.');g('commit','-qm','one');const start=g('rev-parse','HEAD');
     // Writes 2 first and 3 after a report. The check wants 3. BIG makes the tests fail until it is fixed. NEVER is never good. SAME ignores reports. HOLD waits.
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
-const fs=require('fs'),a=process.argv.slice(2);if(a[0]==='app-server')process.exit(1);let p='';process.stdin.on('data',d=>p+=d).on('end',async()=>{
+${APP_SERVER}const fs=require('fs'),a=process.argv.slice(2);let p='';process.stdin.on('data',d=>p+=d).on('end',async()=>{
 const out=t=>{console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-8333-444455556666'}));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:t}}));};
 const write=n=>fs.writeFileSync('n.mjs','export const n='+n+';\\n');
 if(p.includes('Check it independently')){if(p.includes('HOLD'))while(!fs.existsSync(${JSON.stringify(gate+'/go')}))await new Promise(r=>setTimeout(r,30));if(p.includes('VAGUE'))return out('Hard to say');out(p.includes('NEVER')||/\\+export const n=2;/.test(p)?'needs work\\nn must be 3':'looks good');return;}
