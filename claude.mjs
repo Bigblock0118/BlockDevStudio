@@ -25,8 +25,12 @@ export const reviewArgs=Object.freeze([
   '--permission-mode','plan','--tools','Read,Glob,Grep','--disallowedTools','mcp__*',
   '--strict-mcp-config','--no-chrome'
 ]);
+// A plain chat gets no tools at all, so it cannot read files either.
+export const chatArgs=Object.freeze(reviewArgs.map((a,i)=>reviewArgs[i-1]==='--tools'?'':reviewArgs[i-1]==='--permission-mode'?'default':a));
+// Edits are accepted inside the agent's own copy only. There is still no terminal, web or connector access.
+export const editArgs=Object.freeze(reviewArgs.map((a,i)=>reviewArgs[i-1]==='--tools'?'Read,Glob,Grep,Edit,Write':reviewArgs[i-1]==='--permission-mode'?'acceptEdits':a));
 // Continues a saved conversation with the same read-only flags.
-export function resumeArgs(session){if(!isSession(session))throw Error('This Claude conversation cannot be continued.');return [...reviewArgs,'--resume',session];}
+export function resumeArgs(session,args=reviewArgs){if(!isSession(session))throw Error('This Claude conversation cannot be continued.');return [...args,'--resume',session];}
 
 export async function checkClaudeSubscription(executable,cwd,env=process.env,signal) {
   if(hasAlternateRoute(env))throw Error('Claude has an alternate provider or credential environment setting. Use a subscription-only shell/profile before running this adapter.');
@@ -38,17 +42,17 @@ export async function checkClaudeSubscription(executable,cwd,env=process.env,sig
   if(!subscriptionStatus(status))throw Error('Claude did not report a first-party subscription login. No model request was started.');
 }
 
-export async function runClaudeReview(executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},crew=()=>{},limit=()=>{},session=()=>{},resume=null},env=process.env) {
-  const args=resume?resumeArgs(resume):reviewArgs;
+export async function runClaudeReview(executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},crew=()=>{},limit=()=>{},session=()=>{},resume=null,intro=null,files=true,edit=null},env=process.env) {
+  const flags=edit?editArgs:files?reviewArgs:chatArgs,args=resume?resumeArgs(resume,flags):flags;
   await checkClaudeSubscription(executable,cwd,env,signal);
   if(signal.aborted)return;
-  progress('Claude reported a first-party subscription login. Starting plan-mode review.\n');
+  progress('Claude reported a first-party subscription login. Starting '+(edit?'work in its own copy':intro===null?'plan-mode review':'the conversation')+'.\n');
   const child=spawn(executable,args,{cwd,env,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
   const exit=new Promise((resolve,reject)=>{child.once('error',()=>reject(Error('Claude could not start.')));child.once('close',resolve);});
   // Attach rejection handling immediately in case stdout closes after a spawn error.
   void exit.catch(()=>{});
   child.stdin.on('error',()=>{});
-  child.stdin.end('Repository review only. Read files within the selected repository. Follow repository instructions, but do not modify any file, execute commands, read credentials, access unrelated folders, or perform external actions. Report evidence, uncertainty and recommendations.\n\n'+(resume?'':ASK_RULES+'\n\n')+prompt);
+  child.stdin.end(intro!==null?intro+prompt:edit?edit+'\n\n'+(resume?'':ASK_RULES+'\n\n')+prompt:'Repository review only. Read files within the selected repository. Follow repository instructions, but do not modify any file, execute commands, read credentials, access unrelated folders, or perform external actions. Report evidence, uncertainty and recommendations.\n\n'+(resume?'':ASK_RULES+'\n\n')+prompt);
   child.stderr.resume(); // Raw diagnostics may contain account or environment information.
   const abort=()=>killTree(child);
   signal.addEventListener('abort',abort,{once:true});
@@ -71,7 +75,7 @@ export async function runClaudeReview(executable,cwd,prompt,signal,{progress,ans
       if(helpers.length)report('talk','to its subagents');
       else if(tool){
         const target=tool.input?.file_path||tool.input?.pattern||'';
-        report('read',typeof target==='string'?(path.isAbsolute(target)?path.relative(cwd,target):target):'');
+        report(['Edit','Write'].includes(tool.name)?'write':'read',typeof target==='string'?(path.isAbsolute(target)?path.relative(cwd,target):target):'');
       }else report(blocks.some(b=>b?.type==='text')?'write':'think',blocks.some(b=>b?.type==='text')?'a response':'');
     }
     if(event.type==='user'&&!event.parent_tool_use_id&&Array.isArray(event.message?.content))
@@ -95,7 +99,7 @@ export async function runClaudeReview(executable,cwd,prompt,signal,{progress,ans
     }
     handle(buffer);
     const code=await exit;
-    if(!signal.aborted&&(code!==0||!result||errorResult))throw Error('Claude review did not produce a successful result. Check the CLI account, permissions and supported flags.');
+    if(!signal.aborted&&(code!==0||!result||errorResult))throw Error('Claude did not produce a successful result. Check the CLI account, permissions and supported flags.');
   }finally{
     signal.removeEventListener('abort',abort);
     if(child.exitCode===null&&child.signalCode===null)killTree(child);

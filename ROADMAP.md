@@ -25,8 +25,8 @@
 - [ ] Confirm cost and account route explicitly; no paid fallback.
 
 ## Milestone 2 — safe repository editing
-- [ ] Isolated Git worktrees per editing task.
-- [ ] Permission prompts and review-only versus editing modes.
+- [x] Isolated Git worktrees per editing task. Not yet tried with real agents on Windows.
+- [x] Review-only by default, with a separate choice to allow changes for one task.
 - [ ] Conflict detection based on task scopes, branches and active PRs.
 - [ ] Test execution and diff inspection, explicit push/merge controls.
 
@@ -38,6 +38,14 @@
 - [ ] Resource-aware scheduling and local GPU telemetry.
 - [x] Live agents page: one building with shared rooms and the manager's office in the center, a wing per project, subagents, subscription limits, out-of-usage display, and token usage.
 - [x] Set up page: find and add projects, connect agents, room styles and layouts.
+- [x] Vaults page: pictures, videos, notes and sounds, read-only.
+- [x] Chat room, a secretary that suggests task steps, and a janitor limited to cleanup.
+- [x] Character options, new projects, and copying in saved Claude Code and Codex chats.
+- [x] Ask an agent to design a room style or sky.
+- [x] Studio vault split by project, with only a project's own notes given to its agents.
+- [x] Test builds page: versions, checks, played marks, and one pull request for a build that works.
+- [ ] Validate the Test builds page against a live test branch; take one update back out from the page; tell the person when a new build is ready.
+- [ ] Sharing with a co-developer.
 - [x] Toolbox page: installed add-ons as cards, with where each is used.
 - [x] Agents wait in the office for an answer, with answer cards and a reply box.
 - [ ] Shared vault plus a vault per project, with read access per agent; Meshy workshop through the official Meshy CLI; talk between projects.

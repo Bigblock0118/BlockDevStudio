@@ -1,71 +1,94 @@
-const $=id=>document.getElementById(id);
-let token='', state={projects:[],tasks:[]}, active=null, connections=[], projectId='', selectedTask='', timer, pollBusy=false;
-const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
-function notify(message){$('notice').textContent=message;$('notice').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('notice').hidden=true,9000);}
-async function api(url,method='GET',payload){
-  const res=await fetch(url,{method,headers:{'X-Forge-Token':token,...(payload?{'Content-Type':'application/json'}:{})},body:payload?JSON.stringify(payload):undefined});
-  const data=await res.json();if(!res.ok)throw Error(data.error||'Request failed');return data;
+{
+const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
+const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
+const runs={claude:'Claude',codex:'Codex',ollama:'Local model'},names={...runs,gemini:'Gemini',copilot:'Copilot',cursor:'Cursor',grok:'Grok'},openWork=t=>['open','review'].includes(t.work?.state),OPEN=['running','cancelling','answered'];
+let token='',state={projects:[],tasks:[],chats:[]},active=null,activity=null,agents=null,limits=null,was='',opened='',shown='',many=6,failed=[],git=new Map();
+const say=t=>{$('notice').textContent=t||'';$('notice').hidden=!t;if(t)$('notice').scrollIntoView({block:'nearest'});};
+async function api(url,b){if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;const res=await fetch(url,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,...(b?{'Content-Type':'application/json'}:{})},body:b?JSON.stringify(b):undefined});if(res.status===403)token='';const d=await res.json();if(!res.ok)throw Error(d.error||'That did not work.');return d;}
+const projectOf=t=>state.projects.find(p=>p.id===t.projectId),ago=t=>{const m=Math.round((Date.now()-Date.parse(t))/6e4);return !t?'':m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':new Date(t).toLocaleDateString([],{month:'short',day:'numeric'});};
+const act=async(t,what,b={})=>{say('');try{await api('/api/tasks/'+t.id+'/'+what,b);await load();return true;}catch(e){say(e.message);return false;}};
+const face=p=>{const c=el('canvas');Office.portrait(c,p);c.setAttribute('aria-hidden','true');return c;};
+const verbs={read:'Reading',run:'Running',write:'Writing',think:'Thinking',talk:'Talking',pr:'Opening a pull request'};
+function about(t){
+  const at=projectOf(t)?.name||(t.projectId?'Removed project':'No project');
+  if(t.status==='waiting')return t.ask?.question||'Needs your answer';
+  if(t.status==='review')return at+' · Changed '+t.work.files+(t.work.files===1?' file':' files')+' in its own copy. Your project is unchanged';
+  if(t.checkOf&&t.id!==active&&t.status==='completed')return at+' · Checked another agent’s change '+ago(t.finishedAt);
+  if(t.status==='failed')return at+' · '+(runs[t.provider]?'Stopped with an error ':'BlockDevStudio cannot run '+names[t.provider]+' yet. Failed ')+ago(t.finishedAt);
+  if(t.status==='answered')return at+' · Has your answer, starts next';
+  if(t.id===active)return at+' · '+(t.status==='cancelling'?'Stopping':(verbs[activity?.kind]||'Working')+(activity?.detail?' '+activity.detail:''));
+  if(t.go)return at+' · Starts when the agent before it is done';
+  return at+' · '+({completed:'Finished ',cancelled:'Stopped ',interrupted:'Cut off when the app closed '}[t.status]||'Saved ')+ago(t.finishedAt||t.createdAt);
 }
-function label(id){return connections.find(p=>p.id===id)?.name||id;}
-function badge(status){return el('span','status '+status.toLowerCase().replaceAll(' ','-'),status);}
-function renderProviders(){
-  const grid=$('provider-grid');
-  const expanded=new Set([...grid.querySelectorAll('details[open]')].map(d=>d.dataset.provider));grid.replaceChildren();
-  for(const p of connections){
-    const card=el('article'),head=el('div','provider-top');
-    head.append(el('span','provider-icon',p.name.slice(0,1)),el('strong','',p.name),badge(p.status));
-    card.append(head,el('p','',p.description),el('div','provider-mode',p.wrapper?'Wrapper detected; native executable needed':p.mode+(p.launcher==='npm'?' · npm launcher':'')+(p.models?.length?' · '+p.models.length+' local models':'')));
-    if(p.setup){
-      const details=el('details','provider-setup');details.dataset.provider=p.id;details.open=expanded.has(p.id);
-      details.append(el('summary','','Connection setup'),el('p','',p.detected?'CLI found. Account and billing route are not verified.':'Install the CLI, then restart BlockDevStudio to refresh PATH.'),el('code','setup-command',p.setup.install),el('code','setup-command',p.setup.verify),el('p','',p.setup.signIn));
-      const docs=el('a','','Official setup instructions');docs.href=p.setup.docs;docs.target='_blank';docs.rel='noopener noreferrer';details.append(docs);card.append(details);
-    }
-    grid.append(card);
-  }
-  $('ready-count').textContent=connections.filter(p=>p.ready).length;
-  const saved=$('model').value;$('model').replaceChildren();for(const m of connections.find(p=>p.id==='ollama')?.models||[]){const opt=el('option','',m.name);opt.value=m.name;$('model').append(opt);}if([...$('model').options].some(o=>o.value===saved))$('model').value=saved;
-}
-async function refreshConnections(){
-  try{connections=await api('/api/providers');renderProviders();}catch(e){notify(e.message);return;}
-  try{const limits=await api('/api/limits');for(const p of connections)if(limits[p.id]?.out)p.status='Out of usage';renderProviders();}catch{}
-}
-function renderProjects(){
-  if(!state.projects.some(p=>p.id===projectId))projectId=state.projects[0]?.id||'';
-  const sel=$('project-select');sel.replaceChildren(new Option('No project selected',''));for(const p of state.projects)sel.add(new Option(p.name,p.id));sel.value=projectId;
-}
-async function gitStatus(){
-  if(!projectId){$('git-status').textContent='Register a local repository to begin.';return;}
-  const id=projectId;
-  try{const s=await api('/api/project-status?id='+encodeURIComponent(id));if(id===projectId)$('git-status').textContent=s.available?s.branch+' · '+(s.dirty?s.changed+' changed entries':'clean working tree'):'Git repository not detected';}catch(e){if(id===projectId)$('git-status').textContent=e.message;}
-}
-function setAgent(){const local=$('provider').value==='ollama';$('model-field').hidden=!local;$('agent-note').textContent=local?'Local chat only. Paste any code or context you want the model to inspect. No files are read automatically.':$('provider').value==='claude'?'Claude uses plan mode and read tools only. Subscription status is checked before launch; no API fallback is configured. This is not an OS filesystem sandbox.':'Codex requires a local Git repository and uses its read-only sandbox. Cloud execution may send repository context to its configured provider.';}
+function card(t,...tools){const c=el('article','task '+t.status),n=button(t.title,()=>open(t.id),'name'),d=el('div','do');d.append(...tools);c.append(face(t.provider),n,el('small','',about(t)),d);return c;}
+const link=(text,to,cls='btn')=>{const a=el('a',cls,text);a.href=to;return a;};
 function render(){
-  $('queued-count').textContent=state.tasks.filter(t=>t.status==='queued').length;
-  $('running-count').textContent=active?1:0;
-  $('completed-count').textContent=state.tasks.filter(t=>t.status==='completed').length;
-  $('queue-label').textContent=state.tasks.length+' assignments';
-  const list=$('tasks');list.replaceChildren();
-  if(!state.tasks.length)list.append(el('div','empty','No tasks yet. Add your first assignment.'));
-  for(const task of state.tasks){
-    const item=el('article','task'+(selectedTask===task.id?' selected':''));const title=el('div','task-title');const open=el('button','',task.title);open.onclick=()=>{selectedTask=task.id;render();};title.append(open,badge(task.status));
-    const meta=el('div','task-meta',label(task.provider)+(task.model?' · '+task.model:'')+' · '+(state.projects.find(p=>p.id===task.projectId)?.name||'No project'));
-    const actions=el('div','task-actions');
-    if(task.status==='queued'){const run=el('button','primary','Run');run.disabled=!!active;run.onclick=async()=>{const msg=task.provider==='codex'?'Run Codex in read-only mode? Your configured provider may receive project context. This may consume your existing allowance.':task.provider==='claude'?'Run Claude in plan mode with read tools? Claude may receive repository context. Check subscription limits and extra-usage settings; this is not an OS sandbox.':'Run this local Ollama prompt?';if(!confirm(msg))return;await action(task,'run',{confirm:true});};actions.append(run);}
-    if(task.status==='waiting'){const go=el('a','primary','Answer');go.href='/live#'+task.id;actions.append(go);}
-    if(active===task.id){const cancel=el('button','secondary','Cancel');cancel.disabled=task.status==='cancelling';cancel.onclick=()=>action(task,'cancel');actions.append(cancel);}
-    else{const del=el('button','secondary','Delete');del.onclick=()=>{if(confirm('Delete this task and its saved response?'))action(task,'delete');};actions.append(del);}
-    item.append(title,meta,actions);list.append(item);
-  }
-  const t=state.tasks.find(t=>t.id===selectedTask);$('activity-status').textContent=t?t.status:'Select a task';
-  const activity=$('activity-body');activity.replaceChildren();
-  if(!t){activity.append(el('p','muted','Agent responses and execution events appear here.'));return;}
-  activity.append(el('h3','',t.title),el('div','muted',label(t.provider)+' · '+(t.startedAt?new Date(t.startedAt).toLocaleString():'Not started')),...(t.talk||[]).flatMap(q=>[el('h4','','Question'),el('pre','output',q.question),el('h4','','Your answer'),el('pre','output',q.answer)]),...(t.ask?[el('h4','','Waiting for your answer'),el('pre','output',t.ask.question)]:[]),el('h4','','Response'),el('pre','output',(t.ask?t.ask.context:t.answer)||'No response yet.'),el('h4','','Execution events'),el('pre','output log',t.log||'No events yet.'));
+  const live=t=>OPEN.includes(t.status)||t.status==='queued'&&t.go,needs=state.tasks.filter(t=>['waiting','review'].includes(t.status)||t.status==='failed'&&!t.dismissed),busy=state.tasks.filter(live),saved=state.tasks.filter(t=>t.status==='queued'&&!t.go),done=state.tasks.filter(t=>['completed','cancelled','interrupted'].includes(t.status)||t.status==='failed'&&t.dismissed);
+  const chats=(state.chats||[]).filter(c=>['running','queued'].includes(c.status));
+  const fill=(id,list)=>{const box=$(id).querySelector('.cards'),at=document.activeElement?.closest('.cards')===box?[...box.querySelectorAll('button,a')].indexOf(document.activeElement):-1;$(id).hidden=!list.length;box.replaceChildren(...list);if(at>=0)box.querySelectorAll('button,a')[at]?.focus();};
+  fill('needs',needs.map(t=>t.status==='review'?card(t,button('Look at changes',()=>open(t.id),'go')):t.status==='waiting'?card(t,link('Answer','/live#'+t.id,'btn go')):card(t,...(runs[t.provider]?[button('Try again',()=>act(t,'retry',{confirm:true}),'go')]:[]),button('Dismiss',()=>act(t,'dismiss')))));
+  failed=needs.filter(t=>t.status==='failed');$('clear').hidden=failed.length<3;
+  fill('now',[...busy.sort((a,b)=>(b.id===active)-(a.id===active)).map(t=>card(t,button(t.go&&t.status==='queued'?'Not now':'Stop',()=>act(t,'cancel')))),...chats.map(c=>{const x=el('article','task');x.append(face(c.provider),link(c.title,['secretary','janitor'].includes(c.role)?'/live#'+c.role:c.role==='designer'?'/settings#look':'/chats#'+c.id,'name'),el('small','',c.status==='running'?'Answering your chat':'Your chat waits for its turn'));return x;})]);
+  fill('saved',saved.map(t=>card(t,button('Start',()=>act(t,'run',{confirm:true}),'go'),button('Delete',()=>remove(t)))));
+  fill('done',done.slice(0,many).map(t=>card(t,button('Open',()=>open(t.id)))));$('done').hidden=false;$('more').hidden=done.length<=many;if(!done.length)$('done').querySelector('.cards').append(el('p','empty','Finished work shows up here, with each agent’s answer.'));
+  document.title=(needs.length?'('+needs.length+') ':'')+'BlockDevStudio';
+  $('projects').querySelector('.cards').replaceChildren(...state.projects.map(p=>{const c=el('article','project'),g=git.get(p.id),d=el('div');d.append(link('Test builds','/builds#'+p.id,''),link('See its rooms','/live',''));c.append(el('b','',p.name),el('small','',!g?'Checking its files':!g.available?'Not in Git yet, so agents cannot work here':'On '+g.branch+(g.dirty?', '+g.changed+(g.changed===1?' unsaved change':' unsaved changes'):', nothing unsaved')),d);return c;}));
+  if(!state.projects.length)$('projects').querySelector('.cards').append(el('p','empty','Add your first project so agents have something to work on.'));
+  picks();detail();
 }
-async function action(t,a,body={}){try{await api('/api/tasks/'+t.id+'/'+a,'POST',body);selectedTask=a==='delete'?'':t.id;await poll();render();}catch(e){notify(e.message);}}
-async function poll(){if(pollBusy)return;pollBusy=true;try{const result=await api('/api/state');const changed=JSON.stringify(state)!==JSON.stringify(result.state)||active!==result.active;state=result.state;active=result.active;if(changed)render();}catch(e){notify(e.message);}finally{pollBusy=false;}}
-$('task-form').onsubmit=async e=>{e.preventDefault();try{const t=await api('/api/tasks','POST',{title:$('task-title').value,prompt:$('prompt').value,projectId,provider:$('provider').value,model:$('model').value});selectedTask=t.id;$('task-title').value='';$('prompt').value='';await poll();notify('Task added. Use Run when you are ready.');}catch(err){notify(err.message);}};
-$('project-select').onchange=()=>{projectId=$('project-select').value;gitStatus();};
-$('provider').onchange=setAgent;
-$('refresh').onclick=()=>{refreshConnections();gitStatus();};
-document.querySelectorAll('.nav').forEach(a=>a.onclick=()=>{document.querySelectorAll('.nav').forEach(n=>n.classList.remove('active'));a.classList.add('active');});
-(async()=>{try{const data=await api('/api/bootstrap');token=data.token;state=data.state;active=data.active;renderProjects();setAgent();render();await Promise.all([refreshConnections(),gitStatus()]);setInterval(poll,1500);}catch(e){notify(e.message);}})();
+const keep=(box,options,want)=>{const now=box.value||want;box.replaceChildren(...options.map(([v,t])=>new Option(t,v)));if(options.some(o=>o[0]===now))box.value=now;};
+const saved=k=>{try{return localStorage.getItem(k)||'';}catch{return '';}},store=(k,v)=>{try{localStorage.setItem(k,v);}catch{}};
+function picks(){
+  keep($('project'),state.projects.map(p=>[p.id,p.name]),saved('project'));if(!state.projects.length)$('project').replaceChildren(new Option('No projects yet',''));
+  if(agents)keep($('agent'),agents.map(a=>[a.provider+'|'+(a.model||''),a.name]),saved('agent'));
+  const [who]=$('agent').value.split('|'),p=state.projects.find(p=>p.id===$('project').value),local=who==='ollama',none=agents&&!agents.length,blocked=!!none||!local&&!p;
+  $('edit-row').hidden=local||!!none;const edits=$('edit').checked&&!local;
+  const n=$('agent-note');n.replaceChildren();
+  if(none)n.append('No agent was found on this computer. ',link('Connect one','/settings#agents',''));
+  else if(!local&&!p)n.append('Agents need a project. ',link('Add one','/settings#projects',''));
+  else if(local)n.textContent='Runs on this PC and sees only what you write here'+(p?.notes?' and '+p.name+'’s shared notes':'')+'.';
+  else if(who)n.textContent=names[who]+' reads the project'+(p?.notes?' and its shared notes':'')+(edits?', works in a separate copy, and cannot push or merge.'+(git.get(p?.id)?.dirty?' Your unsaved changes are not in that copy.':''):' and reports back. It cannot change files.')+' Start sends what it reads to '+(who==='codex'?'OpenAI':'Anthropic')+' and uses your plan.';
+  for(const b of $('buttons').children)b.disabled=blocked||!agents;
+}
+async function add(start){
+  const text=$('prompt').value.trim();if(!text){$('prompt').focus();return;}const [provider,model]=$('agent').value.split('|'),line=text.split('\n')[0].trim(),title=line.length>90?line.slice(0,88).replace(/\s+\S*$/,'')+'…':line;say('');
+  for(const b of $('buttons').children)b.disabled=true;
+  try{const t=await api('/api/tasks',{title,prompt:text,projectId:$('project').value||null,provider,model,edit:$('edit').checked&&provider!=='ollama'});$('prompt').value='';$('edit').checked=false;if(start)await api('/api/tasks/'+t.id+'/run',{confirm:true});}catch(e){say(e.message);}
+  await load().catch(()=>{});picks();
+}
+const remove=t=>{if(confirm('Delete “'+t.title+'” and its answer?'))return act(t,'delete');};
+function open(id){opened=id;shown='';detail();if(!$('detail').open)$('detail').showModal();$('detail').scrollTop=0;}
+function detail(){
+  const t=state.tasks.find(t=>t.id===opened);if(!opened)return;if(!t){$('detail').close();return;}
+  const checks=state.tasks.filter(c=>c.checkOf===t.id),key=JSON.stringify([t.work,checks.map(c=>[c.status,c.answer]),t.status,t.answer,t.kept,t.log?.length,t.go,active===t.id]);if(key===shown)return;shown=key;
+  $('d-title').textContent=t.title;$('d-about').textContent=names[t.provider]+(t.model?' ('+t.model+')':'')+' · '+about(t);
+  const box=$('d-body'),md=x=>Markdown(x,{embed:(b,w,a)=>b.append(a||w),link:(b,w,x)=>{if(/^https:/i.test(w)){const a=el('a','',x);a.href=w;a.target='_blank';a.rel='noopener noreferrer';b.append(a);}else b.append(x);}}),fold=(name,text)=>{const d=el('details');d.append(el('summary','',name),el('pre','plain',text));return d;};
+  const openNow=[...box.querySelectorAll('details[open] summary')].map(s=>s.textContent);box.replaceChildren();
+  for(const q of t.talk||[])box.append(el('h3','','It asked'),el('p','',q.question),el('h3','','You answered'),el('p','',q.answer));
+  if(t.ask)box.append(el('h3','','It asks'),el('p','',t.ask.question));const answer=t.ask?t.ask.context:t.answer;
+  if(answer)box.append(el('h3','',t.ask?'What it found so far':'Answer'),md(answer));else if(t.status==='failed')box.append(el('h3','','What happened'),el('pre','plain',(t.log||'No details.').trim().slice(-3000)));
+  if(t.work&&t.status!=='waiting'&&!OPEN.includes(t.status))box.append(Changes.show(t,{api,load,say,checks,names,open,md,project:projectOf(t),confirm:x=>confirm(x)}));
+  if(t.notes)box.append(fold('Shared notes it was given ('+t.notes.given.length+')',(t.notes.given.join('\n')||'None')+(t.notes.left?'\n'+t.notes.left+' more did not fit':'')));
+  box.append(fold('What you asked for',t.prompt));if(t.log&&t.status!=='failed')box.append(fold('Technical log',t.log));for(const d of box.querySelectorAll('details'))d.open=openNow.includes(d.firstChild.textContent);
+  const tools=[],p=projectOf(t);if(t.status==='waiting')tools.push(link('Answer','/live#'+t.id,'btn go'));if(t.status==='failed'&&runs[t.provider])tools.push(button('Try again',()=>act(t,'retry',{confirm:true}),'go'));
+  if(answer&&t.status==='completed')tools.push(button('Copy the answer',async e=>{const b=e.target;try{await navigator.clipboard.writeText(answer);b.textContent='Copied';}catch{b.textContent='Select the text to copy it';}}));
+  if(state.hub&&t.status==='completed'&&t.answer){if(t.kept)tools.push(el('span','note','Kept in the studio vault: '+t.kept));else{if(p?.notes)tools.push(button('Keep in '+p.name+' notes',()=>act(t,'keep')));tools.push(button('Keep for every project',()=>act(t,'keep',{everyone:true})));}}
+  if(!OPEN.includes(t.status)&&!openWork(t))tools.push(button('Delete',()=>remove(t),'quiet'));$('d-do').replaceChildren(...tools);
+}
+function plans(){
+  const back=t=>new Date(t).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'});
+  $('usage').querySelector('.cards').replaceChildren(...['claude','codex'].map(id=>{const i=limits?.[id]||{windows:[]},c=el('div','plan'+(i.out?' out':''));c.append(el('b','',names[id]+(i.out?' is out of usage':'')));
+    for(const w of i.windows||[]){const past=w.resetsAt&&w.resetsAt<Date.now(),known=w.used!=null&&!past,l=el('div','limit'),k=el('div','track'),b=el('i');b.style.width=(known?Math.max(0,100-w.used):0)+'%';b.style.background=w.used>=90?'var(--red)':w.used>=70?'var(--accent)':'var(--green)';k.append(b);l.append(el('span','',w.label+(w.resetsAt&&!past?', resets '+back(w.resetsAt):'')),el('strong','',past?'Reset':known?Math.max(0,Math.round(100-w.used))+'% left':'Within the limit'));if(known)l.append(k);c.append(l);}
+    if(i.message)c.append(el('p','note',i.message));return c;}));
+}
+async function load(){const d=await api('/api/state'),now=JSON.stringify(d)+Math.floor(Date.now()/6e4);if(now===was)return;was=now;state=d.state;active=d.active;activity=d.activity;render();}
+async function status(){await Promise.all(state.projects.map(async p=>{try{git.set(p.id,await api('/api/project-status?id='+encodeURIComponent(p.id)));}catch{}}));render();}
+$('task-form').onsubmit=e=>{e.preventDefault();add(true);};$('later').onclick=()=>add(false);$('prompt').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('task-form').requestSubmit();}};
+$('project').onchange=()=>{store('project',$('project').value);picks();};$('edit').onchange=picks;$('agent').onchange=()=>{store('agent',$('agent').value);picks();};
+$('clear').onclick=async()=>{for(const t of [...failed])if(!await act(t,'dismiss'))break;};$('more').onclick=()=>{many+=20;render();};$('d-close').onclick=()=>$('detail').close();$('detail').onclose=()=>{opened='';};$('detail').onclick=e=>{if(e.target===$('detail'))$('detail').close();};
+(async()=>{
+  let lost=false;const poll=async()=>{try{await load();if(lost){lost=false;say('');}}catch{lost=true;say('BlockDevStudio is not responding. Check that it is still running.');}setTimeout(poll,1500);};await poll();const direct=()=>{const id=location.hash.slice(1);if(state.tasks.some(t=>t.id===id))open(id);};direct();addEventListener('hashchange',direct);
+  const every=(fn,ms)=>{const go=async()=>{try{await fn();}catch{}setTimeout(go,ms);};go();};
+  every(async()=>{agents=await api('/api/chat-agents');picks();},60e3);every(status,30e3);every(async()=>{limits=await api('/api/limits');plans();},60e3);
+})();
+}

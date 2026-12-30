@@ -92,7 +92,7 @@ function render(){
     const all=open.has(g.id)||group===g.id||issue||$('find').value.trim(),first=mine.filter(i=>usesHere(i).length),show=all?mine:mine.slice(0,Math.max(first.length,6)),s=el('section','shelf'),h=el('h2','',g.name),cards=el('div','cards');
     s.style.padding='0';h.append(el('small','',first.length+' of '+mine.length+' used'));if(g.id==='auto')h.lastChild.textContent=mine.length+' set up';cards.append(...show.map(i=>card(i,max)));s.append(h,cards);
     if(show.length<mine.length){const b=el('button','more','Show '+(mine.length-show.length)+' more');b.type='button';b.onclick=()=>{open.add(g.id);render();};s.append(b);}return s;}).filter(Boolean);
-  $('list').replaceChildren(...(shelves.length?shelves:[el('p','empty','Nothing matches. Try another project or group.')]));
+  $('list').replaceChildren(...(shelves.length?shelves:[el('p','empty',box.items.length?'Nothing matches. Try another project or group.':'No add-ons for Claude Code or Codex were found on this computer yet.')]));
 }
 $('kind').append(new Option('All types',''),...Object.entries(kinds).map(([k,t])=>new Option(t+'s',k)));$('kind').onchange=()=>{kind=$('kind').value;render();};$('find').oninput=render;
 $('close').onclick=()=>$('detail').close();$('detail').onclick=e=>{if(e.target===$('detail'))$('detail').close();};

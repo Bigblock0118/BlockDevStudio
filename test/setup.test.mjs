@@ -9,10 +9,12 @@ test('finding projects groups copies, skips worktrees and never shows a remote t
   try{
     const games=path.join(home,'games'),repo=async(name,url,age)=>{const git=path.join(games,name,'.git');await mkdir(git,{recursive:true});await writeFile(path.join(git,'config'),url?'[remote "origin"]\n\turl = '+url+'\n':'');await writeFile(path.join(git,'HEAD'),'x');const t=Date.now()/1000-age;await utimes(path.join(git,'HEAD'),t,t);return path.join(games,name);};
     const main=await repo('game','https://user:SECRET@github.com/me/game.git',10),old=await repo('game-old','git@github.com:Me/Game.git',500),mine=await repo('mine','',5),solo=await repo('solo','',50);
-    await mkdir(path.join(games,'tree'));await writeFile(path.join(games,'tree','.git'),'gitdir: elsewhere');await mkdir(path.join(games,'plain'));
+    const deep=await repo('group/more/inner','git@github.com:me/inner.git',900),copy=await repo('inner-test','git@github.com:me/inner.git',1);await mkdir(path.join(games,'dust'));await writeFile(path.join(games,'dust','project.godot'),'');
+    for(const v of ['v1','v2']){await mkdir(path.join(home,'Documents',v,'broom'),{recursive:true});await writeFile(path.join(home,'Documents',v,'broom','project.godot'),'');}await repo('_archive/ancient','',1);await mkdir(path.join(games,'tree'));await writeFile(path.join(games,'tree','.git'),'gitdir: elsewhere');await mkdir(path.join(games,'plain'));
     await writeFile(path.join(home,'.claude.json'),JSON.stringify({projects:{[main]:{}}}));
     const found=await findProjects([mine],{home});
-    assert.deepEqual(found.map(p=>[p.name,p.path,p.remote,p.copies.map(c=>c.path)]),[['game',main,'me/game',[old]],['solo',solo,'',[]]]);assert.doesNotMatch(JSON.stringify(found),/SECRET/);
+    const twins=found.filter(p=>p.name.startsWith('broom'));assert.deepEqual(twins.map(p=>p.name).sort(),['broom (v1)','broom (v2)']);for(const t of twins)found.splice(found.indexOf(t),1);assert.equal(found.pop().name,'ancient');
+    assert.deepEqual(found.map(p=>[p.name,p.path,p.remote,p.copies.map(c=>c.path)]),[['dust',path.join(games,'dust'),'',[]],['game',main,'me/game',[old]],['solo',solo,'',[]],['inner',deep,'me/inner',[copy]]]);assert.equal(found[0].git,false);assert.doesNotMatch(JSON.stringify(found),/SECRET/);
     assert.equal(remoteName('url = https://TOKEN@host.example/a/b'),'a/b');
   }finally{await rm(home,{recursive:true,force:true});}
 });

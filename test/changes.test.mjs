@@ -1,0 +1,86 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync,spawn} from 'node:child_process';
+import {access,mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import {addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryOut} from '../changes.mjs';
+import {editArgs,reviewArgs} from '../claude.mjs';
+import {findCommand} from '../providers.mjs';
+const there=p=>access(p).then(()=>true,()=>false),gitExe=findCommand(['git']);
+async function repo(tmp){
+  const dir=path.join(tmp,'game'),g=(...a)=>execFileSync('git',['-C',dir,...a],{encoding:'utf8'}).trim();await mkdir(dir);g('init','-q','-b','main');g('config','user.name','Test');g('config','user.email','test@example.invalid');g('config','core.autocrlf','false');
+  await writeFile(path.join(dir,'player.gd'),'speed = 1\njump = 2\n');await writeFile(path.join(dir,'old.txt'),'old\n');await writeFile(path.join(dir,'.gitignore'),'cache/\n');g('add','-A');g('commit','-qm','first');return {dir,g};
+}
+test('agents that may edit get file tools only, and reviews stay read-only',()=>{
+  assert.equal(editArgs[editArgs.indexOf('--tools')+1],'Read,Glob,Grep,Edit,Write');assert.equal(editArgs[editArgs.indexOf('--permission-mode')+1],'acceptEdits');assert.ok(editArgs.includes('--safe-mode')&&editArgs.includes('mcp__*'));assert.ok(!editArgs.some(a=>/bypass|dangerous|Bash/i.test(a)));
+  assert.equal(reviewArgs[reviewArgs.indexOf('--tools')+1],'Read,Glob,Grep');assert.equal(reviewArgs[reviewArgs.indexOf('--permission-mode')+1],'plan');
+});
+test('a change stays in its copy until it is added, and can be taken back',async()=>{
+  const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-changes-')));
+  try{
+    const {dir,g}=await repo(tmp),none=path.join(tmp,'none'),git=gitFor(gitExe,none);await mkdir(none);
+    // A project hook must never run during the app's own Git steps.
+    for(const h of ['post-checkout','pre-commit','post-merge','commit-msg','pre-merge-commit'])await writeFile(path.join(dir,'.git','hooks',h),'#!/bin/sh\ntouch "'+tmp.replaceAll('\\','/')+'/hook-ran"\nexit 1\n',{mode:0o755});
+    await writeFile(path.join(dir,'mine.txt'),'not saved yet\n');const start=g('rev-parse','HEAD'),plain=(...a)=>g('-c','core.hooksPath='+none,...a);
+    const w=await openCopy(git,dir,path.join(tmp,'work'),'12345678-aaaa');assert.equal(w.unsaved,1);assert.equal(await there(path.join(w.dir,'mine.txt')),false);
+    await writeFile(path.join(w.dir,'player.gd'),'speed = 9\njump = 2\n');await writeFile(path.join(w.dir,'new.gd'),'<b>new</b>\n');await rm(path.join(w.dir,'old.txt'));await mkdir(path.join(w.dir,'cache'));await writeFile(path.join(w.dir,'cache','x'),'x');await writeFile(path.join(w.dir,'run.bat'),'echo\n');
+    await record(git,w,{who:'Codex',title:'Faster player'});assert.equal(w.state,'review');assert.equal(w.files,4);assert.equal(g('rev-parse','HEAD'),start);assert.equal(await readFile(path.join(dir,'player.gd'),'utf8'),'speed = 1\njump = 2\n');
+    const seen=await readChanges(git,w);assert.deepEqual(seen.files.map(f=>f.path),['new.gd','old.txt','player.gd','run.bat']);assert.match(seen.files[2].diff,/^@@[\s\S]*-speed = 1\n\+speed = 9/);assert.deepEqual(seen.files.map(f=>f.acts),[false,false,false,true]);
+    // Later edits in the copy, such as those a try-out makes, are not part of what was looked at.
+    await writeFile(path.join(w.dir,'player.gd'),'speed = 1000\n');
+    // Unsaved work in the same file stops the step and is kept.
+    await writeFile(path.join(dir,'player.gd'),'speed = 5\njump = 2\n');await assert.rejects(addChange(git,w,'x'),/unsaved changes/);assert.equal(await readFile(path.join(dir,'player.gd'),'utf8'),'speed = 5\njump = 2\n');plain('checkout','--','player.gd');
+    await addChange(git,w,'Faster player');assert.equal(await readFile(path.join(dir,'player.gd'),'utf8'),'speed = 9\njump = 2\n');assert.equal(await readFile(path.join(dir,'mine.txt'),'utf8'),'not saved yet\n');assert.equal(await there(path.join(dir,'old.txt')),false);assert.equal(w.into,'main');
+    await takeBack(git,w);assert.equal(g('rev-parse','HEAD'),start);assert.equal(await readFile(path.join(dir,'mine.txt'),'utf8'),'not saved yet\n');assert.equal(await there(path.join(dir,'old.txt')),true);
+    // A conflict is found before any file is touched.
+    await writeFile(path.join(dir,'player.gd'),'speed = 3\njump = 2\n');plain('commit','-qam','other');await assert.rejects(addChange(git,w,'x'),/same places since.*player\.gd/s);assert.equal(g('status','--porcelain'),'?? mine.txt');assert.equal(await readFile(path.join(dir,'player.gd'),'utf8'),'speed = 3\njump = 2\n');
+    await dropCopy(git,w);await dropBranch(git,w);assert.equal(await there(w.dir),false);assert.equal(g('branch','--list'),'* main');assert.equal(g('worktree','list').split('\n').length,1);assert.equal(await there(path.join(tmp,'hook-ran')),false);
+    const empty=path.join(tmp,'empty');await mkdir(empty);execFileSync('git',['init','-q',empty]);await assert.rejects(openCopy(git,empty,path.join(tmp,'work'),'99999999-a'),/no saved version/);
+  }finally{await rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
+});
+test('a try-out uses fixed commands and hands over no keys',async()=>{
+  const tmp=await mkdtemp(path.join(os.tmpdir(),'forge-try-'));
+  try{
+    assert.equal(await tryKind(tmp),null);await writeFile(path.join(tmp,'package.json'),'{"type":"module"}');assert.equal(await tryKind(tmp),'node');
+    await writeFile(path.join(tmp,'a.test.mjs'),"import test from 'node:test';import a from 'node:assert';test('x',()=>{a.equal(process.env.MY_API_KEY,undefined);});");
+    const env={...process.env,MY_API_KEY:'secret'};let r=await tryOut('node',process.execPath,tmp,{env});assert.equal(r.ok,true,r.text);
+    await writeFile(path.join(tmp,'b.test.mjs'),"throw Error('broken on purpose');");r=await tryOut('node',process.execPath,tmp,{env});assert.equal(r.ok,false);assert.match(r.text,/broken on purpose/);
+    assert.deepEqual(tryCommands('godot','G','D').map(c=>c.args),[['--headless','--path','D','--import'],['--headless','--path','D','--quit-after','300']]);assert.deepEqual(godotErrors('ok\nSCRIPT ERROR: bad\n  at: x\nERROR: y'),['SCRIPT ERROR: bad','ERROR: y']);
+  }finally{await rm(tmp,{recursive:true,force:true});}
+});
+test('the app runs an edit task in a copy, takes feedback, and adds or throws away',async t=>{
+  if(process.platform==='win32'){t.skip('POSIX mock executable');return;}
+  const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-edit-'))),bin=path.join(tmp,'bin');await mkdir(bin);let child;
+  try{
+    const {dir,g}=await repo(tmp),session='0a1b2c3d-1111-4222-8333-444455556666';
+    await writeFile(path.join(bin,'codex'),`#!${process.execPath}
+const fs=require('fs'),a=process.argv.slice(2);if(a[0]==='app-server')process.exit(1);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{
+const write=a[a.indexOf('--sandbox')+1]==='workspace-write',out=t=>{console.log(JSON.stringify({type:'thread.started',thread_id:'${session}'}));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:t}}));};
+if(write&&(!a.includes('sandbox_workspace_write.network_access=false')||!a.includes('sandbox_workspace_write.writable_roots=[]')||!p.includes('separate copy')))process.exit(5);
+if(p.includes('BREAK')){fs.writeFileSync('half.txt','half');process.exit(3);}
+if(a.includes('resume')){if(!p.includes('Answer: make it 7'))process.exit(6);fs.writeFileSync('player.gd','speed = 7\\njump = 2\\n');}
+else if(p.includes('Check it independently')){if(write||!p.includes('+speed = 7')||fs.readFileSync('player.gd','utf8')!=='speed = 7\\njump = 2\\n')process.exit(7);out('looks good');return;}
+else if(write&&p.includes('EDIT'))fs.writeFileSync('player.gd','speed = 9\\njump = 2\\n');
+out('Done in '+process.cwd());});
+`,{mode:0o755});
+    const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const url='http://127.0.0.1:'+port;
+    child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(tmp,'data'),PATH:bin+path.delimiter+process.env.PATH},stdio:['ignore','pipe','inherit']});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
+    const {token}=await (await fetch(url+'/api/bootstrap')).json(),call=async(route,b)=>{const r=await fetch(url+route,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return {status:r.status,...await r.json()};};
+    const p=await call('/api/projects',{name:'Game',path:dir}),find=async id=>(await call('/api/state')).state.tasks.find(t=>t.id===id),until=async(id,want)=>{let t;for(let i=0;i<80;i++){t=await find(id);if(t.status===want)return t;await new Promise(r=>setTimeout(r,100));}assert.fail(t.status+': '+t.log);};
+    const make=async(prompt,edit=true)=>{const t=await call('/api/tasks',{title:'Speed',prompt,provider:'codex',projectId:p.id,edit});await call('/api/tasks/'+t.id+'/run',{confirm:true});return t.id;};
+    assert.equal((await call('/api/tasks',{title:'x',prompt:'x',provider:'ollama',model:'m',edit:true})).status,400);
+    const a=await make('EDIT speed'),done=await until(a,'review'),base='/api/tasks/'+a;assert.equal(done.work.files,1);assert.equal(await readFile(path.join(dir,'player.gd'),'utf8'),'speed = 1\njump = 2\n');assert.match(done.answer,/work/);
+    const first=await call(base+'/changes');assert.equal(first.files[0].path,'player.gd');assert.equal((await call(base+'/delete',{})).status,409);assert.equal((await call('/api/projects/'+p.id+'/remove',{})).status,409);
+    assert.equal((await call(base+'/changes/more',{text:'make it 7'})).status,200);await until(a,'review');assert.equal((await call(base+'/changes/add',{confirm:true,head:first.head})).status,409); // Only what was looked at can be added.
+    const second=await call(base+'/changes');assert.match(second.files[0].diff,/\+speed = 7/);const check=await call(base+'/changes/check',{confirm:true,provider:'codex'});assert.equal((await until(check.id,'completed')).answer,'looks good');
+    assert.equal((await call(base+'/changes/add',{head:second.head})).status,400);assert.equal((await call(base+'/changes/add',{confirm:true,head:second.head})).status,200);assert.equal(await readFile(path.join(dir,'player.gd'),'utf8'),'speed = 7\njump = 2\n');assert.equal(await there(done.work.dir),false);
+    assert.equal((await call(base+'/changes/undo',{confirm:true})).status,200);assert.equal(await readFile(path.join(dir,'player.gd'),'utf8'),'speed = 1\njump = 2\n');await until(a,'review');
+    assert.equal((await call(base+'/changes/discard',{})).status,400);assert.equal((await call(base+'/changes/discard',{confirm:true})).status,200);assert.equal(g('branch','--list'),'* main');assert.equal((await call(base+'/delete',{})).status,200);
+    const same=await until(await make('nothing to do'),'completed');assert.equal(same.work.state,'none',same.log);assert.equal(await there(same.work.dir),false);
+    // Half-finished work of a failed agent is kept and shown.
+    const half=await until(await make('BREAK'),'failed');assert.equal((await call('/api/tasks/'+half.id+'/changes')).files[0].path,'half.txt');
+    const look=await until(await make('plain look',false),'completed');assert.equal(look.work,undefined);
+  }finally{if(child&&child.exitCode===null){child.kill();await new Promise(r=>child.once('close',r));}await rm(tmp,{recursive:true,force:true});}
+});

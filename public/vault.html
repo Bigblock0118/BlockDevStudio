@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Vaults</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="live.css"><link rel="stylesheet" href="nav.css"><link rel="stylesheet" href="vault.css"></head>
+<body><nav id="back" class="top-nav"></nav><header><h1>Vaults</h1></header>
+<p id="sample" hidden></p><p id="notice" role="alert" hidden></p>
+<main><div id="vaults" class="row-chips" role="group" aria-label="Vault"></div>
+<section id="adding" hidden><h2>Add a vault</h2><div id="ways"><button id="pick" class="go" type="button" hidden>Choose a folder</button><form id="by-path"><input id="path" placeholder="Paste a folder path" aria-label="Folder path" required maxlength="2000"><button type="submit">Add</button></form></div><div id="found"></div></section>
+<section id="hub" hidden></section>
+<div id="browse" hidden><div id="controls"><input id="find" type="search" placeholder="Search titles, notes and tags" aria-label="Search this vault"><select id="folder" aria-label="Folder"></select><select id="sort" aria-label="Sort"><option value="new">Newest first</option><option value="name">By name</option></select></div>
+<div id="kinds" class="row-chips" role="group" aria-label="Type"></div><p id="count" class="note" role="status"></p><div id="grid"></div><button id="more" type="button" hidden>Show more</button></div></main>
+<dialog id="viewer" aria-labelledby="v-title"><div id="v-top"><button id="prev" type="button" aria-label="Previous">‹</button><div><h2 id="v-title"></h2><small id="v-path"></small></div><button id="next" type="button" aria-label="Next">›</button><button id="close" type="button" aria-label="Close">×</button></div><div id="v-body"></div></dialog>
+<script src="nav.js"></script><script src="markdown.js"></script><script src="vault.js"></script></body></html>

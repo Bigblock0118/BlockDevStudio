@@ -2,6 +2,7 @@
 // floors: [{id, name, queued}]
 // agent: {id, provider, status:'running'|'waiting'|'done'|'failed'|'out', kind, floor, parent?, reporting?}
 // kind: read | run | write | think | talk | pr | vault | model | studio
+// Agents on floor 'none' belong to no project and sit in the chat room.
 const Office=(()=>{
   // Shared rooms stand in the middle between two lifts. Projects branch off left and right.
   const WING=132,CORE=168,SHAFT=18,W=WING*2+CORE,FH=58,BAND=11,HEAD=10,ROOF=24,SCALE=4,SPEED=60;
@@ -19,16 +20,90 @@ const Office=(()=>{
     beach:{name:'Beach house',walls:['#79b7c4','#f4e6c4','#d9b77a'],wall(r,x,y,w,h){for(let i=0;i<w;i+=12)r(x+i,y,6,h,'#8cc6d1');for(let i=5;i<w;i+=26){r(x+i,y+3,6,4,'#f7f3e6');r(x+i+2,y+4,2,2,'#e2705c');}r(x,y+h-6,w,6,'#e6cf9c');}}
   };
   const skies={night:{name:'Night',bg:'#0c1020'},sunset:{name:'Sunset',bg:'#5a3358',bands:['#3a2850','#5a3358','#8f4560','#c9694f','#e9a35c']},day:{name:'Day',bg:'#6fb3dd',bands:['#5aa3d4','#6fb3dd','#8cc6e8','#b0daf0']},snow:{name:'Snow',bg:'#1b2740'}};
+  // Designs made by an agent: colors and repeating rectangles.
+  const builtIn=[Object.keys(styles),Object.keys(skies)];
+  function setDesigns(own={}){
+    setDesigns.own=own;
+    for(const [set,keep] of [[styles,builtIn[0]],[skies,builtIn[1]]])for(const k of Object.keys(set))if(!keep.includes(k))delete set[k];
+    for(const s of own.styles||[])styles[s.id]={name:s.name,walls:s.walls,wall(r,x,y,w,h){for(const m of s.marks)for(let j=m.y;j<h;j+=m.stepY||999){for(let i=m.x;i<w;i+=m.stepX||999)r(x+i,y+j,Math.min(m.w,w-i),Math.min(m.h,h-j),m.color);}}};
+    for(const s of own.skies||[])skies[s.id]={name:s.name,bg:s.bands[0],bands:s.bands,stars:s.stars};
+  }
   const wingRows={'work-top':0,'files-top':1};
-  const names={files:'Files',work:'Work',meeting:'Meeting',lounge:'Break',vault:'Shared vault',studio:'Studio meeting',model:'3D workshop',pr:'PR dock',spare:'Open floor'};
-  const wing=[[['work',76],['meeting',56]],[['files',62],['lounge',70]]],shared=['vault','studio','model','pr'];
-  const slots={files:[14,28,42,52],work:[15,39,63,27,51],meeting:[8,48,20,36],lounge:[14,28,46,60],vault:[14,30,46,58],studio:[8,58,22,44,33],model:[12,26,58],pr:[10,24,36],office:[11,24,37,50,63]};
-  const place=a=>a.status==='waiting'||a.status==='failed'?'office':a.status==='done'||a.status==='out'?'lounge':({read:'files',talk:'meeting',pr:'pr',vault:'vault',model:'model',studio:'studio'})[a.kind]||'work';
+  const names={files:'Files',work:'Work',meeting:'Meeting',lounge:'Break',vault:'Shared vault',studio:'Studio meeting',model:'3D workshop',pr:'PR dock',chat:'Chat room',spare:'Open floor'};
+  const wing=[[['work',76],['meeting',56]],[['files',62],['lounge',70]]],shared=['vault','studio','model','pr','chat'];
+  const slots={files:[14,28,42,52],work:[15,39,63,27,51],meeting:[8,48,20,36],lounge:[14,28,46,60],vault:[14,30,46,58],studio:[8,58,22,44,33],model:[12,26,58],pr:[10,24,36],chat:[14,34,54,24,44],office:[11,24,37]};
+  const place=a=>a.floor==='none'&&a.status!=='waiting'&&a.status!=='failed'?'chat':a.status==='waiting'||a.status==='failed'?'office':a.status==='done'||a.status==='out'?'lounge':({read:'files',talk:'meeting',pr:'pr',vault:'vault',model:'model',studio:'studio'})[a.kind]||'work';
   const still=matchMedia('(prefers-reduced-motion: reduce)');
   const inset=m=>shared.includes(m.room)&&m.w>100?33:0;
 
+  // ---- People. Everyone here can be changed on the Set up page.
+  const people={
+    manager:{name:'You',skin:'#e8b48c',hair:'short',hairColor:'#3b2618',beard:'full',beardColor:'#4a2f1d',glasses:'square',hat:'none',outfit:'jacket',color:'#c0392b',accent:'#f4efe0',item:'mug',chair:'#2d333a'},
+    secretary:{name:'Secretary',skin:'#c98a62',hair:'bun',hairColor:'#2a1a14',beard:'none',beardColor:'#2a1a14',glasses:'none',hat:'headset',outfit:'jacket',color:'#5b4b9a',accent:'#f4efe0'},
+    janitor:{name:'Janitor',skin:'#f0c39c',hair:'short',hairColor:'#8a8f96',beard:'moustache',beardColor:'#8a8f96',glasses:'none',hat:'cap',outfit:'overalls',color:'#3f6f9a',accent:'#d9cfa8'}};
+  const parts={
+    hair:[['none','Bald'],['short','Short'],['spiky','Spiky'],['curly','Curly'],['long','Long'],['bun','Bun'],['ponytail','Ponytail'],['mohawk','Mohawk']],
+    beard:[['none','None'],['stubble','Stubble'],['moustache','Moustache'],['goatee','Goatee'],['full','Full beard'],['long','Long beard']],
+    glasses:[['none','None'],['square','Square'],['round','Round'],['shades','Sunglasses']],
+    hat:[['none','None'],['cap','Cap'],['beanie','Beanie'],['cowboy','Cowboy hat'],['crown','Crown'],['wizard','Wizard hat'],['headset','Headset']],
+    outfit:[['tee','T-shirt'],['jacket','Jacket'],['hoodie','Hoodie'],['flannel','Flannel'],['suit','Suit'],['overalls','Overalls']],
+    item:[['none','Nothing'],['mug','Mug'],['plant','Plant'],['cat','Cat'],['trophy','Trophy'],['pad','Game controller']]};
+  const agentHats=[['spark','Spark'],['visor','Visor'],['bow','Bow'],['goggles','Goggles'],['ears','Ears'],['cap','Cap'],['horns','Horns']];
+  let cast={};
+  const personOf=id=>({...people[id],...cast[id]});
+  const robotOf=id=>{const base=looks[id]||looks.cursor,own=cast.agents?.[id];if(!own)return base;const c=own.color;return [c||base[0],c?shade(c,.62):base[1],own.hat||base[2]];};
+  const shade=(hex,k)=>'#'+[1,3,5].map(i=>Math.round(parseInt(hex.slice(i,i+2),16)*k).toString(16).padStart(2,'0')).join('');
+  // Draws a body and head. (0,0) is the middle of the waist line, so it works seated and standing.
+  function figure(r,p,{b=0,tall=8,blink=false}={}){
+    const top=-tall,h=top-9+b,dark=shade(p.color,.68);
+    r(-5,top,10,tall,p.color);
+    if(p.outfit==='jacket'){r(-1,top,2,tall,p.accent);}
+    if(p.outfit==='suit'){r(-2,top,4,tall-1,'#f4efe0');r(-1,top,2,tall-1,p.accent);r(-3,top,1,3,dark);r(2,top,1,3,dark);}
+    if(p.outfit==='hoodie'){r(-4,top,8,2,dark);r(-3,top+4,6,Math.max(1,tall-5),dark);r(-1,top+2,1,2,p.accent);r(1,top+2,1,2,p.accent);}
+    if(p.outfit==='flannel'){for(let i=0;i<tall;i+=3)r(-5,top+i,10,1,dark);r(-3,top,1,tall,p.accent);r(2,top,1,tall,p.accent);}
+    if(p.outfit==='overalls'){r(-5,top,10,3,p.accent);r(-3,top,2,3,p.color);r(1,top,2,3,p.color);r(-2,top+4,4,2,dark);}
+    if(['long'].includes(p.hair))r(-6,h,12,12,p.hairColor);
+    if(p.hair==='ponytail'){r(5,h+1,3,3,p.hairColor);r(6,h+3,3,8,p.hairColor);}
+    r(-5,h,10,9,p.skin);
+    const hc=p.hairColor,bc=p.beardColor;
+    if(['short','long','ponytail'].includes(p.hair)){r(-6,h-3,12,4,hc);r(-6,h,2,p.hair==='long'?8:4,hc);if(p.hair==='long')r(4,h,2,8,hc);}
+    if(p.hair==='bun'){r(-3,h-6,6,4,hc);r(-6,h-2,12,3,hc);r(-6,h,1,4,hc);r(5,h,1,4,hc);}
+    if(p.hair==='spiky'){r(-6,h-1,12,2,hc);for(let i=-6;i<6;i+=3)r(i,h-4,2,4,hc);}
+    if(p.hair==='curly'){r(-6,h-2,12,3,hc);for(const i of [-7,-4,-1,2,5])r(i,h-4+Math.abs(i+1)%2,3,3,hc);r(-7,h,2,5,hc);r(5,h,2,5,hc);}
+    if(p.hair==='mohawk'){r(-1,h-6,3,7,hc);}
+    for(const x of [-3,2])r(x,h+4,1,blink?1:2,'#15181d');
+    if(p.beard==='full'||p.beard==='long'){r(-5,h+7,10,2,bc);r(-4,h+9,8,p.beard==='long'?6:2,bc);if(p.beard==='long')r(-2,h+15,4,2,bc);r(-2,h+8,4,1,shade(p.skin,.85));}
+    if(p.beard==='goatee'){r(-2,h+7,4,4,bc);r(-1,h+7,2,1,shade(p.skin,.85));}
+    if(p.beard==='moustache'){r(-3,h+6,6,1,bc);r(-4,h+7,2,1,bc);r(2,h+7,2,1,bc);}
+    if(p.beard==='stubble'){for(let i=-5;i<5;i+=2){r(i,h+7,1,1,bc);r(i+1,h+8,1,1,bc);}}
+    if(p.beard==='none')r(-1,h+7,2,1,shade(p.skin,.7));
+    if(p.glasses==='square'||p.glasses==='round'){const f='#20242c';r(-6,h+2,12,1,f);for(const e of [-4,1]){r(e,h+3,3,3,'#eaf6ff');r(e+1,h+4,1,1,'#15181d');r(e-1,h+3,1,p.glasses==='round'?1:3,f);r(e+3,h+3,1,p.glasses==='round'?1:3,f);if(p.glasses==='square')r(e-1,h+6,5,1,f);else r(e,h+6,3,1,f);}}
+    if(p.glasses==='shades'){r(-6,h+3,12,1,'#15181d');r(-4,h+3,4,3,'#15181d');r(1,h+3,4,3,'#15181d');r(-3,h+4,1,1,'#5d6b80');r(2,h+4,1,1,'#5d6b80');}
+    if(p.hat==='cap'){r(-6,h-4,12,5,p.color);r(3,h,6,1,dark);r(-6,h,12,1,dark);}
+    if(p.hat==='beanie'){r(-6,h-4,12,4,p.color);r(-6,h-1,12,2,p.accent);r(-1,h-6,3,2,p.accent);}
+    if(p.hat==='cowboy'){r(-9,h-1,18,2,'#7a5230');r(-5,h-6,10,5,'#8f6240');r(-5,h-2,10,1,'#4a3222');}
+    if(p.hat==='crown'){r(-5,h-3,10,3,'#ffd34d');for(const i of [-5,-1,3])r(i,h-6,2,3,'#ffd34d');r(-1,h-2,2,1,'#d8432b');}
+    if(p.hat==='wizard'){r(-8,h-1,16,2,'#3b3f8f');r(-5,h-5,10,4,'#4a4fb0');r(-3,h-9,6,4,'#4a4fb0');r(-1,h-13,3,4,'#4a4fb0');r(-2,h-6,1,1,'#ffd76b');r(2,h-3,1,1,'#ffd76b');}
+    if(p.hat==='headset'){r(-6,h-4,12,1,'#20242c');r(-7,h-3,1,5,'#20242c');r(6,h-3,1,5,'#20242c');r(-8,h+2,3,4,'#20242c');r(5,h+2,3,4,'#20242c');r(-5,h+7,3,1,'#20242c');}
+  }
+  // A person on their feet. The janitor carries a broom.
+  function standing(c,x,y,id,t,{walk=false,work=false,broom=false}={}){
+    const p=personOf(id),r=(dx,dy,w,h,f)=>{c.fillStyle=f;c.fillRect(Math.round(x)+dx,Math.round(y)+dy,w,h);},step=walk?Math.floor(t*8)%2:0,s=broom?Math.round(Math.sin(t*5)*(walk||work?2:0)):0;
+    const legs=p.outfit==='overalls'?p.color:'#2b3140';r(-4,-4,3,4-step,legs);r(1,-4,3,3+step,legs);
+    figure((dx,dy,w,h,f)=>r(dx,dy-4,w,h,f),p,{b:!walk&&Math.floor(t*2)%2?1:0,tall:6,blink:t%4<.15});
+    r(-7,-9,2,4,p.outfit==='overalls'?p.accent:shade(p.color,.8));r(5,-9,2,4,p.outfit==='overalls'?p.accent:shade(p.color,.8));
+    if(broom){r(7+s,-17,1,15,'#b98045');r(5+s,-3,6,3,'#e2c04b');r(6,-7,2,2,p.skin);}
+  }
+  const deskItem=(r,x,y,item)=>{
+    if(item==='mug'){r(x,y-3,4,3,'#e9ecef');r(x+4,y-2,1,1,'#e9ecef');}
+    if(item==='plant'){r(x,y-3,4,3,'#a8623f');r(x-1,y-7,6,4,'#5aa667');}
+    if(item==='trophy'){r(x,y-7,5,4,'#ffd34d');r(x+2,y-3,1,2,'#ffd34d');r(x+1,y-1,3,1,'#8a6a2a');}
+    if(item==='cat'){r(x-1,y-4,7,4,'#d98a3d');r(x-1,y-7,4,4,'#d98a3d');r(x-1,y-8,1,1,'#d98a3d');r(x+2,y-8,1,1,'#d98a3d');r(x,y-6,1,1,'#15181d');r(x+6,y-6,1,3,'#d98a3d');}
+    if(item==='pad'){r(x-1,y-3,7,3,'#3a414e');r(x,y-2,1,1,'#8ff0d2');r(x+4,y-2,1,1,'#f0806c');}
+  };
+
   function sprite(c,x,y,provider,t,{walk=false,act='',small=false,off=false}={}){
-    let [main,dark,hat]=looks[provider]||looks.cursor;if(off)[main,dark]=['#7b838d','#4b525b'];
+    let [main,dark,hat]=robotOf(provider);if(off)[main,dark]=['#7b838d','#4b525b'];
     c.save();c.translate(Math.round(x),Math.round(y));if(small)c.scale(.6,.6);
     const r=(dx,dy,w,h,f)=>{c.fillStyle=f;c.fillRect(dx-6,dy-16,w,h);};
     const step=walk?Math.floor(t*8)%2:0,bob=!walk&&act?Math.floor(t*3)%2:0;
@@ -59,6 +134,7 @@ const Office=(()=>{
     vault(r,o,f){books(r,o+3,f-38,29,3);books(r,o+34,f-38,29,3);},
     studio(r,o,f){r(o+11,f-43,44,24,'#20242c');r(o+13,f-41,40,20,'#16243a');for(const [x,y] of [[19,-36],[31,-27],[43,-35],[35,-37]])r(o+x,f+y,4,4,'#69c7a0');r(o+22,f-33,10,1,'#4d7fa0');r(o+35,f-32,8,1,'#4d7fa0');},
     model(r,o,f){r(o+34,f-30,24,30,'#2c333d');r(o+36,f-28,20,18,'#11151a');r(o+36,f-10,20,2,'#8a97a5');r(o+4,f-36,22,2,'#6f7b88');r(o+6,f-42,5,6,'#e2607e');r(o+13,f-41,4,5,'#69c7a0');r(o+19,f-43,5,7,'#6ea2ff');},
+    chat(r,o,f){r(o+2,f-12,20,7,'#3d6b78');r(o+2,f-5,20,4,'#4f8794');r(o+46,f-12,20,7,'#3d6b78');r(o+46,f-5,20,4,'#4f8794');r(o+12,f-41,44,20,'#20242c');for(const [x,y,w,k] of [[15,-38,18,'#e9ecef'],[30,-31,22,'#8fd3ff'],[15,-25,12,'#e9ecef']])r(o+x,f+y,w,4,k);},
     pr(r,o,f){r(o+44,f-38,20,38,'#20242c');r(o+46,f-36,16,36,'#27466b');for(let i=0;i<5;i++)r(o+46,f-30+i*7,16,1,'#1b3352');r(o+53,f-31,2,14,'#8ff0d2');r(o+52,f-29,4,2,'#8ff0d2');r(o+50,f-27,8,2,'#8ff0d2');r(o+3,f-7,41,3,'#3a434f');for(let i=0;i<5;i++)r(o+5+i*8,f-4,3,4,'#20242c');},
     spare(r,o,f){plant(r,o+12,f);plant(r,o+108,f);},
     office(r,o,f,q,h){
@@ -68,7 +144,7 @@ const Office=(()=>{
         for(let i=0;i<13;i++){const x=o+19+Math.floor(i*7.3),b=8+(i*11)%Math.max(9,k-14);r(x,top+6+k-b,6,b,i%2?'#0f1830':'#0c1428');for(let j=2;j<b-2;j+=4)if((i+j)%3)r(x+(j%8<4?1:3),top+6+k-b+j,1,1,'#ffd76b');}
         for(const x of [41,66,91])r(o+x,top+6,1,k,'#20242c');
       }
-      for(let i=0;i<5;i++){const x=o+6+i*13;r(x,f-12,10,6,'#3657b8');r(x,f-6,10,2,'#5478d8');r(x+1,f-4,1,4,'#20242c');r(x+8,f-4,1,4,'#20242c');}
+      for(let i=0;i<3;i++){const x=o+6+i*13;r(x,f-12,10,6,'#3657b8');r(x,f-6,10,2,'#5478d8');r(x+1,f-4,1,4,'#20242c');r(x+8,f-4,1,4,'#20242c');}
       r(o+8,f-42,22,15,'#20242c');r(o+10,f-40,18,11,'#e9ecef');for(let i=0;i<3;i++)r(o+12,f-38+i*3,[10,13,8][i],1,'#8a97a5');
       r(o+76,f-24,2,24,'#8a6a45');r(o+75,f-26,4,2,'#c08a5a');
       r(o+86,f-42,14,10,'#c99a4b');r(o+88,f-40,10,6,'#7f9ccb');r(o+108,f-43,12,12,'#20242c');r(o+109,f-42,10,10,'#e9ecef');r(o+113,f-40,1,4,'#20242c');r(o+113,f-37,4,1,'#20242c');
@@ -78,33 +154,33 @@ const Office=(()=>{
     work(r,o,f,t,m){[4,28,52].forEach((x,i)=>{r(o+x,f-10,22,3,'#c08a5a');r(o+x+1,f-7,2,7,'#5b3e28');r(o+x+19,f-7,2,7,'#5b3e28');r(o+x+12,f-17,9,7,'#20242c');r(o+x+13,f-16,7,4,m.busy.has(o+x+11)?(Math.floor(t*4+i)%2?'#8ff0d2':'#6fd8ba'):'#37404c');});},
     meeting(r,o,f){r(o+13,f-8,30,3,'#b98a5e');r(o+26,f-5,4,5,'#6b4a30');},
     studio(r,o,f){r(o+13,f-8,40,3,'#b98a5e');r(o+18,f-5,3,5,'#6b4a30');r(o+45,f-5,3,5,'#6b4a30');},
+    chat(r,o,f){r(o+26,f-8,16,3,'#b98a5e');r(o+32,f-5,4,5,'#6b4a30');r(o+29,f-11,3,3,'#e9ecef');r(o+36,f-11,3,3,'#e9a35c');},
     model(r,o,f,t){const w=[8,6,3,6][Math.floor(t*4)%4];r(o+46-w/2,f-20,w,8,'#e9a35c');r(o+46-w/2,f-20,Math.max(1,w/3),8,'#ffd0a0');r(o+37+Math.floor(t*6)%16,f-27,3,3,'#e9ecef');},
     pr(r,o,f,t){for(let i=0;i<2;i++){const x=(t*7+i*20)%36;r(o+3+x,f-13,6,6,'#c99a63');r(o+5+x,f-13,2,6,'#8f6a3e');}},
     office(r,o,f,t,m){
-      const x=o+104,you=m.you;
-      r(x-7,f-24,14,22,'#2d333a');
-      if(you){ // The manager is a person, so they stand apart from the agents.
-        const b=Math.floor(t*3)%2,k=Math.floor(t*9)%2;
-        r(x-5,f-15,10,8,'#c0392b');r(x-1,f-15,2,8,'#f4efe0');r(x-5,f-24+b,10,9,'#e8b48c');r(x-6,f-27+b,12,4,'#3b2618');r(x-6,f-24+b,2,4,'#3b2618');r(x-5,f-17+b,10,2,'#4a2f1d');r(x-4,f-15+b,8,3,'#4a2f1d');r(x-2,f-16+b,4,1,'#c98d6b'); // Beard and mouth.
-        r(x-6,f-22+b,12,1,'#20242c');for(const e of [x-4,x+1]){r(e,f-21+b,3,3,'#eaf6ff');r(e+1,f-20+b,1,1,'#15181d');r(e-1,f-21+b,1,2,'#20242c');r(e+3,f-21+b,1,2,'#20242c');} // Glasses.
-        r(x-8,f-13+k,3,3,'#e8b48c');r(x+5,f-12-k,3,3,'#e8b48c');
-      }else r(x-5,f-22,10,9,'#3a434f');
+      const x=o+104,you=m.you,b=Math.floor(t*3)%2,k=Math.floor(t*9)%2,boss=personOf('manager'),at=(cx,cy)=>(dx,dy,w,h,c)=>r(cx+dx,cy+dy,w,h,c);
+      // The secretary's desk stands between the waiting area and you.
+      const s=o+61,sec=personOf('secretary');figure(at(s,f-6),sec,{b:Math.floor(t*2)%2,blink:t%4<.15});r(s-7,f-11-(m.desk?k:0),2,3,sec.skin);r(s+5,f-11+(m.desk?k-1:0),2,3,sec.skin);
+      r(s-13,f-9,26,3,'#c99a6a');r(s-12,f-6,24,6,'#83603f');r(s-13,f-12,5,3,'#e9ecef');r(s+7,f-13,6,4,'#20242c');r(s+8,f-12,4,2,m.desk?'#8ff0d2':'#3a434f');
+      r(x-7,f-24,14,22,boss.chair);
+      if(you){figure(at(x,f-7),boss,{b,blink:t%4<.15});r(x-8,f-13+k,3,3,boss.skin);r(x+5,f-12-k,3,3,boss.skin);}
+      else r(x-5,f-22,10,9,shade(boss.chair,1.25));
       r(x-20,f-10,40,3,'#d3a06c');r(x-19,f-7,38,7,'#8f6240');r(x-15,f-6,10,4,'#a8764f');r(x+5,f-6,10,4,'#a8764f');
-      r(x+9,f-19,11,9,'#20242c');r(x+10,f-18,9,6,you?(Math.floor(t*4)%2?'#8ff0d2':'#6fd8ba'):'#2c333d');r(x-17,f-13,4,3,'#e9ecef');
+      r(x+9,f-19,11,9,'#20242c');r(x+10,f-18,9,6,you?(Math.floor(t*4)%2?'#8ff0d2':'#6fd8ba'):'#2c333d');deskItem(r,x-17,f-10,boss.item);
     }
   };
 
   class Building{
-    constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d');this.base=document.createElement('canvas');this.people=new Map();this.rooms=[];this.heads=[];this.was='';this.you=false;this.look={};}
+    constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d');this.base=document.createElement('canvas');this.people=new Map();this.rooms=[];this.heads=[];this.was='';this.you=false;this.desk=false;this.held=false;this.look={};}
     // Works out every room: {room, x, w, y, h, f: floor line, project?}
     plan(){
-      const n=this.floors.length,pairs=Math.max(1,Math.ceil(n/2)),section=FH*2+HEAD,side=pairs===1?1:pairs-1,tall=Math.max(FH*3,section*pairs),bottom=ROOF+tall;
+      const n=this.floors.length,pairs=Math.max(1,Math.ceil(n/2)),section=FH*2+HEAD,side=pairs===1?1:pairs-1,tall=Math.max(FH*4,section*pairs),bottom=ROOF+tall;
       this.H=bottom+4;this.rooms=[];this.heads=[];
       const add=(room,x,w,y,h,project)=>this.rooms.push({room,x,w,y,h,f:y+h-3,project,busy:new Set()});
       const upper=side===1?[['vault','studio']]:[['vault'],['studio']],lower=side===1?[['model','pr']]:[['model'],['pr']];
-      while(upper.length<side){upper.push(['spare']);lower.unshift(['spare']);}
+      lower.unshift(['chat']);while(upper.length<side){upper.push(['spare']);lower.splice(1,0,['spare']);}
       const stack=(rows,y)=>rows.forEach((row,i)=>row.forEach((room,j)=>add(room,INNER+j*INW/row.length,INW/row.length,y+i*FH,FH)));
-      stack(upper,ROOF);add('office',INNER,INW,ROOF+side*FH,tall-side*2*FH);stack(lower,bottom-side*FH);
+      stack(upper,ROOF);add('office',INNER,INW,ROOF+side*FH,tall-(side*2+1)*FH);stack(lower,bottom-(side+1)*FH);
       this.floors.forEach((project,i)=>{
         const right=i%2===1,count=right?Math.floor(n/2):Math.ceil(n/2),y=bottom-(count-Math.floor(i/2))*section,left=right?WING+CORE:0;
         this.heads.push({project,x:left,y,right,colors:styles[project.style]?.walls||walls[i%walls.length]});
@@ -114,7 +190,7 @@ const Office=(()=>{
     }
     find(room,project){return this.rooms.find(m=>m.room===room&&(!m.project||m.project.id===project));}
     update(floors,agents,you,look={}){
-      this.you=you;this.look=look;const key=JSON.stringify([floors,look]);
+      this.you=you;this.look=look;cast=look.people||{};setDesigns(look.own);const key=JSON.stringify([floors,look]);
       if(key!==this.was){this.was=key;this.floors=floors;this.plan();for(const k of [this.canvas,this.base]){k.width=W*SCALE;k.height=this.H*SCALE;}this.paint();}
       for(const id of this.people.keys())if(!agents.some(a=>a.id===id))this.people.delete(id);
       const used={},spot=new Map(),next=k=>used[k]=(used[k]??-1)+1;
@@ -127,6 +203,15 @@ const Office=(()=>{
         if(!p.to||p.to.x!==x||p.to.y!==to.y)p.path=this.route(p,to);
         p.a=a;p.to=to;
       }
+    }
+    // The janitor sweeps through every room and stops while you talk.
+    roam(dt){
+      let j=this.janitor;const pick=()=>{const list=this.rooms.filter(m=>m!==j?.to?.m),m=list[Math.floor(Math.random()*list.length)];return {m,x:Math.round(m.x+10+Math.random()*(m.w-20)),y:m.f};};
+      if(!j){const m=this.find('chat')||this.rooms[0];j=this.janitor={x:m.x+m.w/2,y:m.f,to:{m,x:m.x+m.w/2,y:m.f},path:[],rest:1};}
+      if(!this.rooms.includes(j.to.m)){const m=this.find('chat')||this.rooms[0];Object.assign(j,{x:m.x+m.w/2,y:m.f,path:[],to:{m,x:m.x+m.w/2,y:m.f}});} // The building changed.
+      if(still.matches||this.held&&!j.ride){j.walk=false;return;}
+      if(!j.path.length){j.walk=j.ride=false;j.rest-=dt;if(j.rest<=0){j.to=pick();j.path=this.route(j,j.to);j.rest=2+Math.random()*5;}return;}
+      this.move(j,dt*.6);
     }
     // A list of points: along the floor, up or down a lift, along the floor again.
     route(from,to){
@@ -143,7 +228,8 @@ const Office=(()=>{
       const c=this.base.getContext('2d'),r=(x,y,w,h,f)=>{c.fillStyle=f;c.fillRect(x,y,w,h);};c.setTransform(SCALE,0,0,SCALE,0,0);
       const mood=skies[this.look.sky]?this.look.sky:'night',sky=skies[mood];r(0,0,W,this.H,sky.bg);
       sky.bands?.forEach((f,i,all)=>r(0,Math.floor(this.H*i/all.length),W,Math.ceil(this.H/all.length),f));
-      if(mood==='night'||mood==='snow'){for(let i=0;i<(mood==='snow'?170:90);i++)r((i*83)%W,(i*53)%Math.max(20,this.H-10),mood==='snow'&&i%3===0?2:1,mood==='snow'&&i%3===0?2:1,i%4?mood==='snow'?'#c9d8ee':'#8d97b8':'#fff');r(W-30,5,10,10,'#f4ecc8');r(W-27,3,9,9,sky.bg);}
+      if(mood==='night'||mood==='snow'||sky.stars){for(let i=0;i<(mood==='snow'?170:90);i++){let k=Math.imul(i+1,2654435761)>>>0;k=Math.imul(k^k>>>15,2246822519)>>>0;const m=Math.imul(k^k>>>13,3266489917)>>>0,d=mood==='snow'&&i%3===0?2:1;r(k%W,m%Math.max(20,this.H-10),d,d,i%4?mood==='snow'?'#c9d8ee':'#8d97b8':'#fff');}
+        const disc=(x,y,c)=>[[3,4],[1,8],[1,8],[0,10],[0,10],[0,10],[0,10],[1,8],[1,8],[3,4]].forEach(([a,n],q)=>r(x+a,y+q,n,1,c));disc(W-32,5,'#f4ecc8');disc(W-28,3,sky.bg);}
       else{r(W-34,4,13,13,mood==='day'?'#ffe58a':'#ffd08a');for(const [x,y,w] of [[18,7,26],[92,4,20],[W-90,13,30],[W-60,this.H*.35,24],[W-118,this.H*.22,22]]){r(x,y,w,4,mood==='day'?'#eef7fc':'#e9a07a');r(x+5,y-2,w-11,2,mood==='day'?'#ffffff':'#f0b890');}}
       const roof=(x,w,y)=>{r(x-1,y-4,w+2,4,'#4a5160');if(mood==='snow'){r(x-1,y-6,w+2,3,'#eef4fb');for(let i=3;i<w;i+=9)r(x+i,y-3,4,1+i%2,'#eef4fb');}};
       r(WING,ROOF,CORE,this.H-ROOF,'#23272e');roof(WING,CORE,ROOF);r(WING+20,ROOF-18,1,14,'#6f7b88');r(WING+18,ROOF-18,5,1,'#6f7b88');r(WING+20,ROOF-20,1,2,'#f0806c');r(WING+110,ROOF-12,26,8,'#3a414e');r(WING+114,ROOF-9,18,1,'#20242c');
@@ -174,12 +260,13 @@ const Office=(()=>{
     draw(t,dt,selected){
       if(!this.rooms.length)return;
       const c=this.c,r=(x,y,w,h,f)=>{c.fillStyle=f;c.fillRect(x,y,w,h);};c.setTransform(1,0,0,1,0,0);c.drawImage(this.base,0,0);c.setTransform(SCALE,0,0,SCALE,0,0);
-      const all=[...this.people.values()];for(const p of all)this.move(p,dt);
-      for(const x of LIFTS){const y=all.find(p=>p.ride&&p.x===x)?.y??this.find('office').f;r(x-7,y-25,14,25,'#59626f');r(x-5,y-23,10,21,'#d9c79a');}
+      const all=[...this.people.values()];for(const p of all)this.move(p,dt);this.roam(dt);const jan=this.janitor;
+      for(const x of LIFTS){const y=[...all,jan].find(p=>p.ride&&p.x===x)?.y??this.find('office').f;r(x-7,y-25,14,25,'#59626f');r(x-5,y-23,10,21,'#d9c79a');}
       const behind=p=>!p.walk&&!p.ride&&['work','meeting','studio'].includes(p.to.m.room)&&!p.a.parent;
-      for(const m of this.rooms){m.busy.clear();m.you=this.you;}
+      for(const m of this.rooms){m.busy.clear();m.you=this.you;m.desk=this.desk;}
       for(const p of all)if(behind(p)){p.to.m.busy.add(p.x);this.person(p,t,selected);}
       for(const m of this.rooms)front[m.room]?.(r,m.x+inset(m),m.f,still.matches?0:t,m);
+      if(selected==='janitor')r(Math.round(jan.x)-7,Math.round(jan.y),14,2,'#ffd76b');standing(c,jan.x,jan.y,'janitor',still.matches?1:t,{walk:jan.walk,work:!jan.walk&&!jan.ride,broom:true});
       for(const p of all)if(!behind(p))this.person(p,t,selected);
     }
     person(p,t,selected){
@@ -198,14 +285,26 @@ const Office=(()=>{
       else if(a.kind==='talk'||a.kind==='studio'){if(Math.floor(t+x)%2){bubble(10,6);r(6,-h-5,6,1,'#3657b8');r(6,-h-3,4,1,'#3657b8');}}
       else if(room==='files'||room==='vault'){const k=small?.6:1;r(-4*k,-7*k,8*k,5*k,'#f4efe0');r(0,-7*k,1,5*k,'#b9ac8c');}
     }
-    at(id){const p=this.people.get(id);return p&&{left:p.x/W*100,top:(p.y-(p.a.parent?12:p.a.status==='out'?31:22))/this.H*100};}
+    at(id){
+      if(id==='janitor'){const j=this.janitor;return j&&{left:j.x/W*100,top:(j.y-26)/this.H*100};}
+      if(id==='secretary'){const m=this.find('office');return m&&{left:(m.x+61)/W*100,top:(m.f-29)/this.H*100};}
+      const p=this.people.get(id);return p&&{left:p.x/W*100,top:(p.y-(p.a.parent?12:p.a.status==='out'?31:22))/this.H*100};}
     signs(){
       const at=(key,text,x,y,w,h,head=false)=>({key,text,left:(x+3)/W*100,top:y/this.H*100,width:(w-5)/W*100,height:h/this.H*100,head}),out=[];
       for(const h of this.heads)out.push(at('h'+h.project.id,h.project.name,h.x,h.y,WING,HEAD,true));
-      for(const m of this.rooms)if(m.room==='office')out.push(at('wait','Waiting area',m.x,m.y,74,BAND,true),at('you','Your office',m.x+80,m.y,52,BAND,true));else out.push(at(m.room+(m.project?.id||m.y),names[m.room],m.x,m.y,m.w,BAND));
+      for(const m of this.rooms)if(m.room==='office')out.push(at('wait','Waiting area',m.x,m.y,74,BAND,true),at('you',cast.manager?.name?cast.manager.name:'Your office',m.x+80,m.y,52,BAND,true));else out.push({...at(m.room+(m.project?.id||m.y),names[m.room],m.x,m.y,m.w,BAND),room:m.room});
       return {ratio:W/this.H,signs:out};
     }
   }
   function portrait(canvas,provider,{small=false,off=false}={}){canvas.width=64;canvas.height=80;const c=canvas.getContext('2d');c.scale(4,4);sprite(c,8,19,provider,1,{small,off});}
-  return {Building,portrait,styles:Object.entries(styles).map(([id,s])=>({id,name:s.name})),skies:Object.entries(skies).map(([id,s])=>({id,name:s.name})),color:p=>(looks[p]||looks.cursor)[0]};
+  function personPortrait(canvas,id){canvas.width=64;canvas.height=84;const c=canvas.getContext('2d');c.scale(2.4,2.4);standing(c,13,34,id,1,{broom:id==='janitor'});}
+  // Draws one part choice for the Set up page.
+  function sample(canvas,id,change){canvas.width=60;canvas.height=64;const c=canvas.getContext('2d');c.scale(2.4,2.4);figure((x,y,w,h,f)=>{c.fillStyle=f;c.fillRect(12.5+x,26+y,w,h);},{...personOf(id),...change});}
+  // Shows a design in a small building before it is kept.
+  function designPreview(k){
+    const id='my-preview',full=document.createElement('canvas'),b=new Building(full),style=k.do==='add_style',was=cast,own=setDesigns.own||{};b.update([{id:1,name:'',queued:3,style:style?id:'classic'}],[],true,{people:was,sky:style?'night':id,own:{styles:style?[{id,...k.design}]:[],skies:style?[]:[{id,...k.design}]}});b.draw(1,0,'');
+    const out=document.createElement('canvas'),[x,y,w,h]=style?[0,b.heads[0].y+HEAD,132,FH*2]:[0,0,W,b.H];out.width=w*3;out.height=h*3;out.className='c-design';out.getContext('2d').drawImage(full,x*SCALE,y*SCALE,w*SCALE,h*SCALE,0,0,out.width,out.height);out.setAttribute('role','img');out.setAttribute('aria-label','Preview of '+k.design.name);setDesigns(own);return out;
+  }
+  function robotSample(canvas,id,own){const was=cast;cast={...was,agents:{...was.agents,[id]:own}};portrait(canvas,id);cast=was;}
+  return {Building,setDesigns,designPreview,portrait,personPortrait,sample,robotSample,parts,agentHats,personOf,robotOf,setCast:v=>cast=v||{},get styles(){return Object.entries(styles).map(([id,s])=>({id,name:s.name}));},get skies(){return Object.entries(skies).map(([id,s])=>({id,name:s.name}));},color:p=>robotOf(p)[0]};
 })();

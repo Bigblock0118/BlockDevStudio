@@ -30,7 +30,7 @@ The window shows only BlockDevStudio's own pages. Other https links open in your
 3. Ensure Ollama is running and has at least one downloaded local model if you want local chat. For Codex, install the native or official npm Codex CLI, authenticate with your normal account and check the configured provider/account before launching a task.
 4. Double-click `Start BlockDevStudio.cmd` or run `npm start` from the extracted folder.
 5. Visit http://127.0.0.1:4317 if your browser did not open.
-6. Open Set up to add a project. Add an assignment, then explicitly click Run.
+6. Open Settings to add a project. On the home page, describe a task and click Start.
 
 Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local `.forge-data/state.json` file. Treat that file as potentially sensitive: it can contain prompts, code excerpts and agent responses. Do not commit or upload it.
 
@@ -46,19 +46,37 @@ Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local
 
 The launcher accepts native CLI executables or the official Codex npm JavaScript entrypoint, invoked through the current Node executable with a fixed argument array. Windows .cmd/.bat wrappers are never executed. Automatic Windows discovery checks the confirmed Claude, Antigravity and standalone Copilot locations plus the standard Codex installation and npm directories before or alongside PATH. It does not change PATH or sign-in settings. This release uses your actual existing Codex configuration, does **not** change it, and does not infer or enforce subscription billing versus API billing. Verify routing and account settings before every first run. Read-only is the requested Codex sandbox; verify its support on your platform. Existing Codex configuration and tools can have additional capabilities, so review those settings before using it on sensitive projects. Never enter secrets into prompts.
 
-## Set up page
+## Home page
+Describe a task, pick a project and an agent, then choose **Start** or **Save for later**. A task started while another agent is busy waits its turn. After a restart, nothing starts by itself. Below are the tasks that need you, the ones running, and finished answers. Every page has the same menu at the top.
 
-Open **Set up** in the sidebar, or http://127.0.0.1:4317/setup.
+## Letting an agent change files
+Turn on **Let it change files** on the home page before you start a Claude or Codex task. It is off for every new task.
+- The agent works in its own copy (a Git worktree in the data folder). Your unsaved changes are not in that copy.
+- Claude gets file tools only, no terminal. Codex uses its `workspace-write` sandbox with network access off.
+- When it is done, look through each changed file. You can send it back with a note, have the other agent check it, try it, add it to your project, or throw it away.
+- **Add** merges exactly the version you looked at into your current branch on this computer. Conflicts are found before any file is touched. Nothing is pushed.
+- Trying it runs the changed code on your computer with your normal rights, outside any sandbox, so look through the changes first.
 
-- **Projects**: pick a folder (desktop app), paste a path, or add one of the Git projects found on this computer. It looks next to the folders Claude Code and Codex already use and in common places such as Documents. Several copies of one repository are grouped, newest first. Removing a project never touches its folder.
+## Settings
+
+Open **Settings** in the menu, or http://127.0.0.1:4317/settings. It has one part each for general choices, projects, agents, shared notes, tests and builds, building style, characters, bringing in chats, and your data.
+
+Every page has a light and a dark mode. It follows your computer until you choose one, in Settings or with the button in the menu. All colors live in `public/theme.css`.
+
+- **New project**: give a name and a place. It makes the folder with a README and starts Git, without a commit.
+- **Projects**: pick a folder (desktop app), paste a path, or add one of the projects found on this computer: Git folders, and Godot, Unity, Unreal and GameMaker folders that are not in Git yet. Agents need Git, so those get a **Start using Git** button, which changes no files. It looks next to the folders Claude Code and Codex already use and in common places such as Documents. Several copies of one repository are grouped, newest first. Removing a project never touches its folder.
 - **Agents**: each card shows whether the agent is connected. **Install** and **Sign in** open a visible terminal with the official command, and the card updates by itself. Sign-in status comes from the official CLIs; account details are not kept. An agent that uses an API key is marked as not using your subscription.
+- **Bring in your chats**: lists conversations saved by Claude Code and Codex in your home folder and copies one to the chat room. The original is only read. When you carry on, the copied words are sent to the agent as a new conversation.
+- **Characters**: change the manager (name, skin, hair, beard, glasses, hat, outfit, colors, desk and chair), the secretary, the janitor, and each agent's color and head.
+- **Your own designs**: describe a room style or a sky, and Claude, Codex or a local model draws it. A design is only a name, colors and rectangles. You see it before you keep it.
 - **Building style**: seven room styles for each project and your office, four layouts per project, project order, and the sky outside.
 
 ## Live agents page
 
 Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is one building:
 
-- **Shared rooms in the center**: a vault, a studio meeting room, a 3D workshop and a PR dock around your office. The PR dock is used when a command pushes or opens a pull request. The other three are drawn but nothing sends agents there yet.
+- **Secretary and janitor**: click one to talk. See below.
+- **Shared rooms in the center**: a chat room, a vault, a studio meeting room, a 3D workshop and a PR dock around your office. The PR dock is used when a command pushes or opens a pull request. Click the vault or chat room sign to open its page. Nothing sends agents to the vault, studio or workshop yet.
 - **Your office and waiting area** in the middle. An agent that asks you a question or fails sits here. Click it to open its chat bubble: pick an answer card or write your own, and the agent carries on. A failed agent offers **Try again** or **Dismiss**, and leaves after a day.
 - **A wing per project** on either side, with a file room (reading), a work room (thinking, writing, running commands), a meeting room (questions and talking to subagents; queued tasks are notes on its board) and a break room (finished in the last ten minutes).
 - **Subagents** are smaller versions of their main agent and walk back to it to report. Claude tasks started here currently have no access to subagents, so expect them only from Codex.
@@ -73,6 +91,28 @@ Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is 
 
 One task runs at a time, so for now at most one main agent is working. Current activity is kept in memory only.
 
+## Chat room, secretary and janitor
+
+All three are conversations with Claude, Codex or a local model, and they share the one-at-a-time queue with tasks.
+
+- **Chat room** (http://127.0.0.1:4317/chats): plain chats without a project. They run in an empty folder. Claude gets no tools; Codex keeps its read-only sandbox, which can still read files on this computer. You can also start a chat about one project or vault, which the agent can read.
+- **Secretary**: gets project and vault names, task titles, statuses, questions and usage with each message, not prompts, answers or paths. It can suggest starting, running, retrying, stopping or dismissing a task.
+- **Janitor**: can only suggest putting away finished tasks, moving files to another folder, or moving files to a bin folder. In a project it refuses files that Git tracks. It refuses moves that would break links in a vault. It never deletes or overwrites, and each step has **Undo**.
+
+Suggestions are cards. The app checks each one against that role's fixed list, drops anything else, and runs it only after your click. The janitor's bin is a hidden `.blockdev-bin` folder in the same place; empty it yourself when you are sure.
+
+## Vaults page
+
+Open **Vaults**, or http://127.0.0.1:4317/vault, to browse the pictures, videos, notes and sounds in an Obsidian vault or any folder. Search, filter by type or folder, and open notes with working links. Hidden folders are left out, nothing is written, pictures from the web are not loaded, and canvases and bases are not shown.
+
+### Studio vault
+One vault can be the studio vault, shared by several projects. It has an `Everyone` folder and a folder per project under `Projects`. Choose the projects that share it on the Vaults page. A task or a project chat is then given the notes in `Everyone` and in its own project's folder, up to about 40,000 characters, with the most related notes first. The task shows which notes it was given. This decides what an agent is handed; it does not stop a read-only agent from opening other files on the computer. A finished answer can be kept as a new note, and existing notes are never replaced.
+
+## Test builds page
+Watches a shared test branch (`playtest` unless changed) of a project hosted on GitHub. It lists each tested version, its updates and who added them, its check results and its download. Mark a build as working or as having a problem; the mark is also added to `Test builds.md` in the studio vault. Reading uses the official GitHub CLI (`gh`) with its own sign-in.
+
+For a build that passed its checks and was marked as working, **Open one pull request** shows the text first. After you confirm, it creates a `test-build/...` branch at exactly that version and opens one pull request. Nothing is merged. It does not create the test branch, add updates to it, or take updates out.
+
 ## Toolbox page
 
 Open **Toolbox** in the sidebar, or http://127.0.0.1:4317/toolbox. It shows the plugins, skills, connectors, hooks and custom agents installed for Claude Code and Codex as cards, grouped by what they help with (guessed from names). Each card shows which agents have it and how often each project used it in the last 30 days. Filter by project, group, type, or what needs a look (sign-in, turned off, not used), and open a card for details.
@@ -81,7 +121,7 @@ It reads the settings folders `.claude` and `.codex` in your home folder and in 
 
 ## Not implemented yet
 
-Separate Claude/Ollama execution, Antigravity, GitHub Copilot, Cursor and Grok execution adapters; approval prompts beyond the initial task launch; Git worktree creation, PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
+Separate Claude/Ollama execution, Antigravity, GitHub Copilot, Cursor and Grok execution adapters; approval prompts beyond the initial task launch; PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
 
 ## Claude review limitations
 
@@ -97,7 +137,7 @@ For a script-policy-friendly detection check, run `node check-providers.mjs` fro
 
 1. Verify provider binaries, flags, login and entitlement on the actual Windows PC. Keep separate Claude personal or Team and local profiles; honor existing account policies.
 2. Implement and test structured stream adapters for each provider, with explicit provider and account controls.
-3. Add isolated worktrees and a proper approval flow before allowing code edits.
+3. Try changes by agents with real Claude and Codex on Windows, and check for overlapping tasks.
 4. Integrate GitHub read-only task/PR discovery, followed by explicitly approved changes.
 5. Add Obsidian read scopes and per-provider data sharing permission.
 6. Add a Windows installer and optionally authenticated remote access (never expose this prototype directly to the network).

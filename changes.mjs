@@ -1,0 +1,104 @@
+// Lets an agent change files in its own copy of a project (a Git worktree).
+// The person's project stays as it is until they add the change with a click. Nothing here pushes.
+import {execFile,spawn} from 'node:child_process';
+import {mkdir,rm,stat} from 'node:fs/promises';
+import path from 'node:path';
+import {promisify} from 'node:util';
+import {killTree} from './processes.mjs';
+const exec=promisify(execFile);
+const fail=(message,status=409)=>Object.assign(Error(message),{status});
+const MAX_FILE=60000,MAX_ALL=600000;
+export const EDIT_RULES='You may change files, but only inside the current folder. It is a separate copy of the project, and the person reviews every change before it reaches the real project. Follow repository instructions where they fit these rules. Do not commit, push, switch branches, install dependencies, contact external services, read credentials or touch anything outside this folder. Keep the change as small as the task allows. End with a short summary: what you changed, how to check it, and what you could not check.';
+
+// Hooks and signing are off, so the app's own Git steps never run project scripts or open a window.
+export function gitFor(executable,noHooks){
+  const run=async(args,{env={},timeout=30000,ok=[0]}={})=>{
+    try{const {stdout}=await exec(executable,['-c','core.hooksPath='+noHooks,'-c','core.longpaths=true','-c','core.quotepath=false','-c','commit.gpgsign=false','-c','core.fsmonitor=false',...args],{env:{...process.env,GIT_TERMINAL_PROMPT:'0',...env},timeout,maxBuffer:32*1024*1024,windowsHide:true,shell:false});return {code:0,out:stdout};}
+    catch(e){if(ok.includes(e.code))return {code:e.code,out:e.stdout||''};throw e;}
+  };
+  // The Git folder is named outright, so a changed .git file in the copy cannot point these steps elsewhere.
+  const inCopy=(w,args,o)=>run(['-C',w.dir,'--git-dir='+w.gitDir,'--work-tree='+w.dir,...args],o);
+  return {run,inCopy,at:(dir,args,o)=>run(['-C',dir,...args],o)};
+}
+const isDir=async p=>{try{return (await stat(p)).isDirectory();}catch{return false;}};
+
+export async function openCopy(git,project,workRoot,id){
+  let root,base;try{root=path.resolve((await git.at(project,['rev-parse','--show-toplevel'])).out.trim());}catch{throw fail('This project is not in Git yet, so an agent cannot get its own copy.');}
+  try{base=(await git.at(root,['rev-parse','--verify','HEAD^{commit}'])).out.trim();}catch{throw fail('This project has no saved version in Git yet. Make a first commit, then try again.');}
+  const inside=(await git.at(project,['rev-parse','--show-prefix'])).out.trim(),unsaved=(await git.at(root,['status','--porcelain'])).out.split('\n').filter(Boolean).length;
+  const dir=path.join(workRoot,id.slice(0,8)),branch='blockdevstudio/'+id.slice(0,8);await mkdir(workRoot,{recursive:true});
+  if(await isDir(dir))throw fail('The folder for this agent’s copy already exists: '+dir);
+  try{await git.at(root,['worktree','add','-b',branch,dir,base],{timeout:600000});}catch(e){await git.at(root,['worktree','remove','--force',dir]).catch(()=>{});await git.at(root,['branch','-D',branch]).catch(()=>{});throw fail('Git could not make a copy for the agent. '+String(e.stderr||'').trim().split('\n').at(-1).slice(0,300));}
+  const gitDir=(await git.at(dir,['rev-parse','--absolute-git-dir'])).out.trim(),w={root,dir,gitDir,branch,base,head:base,inside,unsaved,state:'open',files:0};
+  if(!await isDir(path.join(dir,inside))){await dropCopy(git,w);throw fail('This project’s folder is not saved in Git yet. Commit it first.');}
+  return w;
+}
+// Records what the copy holds now. Later steps use this record, so what was reviewed is exactly what gets added.
+export async function record(git,w,{who='Agent',title='Change'}={}){
+  await git.inCopy(w,['add','-A'],{timeout:120000});const tree=(await git.inCopy(w,['write-tree'])).out.trim();
+  if(tree!==(await git.inCopy(w,['rev-parse',w.head+'^{tree}'])).out.trim()){
+    const env=Object.fromEntries(['AUTHOR','COMMITTER'].flatMap(r=>[['GIT_'+r+'_NAME',who+' in BlockDevStudio'],['GIT_'+r+'_EMAIL','agent@blockdevstudio.invalid']]));
+    w.head=(await git.inCopy(w,['commit-tree',tree,'-p',w.head,'-m',title.replace(/\s+/g,' ').slice(0,120)],{env})).out.trim();await git.inCopy(w,['update-ref','refs/heads/'+w.branch,w.head]);delete w.check;
+  }
+  w.files=(await list(git,w)).length;w.state=w.files?'review':'open';return w;
+}
+async function list(git,w){
+  const parts=(await git.at(w.root,['diff','--numstat','-z','--no-renames','--no-ext-diff','--no-textconv',w.base,w.head])).out.split('\0').filter(Boolean);
+  return parts.map(l=>{const [a,d,...p]=l.split('\t');return {path:p.join('\t'),added:a==='-'?null:Number(a),removed:d==='-'?null:Number(d)};});
+}
+// Files that can make a computer or an AI agent do things by themselves deserve a closer look.
+const acts=p=>/(^|\/)(\.github\/|\.claude\/|\.codex\/|\.vscode\/|addons\/|AGENTS\.md$|CLAUDE\.md$|package\.json$|project\.godot$|export_presets\.cfg$)|\.(bat|cmd|ps1|sh|exe|dll|so|gdextension)$/i.test(p);
+export async function readChanges(git,w){
+  let left=MAX_ALL;const all=await list(git,w),files=[];
+  for(const f of all.slice(0,400)){
+    let diff='',cut=false;if(f.added!==null&&left>0){diff=(await git.at(w.root,['diff','--no-color','--no-renames','--no-ext-diff','--no-textconv',w.base,w.head,'--',':(top,literal)'+f.path])).out.replace(/^[\s\S]*?(?=^@@)/m,'');const max=Math.min(left,MAX_FILE);if(diff.length>max){diff=diff.slice(0,max);cut=true;}left-=diff.length;}else if(f.added!==null)cut=true;
+    files.push({...f,diff,cut,acts:acts(f.path)});
+  }
+  return {files,more:Math.max(0,all.length-400)};
+}
+// A copy is tidied before the agent continues, because a try-out may have touched its files.
+export async function resetCopy(git,w){await git.inCopy(w,['reset','--hard',w.head],{timeout:120000});await git.inCopy(w,['clean','-fdq']);}
+export async function dropCopy(git,w){
+  await git.at(w.root,['worktree','remove','--force','--force',w.dir],{timeout:120000}).catch(()=>{});if(await isDir(w.dir))await rm(w.dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});await git.at(w.root,['worktree','prune']).catch(()=>{});
+}
+export async function dropBranch(git,w){await git.at(w.root,['branch','-D',w.branch]).catch(()=>{});}
+// Adds the reviewed change to the project's current branch on this computer. Conflicts are found first, without touching a file.
+export async function addChange(git,w,title){
+  const branch=(await git.at(w.root,['branch','--show-current'])).out.trim();if(!branch)throw fail('Your project is not on a branch right now, so the change was not added.');
+  const before=(await git.at(w.root,['rev-parse','HEAD'])).out.trim();
+  for(const ref of ['MERGE_HEAD','CHERRY_PICK_HEAD','REVERT_HEAD'])if((await git.at(w.root,['rev-parse','-q','--verify',ref],{ok:[0,1]})).code===0)throw fail('Your project is in the middle of another Git step. Finish that first.');
+  let trial;try{trial=await git.at(w.root,['merge-tree','--write-tree','--name-only','--no-messages',before,w.head],{ok:[0,1],timeout:120000});}catch{throw fail('Git could not check for conflicts. It may need an update to version 2.38 or newer.');}
+  if(trial.code===1)throw fail('Your project changed the same places since, so nothing was added. Ask the agent to redo it on the latest version. Files: '+trial.out.trim().split('\n').slice(1,9).join(', '));
+  try{await git.at(w.root,['merge','--no-ff','--no-edit','--no-verify','--no-autostash','-m',title.replace(/\s+/g,' ').slice(0,120),w.head],{timeout:120000});}
+  catch(e){
+    if((await git.at(w.root,['rev-parse','-q','--verify','MERGE_HEAD'],{ok:[0,1]}).catch(()=>({code:1}))).code===0)await git.at(w.root,['merge','--abort']).catch(()=>{});
+    const why=String(e.stderr||'');throw fail(/overwritten by merge|local changes/i.test(why)?'You have unsaved changes in the same files, so nothing was added. Commit them first, then try again.':/tell me who you are|identity/i.test(why)?'Git does not know your name yet, so nothing was added. Set user.name and user.email in Git first.':'Git could not add the change, so your project stays as it was. '+why.trim().split('\n').at(-1).slice(0,300));
+  }
+  Object.assign(w,{state:'added',into:branch,before,after:(await git.at(w.root,['rev-parse','HEAD'])).out.trim()});return w;
+}
+// Only takes back a change that is still the newest one and is not on GitHub yet. Unsaved work stays.
+export async function takeBack(git,w){
+  const now=(await git.at(w.root,['rev-parse','HEAD'])).out.trim(),branch=(await git.at(w.root,['branch','--show-current'])).out.trim();
+  if(now!==w.after||branch!==w.into)throw fail('Your project has moved on since, so this cannot be taken back here.');
+  if((await git.at(w.root,['branch','-r','--contains',w.after])).out.trim())throw fail('This change is already on GitHub, so it cannot be taken back here.');
+  try{await git.at(w.root,['reset','--keep',w.before],{timeout:120000});}catch{throw fail('You have unsaved changes in the same files, so nothing was taken back.');}
+  w.state='review';for(const k of ['into','before','after'])delete w[k];return w;
+}
+
+// Try-outs run code the agent wrote, so each one needs the person's click. Only these fixed commands exist.
+export async function tryKind(dir){const has=async f=>{try{return (await stat(path.join(dir,f))).isFile();}catch{return false;}};return await has('project.godot')?'godot':await has('package.json')?'node':null;}
+export const tryCommands=(kind,executable,dir)=>kind==='godot'?[['--headless','--path',dir,'--import'],['--headless','--path',dir,'--quit-after','300']].map(args=>({executable,args})):[{executable,args:['--test']}];
+export const godotErrors=text=>text.split(/\r?\n/).filter(l=>/^\s*(SCRIPT ERROR|ERROR|USER ERROR|USER SCRIPT ERROR):/.test(l));
+export async function tryOut(kind,executable,dir,{signal,timeout=600000,env=process.env}={}){
+  // Keys and tokens in the environment are not handed to the project's code.
+  const clean=Object.fromEntries(Object.entries(env).filter(([k])=>!/KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|^NODE_TEST_CONTEXT$/i.test(k)));let text='';
+  const steps=tryCommands(kind,executable,dir);
+  for(const [i,step] of steps.entries()){
+    const child=spawn(step.executable,step.args,{cwd:dir,env:clean,windowsHide:true,stdio:['ignore','pipe','pipe'],shell:false});let late=false,part='';const stop=()=>killTree(child),timer=setTimeout(()=>{late=true;stop();},timeout);
+    signal?.addEventListener('abort',stop,{once:true});for(const s of [child.stdout,child.stderr]){s.setEncoding('utf8');s.on('data',d=>{part=(part+d).slice(-200000);});}
+    const code=await new Promise(r=>{child.once('error',()=>r(-1));child.once('close',r);});clearTimeout(timer);signal?.removeEventListener('abort',stop);
+    const last=i===steps.length-1;text=part;const errors=kind==='godot'&&last?godotErrors(part):[];
+    if(late||signal?.aborted||code!==0||errors.length)return {ok:false,text:(errors.length?errors.slice(0,30).join('\n'):part.trim().slice(-6000)||'No details.'),why:late?'It did not finish in time.':signal?.aborted?'It was stopped.':code===-1?'It could not start.':errors.length?errors.length+(errors.length===1?' error':' errors')+' while it ran.':'It ended with an error.'};
+  }
+  return {ok:true,text:text.trim().slice(-3000),why:kind==='godot'?'The game started without errors.':'All its tests passed.'};
+}
