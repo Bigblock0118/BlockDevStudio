@@ -2,16 +2,18 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
 import {access,mkdir,mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {BIN,tidy,untidy} from '../cleanup.mjs';
 import {chatPrompt,facts,parseSteps} from '../staff.mjs';
-import {CHARACTERS,setCharacter} from '../setup.mjs';
+import {CHARACTERS,cleanDesign,setCharacter} from '../setup.mjs';
 import {chatArgs,reviewArgs} from '../claude.mjs';
 const steps=(...list)=>'Sure.\n```steps\n'+JSON.stringify(list)+'\n```';
 const task=(id,status,title='T')=>({id:id.repeat(8)+'-0',status,title,provider:'codex',projectId:'p',createdAt:'2026-01-01T00:00:00Z'});
 const state={projects:[{id:'p',name:'Game'}],tasks:[task('a','completed','Old'),task('b','running'),task('c','failed'),task('d','queued')]};
 const there=p=>access(p).then(()=>true,()=>false);
+const freePort=async()=>{const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const p=s.address().port;await new Promise(r=>s.close(r));return p;};
 test('the janitor can only suggest cleanup, and the secretary cannot suggest file changes',()=>{
   let r=parseSteps('janitor',steps({do:'new_task',project:'Game',agent:'codex',title:'x',prompt:'y'},{do:'run_task',task:'dddddddd'},{do:'shell',command:'x'}),state,{path:'/x'});assert.deepEqual([r.text,r.cards,r.dropped],['Sure.',[],3]);
   r=parseSteps('janitor',steps({do:'clear_tasks',tasks:['aaaaaaaa','bbbbbbbb','dddddddd']}),state,null);assert.deepEqual(r.cards[0].tasks,[state.tasks[0].id]);
@@ -19,6 +21,11 @@ test('the janitor can only suggest cleanup, and the secretary cannot suggest fil
   r=parseSteps('secretary',steps({do:'bin_files',files:['a']},{do:'retry_task',task:'cccccccc'},{do:'run_task',task:'aaaaaaaa'},{do:'new_task',project:'game',agent:'claude',title:'Go',prompt:'Look'},{do:'new_task',project:'Nope',agent:'claude',title:'Go',prompt:'Look'}),state,null);
   assert.deepEqual(r.cards.map(c=>c.do),['retry_task','new_task']);assert.equal(r.cards[1].projectId,'p');assert.equal(r.dropped,3);
   assert.deepEqual(parseSteps('chat',steps({do:'run_task',task:'dddddddd'}),state,null).cards,[]);assert.equal(parseSteps('secretary','```steps\nnot json\n```',state,null).cards.length,0);
+});
+test('a design is only names, colors and rectangles',async()=>{
+  const good={do:'add_style',name:'Moss',walls:['#112233','#445566','#778899'],marks:[{x:1,y:2,w:3,h:4,color:'#ABCDEF',stepX:10,evil:'x'}]};
+  const r=parseSteps('designer',steps(good,{...good,walls:['red','#445566','#778899']},{...good,marks:[{color:'url(x)'}]},{do:'add_sky',name:'Storm',bands:['#112233']},{do:'clear_tasks',tasks:['aaaaaaaa']}),state,null);
+  assert.deepEqual(r.cards.map(c=>c.label),['Moss','Storm']);assert.equal(r.dropped,3);assert.deepEqual(r.cards[0].design.marks,[{x:1,y:2,w:3,h:4,color:'#abcdef',stepX:10,stepY:0}]);assert.equal(cleanDesign('style',{...good,marks:Array(99).fill({w:9e9,h:-1,color:'#000000',stepX:0})}).marks.length,40);
 });
 test('prompts carry the role once, then fresh facts, and leave out paths and logs',()=>{
   const s={...state,projects:[{id:'p',name:'Game',path:'/secret/path'}],tasks:[{...state.tasks[0],log:'LOGTEXT',prompt:'PROMPTTEXT',answer:'ANSWERTEXT'}]},known=facts('secretary',s,{codex:{windows:[{label:'5 hours',used:40}]}});
@@ -46,14 +53,14 @@ test('characters accept only known parts and colors, and match the drawing code'
   for(const [k,v] of Object.entries(CHARACTERS.options))assert.deepEqual(Office.parts[k].map(x=>x[0]),v);assert.deepEqual(Office.agentHats.map(x=>x[0]),CHARACTERS.agentHats);
 });
 test('a conversation runs without tools, continues, and does a step only after a click',{skip:process.platform==='win32'},async()=>{
-  const home=await mkdtemp(path.join(os.tmpdir(),'forge-chat-')),bin=path.join(home,'bin'),port=4392,base='http://127.0.0.1:'+port,id='0a1b2c3d-1111-4222-8333-444455556666';await mkdir(bin);await mkdir(path.join(home,'data'));
+  const home=await mkdtemp(path.join(os.tmpdir(),'forge-chat-')),bin=path.join(home,'bin'),port=await freePort(),base='http://127.0.0.1:'+port,id='0a1b2c3d-1111-4222-8333-444455556666';await mkdir(bin);await mkdir(path.join(home,'data'));
   await writeFile(path.join(bin,'claude'),`#!${process.execPath}
 const a=process.argv.slice(2),fs=require('fs');if(a[0]==='auth'){console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',subscriptionType:'pro'}));}else{let p='';process.stdin.on('data',x=>p+=x).on('end',()=>{fs.appendFileSync(${JSON.stringify(path.join(home,'calls'))},JSON.stringify({tools:a[a.indexOf('--tools')+1],resume:a.includes('--resume'),cwd:process.cwd(),p})+'\\n');
 console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,session_id:'${id}',result:p.includes('tidy up')?'One old task.\\n\`\`\`steps\\n[{"do":"clear_tasks","tasks":["aaaaaaaa"]},{"do":"run_task","task":"dddddddd"}]\\n\`\`\`':'Hello.'}));});}`,{mode:0o755});
   await writeFile(path.join(home,'data','state.json'),JSON.stringify(state));const env={...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(home,'data'),PATH:bin+path.delimiter+process.env.PATH};for(const k of Object.keys(env))if(/^(ANTHROPIC_|CLAUDE_CODE_)/i.test(k))delete env[k];
   const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env,stdio:'ignore'});
   try{
-    let boot;for(let i=0;i<100&&!boot;i++){await new Promise(r=>setTimeout(r,50));boot=await fetch(base+'/api/bootstrap').then(r=>r.json()).catch(()=>null);}
+    let boot;for(let i=0;i<100&&!boot;i++){await new Promise(r=>setTimeout(r,50));boot=await fetch(base+'/api/bootstrap').then(r=>r.ok?r.json():null).catch(()=>null);}
     const call=async(url,b)=>{const r=await fetch(base+url,{method:b?'POST':'GET',headers:{'X-Forge-Token':boot.token,'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});return {status:r.status,data:await r.json()};},read=async()=>(await call('/api/state')).data.state,settled=async c=>{for(let i=0;i<100;i++){const x=(await read()).chats.find(x=>x.id===c);if(!['running','queued'].includes(x.status))return x;await new Promise(r=>setTimeout(r,50));}throw Error('No reply');};
     assert.equal((await call('/api/chats',{role:'boss',provider:'claude',text:'x'})).status,400);
     const c=(await call('/api/chats',{role:'chat',provider:'claude',text:'Hi'})).data.id;let x=await settled(c);assert.equal(x.error,'');assert.equal(x.messages.at(-1).text,'Hello.');await call('/api/chats/'+c+'/say',{text:'Again'});await settled(c);

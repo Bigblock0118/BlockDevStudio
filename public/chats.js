@@ -3,10 +3,10 @@ const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.cre
 let api,now={chats:[],projects:[],vaults:[],agents:[],active:null,activity:null},was='',box;
 const call=async(url,body)=>{const r=await api(url,body);await load();return r;};
 async function load(){const d=await api('/api/state'),next={...now,chats:d.state.chats||[],projects:d.state.projects,vaults:d.state.vaults||[],active:d.active,activity:d.activity},key=JSON.stringify([next,Math.floor(Date.now()/60e3)]);now=next;if(key===was)return;was=key;Office.setCast(d.state.look?.people);list();box?.show();}
-const role=c=>c.role==='secretary'?'Secretary':c.role==='janitor'?'Janitor':'';
+const role=c=>c.role==='secretary'?'Secretary':c.role==='janitor'?'Janitor':c.role==='designer'?'Building design':'';
 function list(){
   const at=document.activeElement?.dataset?.id;
-  $('list').replaceChildren(...now.chats.map(c=>{const b=el('button'),face=el('canvas');b.type='button';b.dataset.id=c.id;b.setAttribute('aria-current',String(c.id===box?.id));if(c.role==='chat')Office.portrait(face,c.provider);else Office.personPortrait(face,c.role);face.setAttribute('aria-hidden','true');
+  $('list').replaceChildren(...now.chats.map(c=>{const b=el('button'),face=el('canvas');b.type='button';b.dataset.id=c.id;b.setAttribute('aria-current',String(c.id===box?.id));if(!['secretary','janitor'].includes(c.role))Office.portrait(face,c.provider);else Office.personPortrait(face,c.role);face.setAttribute('aria-hidden','true');
     const open=c.messages.at(-1)?.cards?.filter(k=>k.status==='open').length,place=c.place?.project?now.projects.find(p=>p.id===c.place.project)?.name:c.place?.vault?now.vaults.find(p=>p.id===c.place.vault)?.name:'';
     const s=el('small',open||c.status==='failed'?'needs':'',c.status==='running'?'Answering':c.status==='queued'?'Waiting to start':c.status==='failed'?'Did not finish':open?open+(open===1?' suggestion':' suggestions'):[role(c),place,new Date(c.updatedAt).toLocaleDateString([],{month:'short',day:'numeric'})].filter(Boolean).join(' · '));
     b.append(face,el('b','',c.title),s);b.onclick=()=>open_(c.id);return b;}));
@@ -20,7 +20,7 @@ let sure=0;$('remove').onclick=async()=>{const b=$('remove');if(Date.now()-sure>
 (async()=>{
   if(window.ChatSample){$('sample').hidden=false;$('back').hidden=true;$('sample').textContent=ChatSample.label;api=ChatSample.api;}
   else{let token='';api=async(url,b)=>{if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;const res=await fetch(url,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,...(b?{'Content-Type':'application/json'}:{})},body:b?JSON.stringify(b):undefined}),data=await res.json();if(res.status===403)token='';if(!res.ok)throw Error(data.error||'That did not work.');return data;};}
-  box=Chat.create($('box'),{call,data:()=>now,opened:id=>{if(!window.ChatSample)history.replaceState(null,'',id?'#'+id:location.pathname);list();}});
+  box=Chat.create($('box'),{call,preview:k=>Office.designPreview(k),data:()=>now,opened:id=>{if(!window.ChatSample)history.replaceState(null,'',id?'#'+id:location.pathname);list();}});
   const agents=async()=>{try{const list=await api('/api/chat-agents');now={...now,agents:list};}catch{}};
   await Promise.all([load().catch(()=>{}),agents()]);open_(now.chats.some(c=>c.id===location.hash.slice(1))?location.hash.slice(1):window.ChatSample?ChatSample.open:'');
   const poll=async()=>{try{await load();}catch{}setTimeout(poll,1000);};poll();

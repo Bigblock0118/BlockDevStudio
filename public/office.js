@@ -20,6 +20,14 @@ const Office=(()=>{
     beach:{name:'Beach house',walls:['#79b7c4','#f4e6c4','#d9b77a'],wall(r,x,y,w,h){for(let i=0;i<w;i+=12)r(x+i,y,6,h,'#8cc6d1');for(let i=5;i<w;i+=26){r(x+i,y+3,6,4,'#f7f3e6');r(x+i+2,y+4,2,2,'#e2705c');}r(x,y+h-6,w,6,'#e6cf9c');}}
   };
   const skies={night:{name:'Night',bg:'#0c1020'},sunset:{name:'Sunset',bg:'#5a3358',bands:['#3a2850','#5a3358','#8f4560','#c9694f','#e9a35c']},day:{name:'Day',bg:'#6fb3dd',bands:['#5aa3d4','#6fb3dd','#8cc6e8','#b0daf0']},snow:{name:'Snow',bg:'#1b2740'}};
+  // Designs made by an agent: colors and repeating rectangles.
+  const builtIn=[Object.keys(styles),Object.keys(skies)];
+  function setDesigns(own={}){
+    setDesigns.own=own;
+    for(const [set,keep] of [[styles,builtIn[0]],[skies,builtIn[1]]])for(const k of Object.keys(set))if(!keep.includes(k))delete set[k];
+    for(const s of own.styles||[])styles[s.id]={name:s.name,walls:s.walls,wall(r,x,y,w,h){for(const m of s.marks)for(let j=m.y;j<h;j+=m.stepY||999){for(let i=m.x;i<w;i+=m.stepX||999)r(x+i,y+j,Math.min(m.w,w-i),Math.min(m.h,h-j),m.color);}}};
+    for(const s of own.skies||[])skies[s.id]={name:s.name,bg:s.bands[0],bands:s.bands,stars:s.stars};
+  }
   const wingRows={'work-top':0,'files-top':1};
   const names={files:'Files',work:'Work',meeting:'Meeting',lounge:'Break',vault:'Shared vault',studio:'Studio meeting',model:'3D workshop',pr:'PR dock',chat:'Chat room',spare:'Open floor'};
   const wing=[[['work',76],['meeting',56]],[['files',62],['lounge',70]]],shared=['vault','studio','model','pr','chat'];
@@ -182,7 +190,7 @@ const Office=(()=>{
     }
     find(room,project){return this.rooms.find(m=>m.room===room&&(!m.project||m.project.id===project));}
     update(floors,agents,you,look={}){
-      this.you=you;this.look=look;cast=look.people||{};const key=JSON.stringify([floors,look]);
+      this.you=you;this.look=look;cast=look.people||{};setDesigns(look.own);const key=JSON.stringify([floors,look]);
       if(key!==this.was){this.was=key;this.floors=floors;this.plan();for(const k of [this.canvas,this.base]){k.width=W*SCALE;k.height=this.H*SCALE;}this.paint();}
       for(const id of this.people.keys())if(!agents.some(a=>a.id===id))this.people.delete(id);
       const used={},spot=new Map(),next=k=>used[k]=(used[k]??-1)+1;
@@ -220,7 +228,7 @@ const Office=(()=>{
       const c=this.base.getContext('2d'),r=(x,y,w,h,f)=>{c.fillStyle=f;c.fillRect(x,y,w,h);};c.setTransform(SCALE,0,0,SCALE,0,0);
       const mood=skies[this.look.sky]?this.look.sky:'night',sky=skies[mood];r(0,0,W,this.H,sky.bg);
       sky.bands?.forEach((f,i,all)=>r(0,Math.floor(this.H*i/all.length),W,Math.ceil(this.H/all.length),f));
-      if(mood==='night'||mood==='snow'){for(let i=0;i<(mood==='snow'?170:90);i++)r((i*83)%W,(i*53)%Math.max(20,this.H-10),mood==='snow'&&i%3===0?2:1,mood==='snow'&&i%3===0?2:1,i%4?mood==='snow'?'#c9d8ee':'#8d97b8':'#fff');r(W-30,5,10,10,'#f4ecc8');r(W-27,3,9,9,sky.bg);}
+      if(mood==='night'||mood==='snow'||sky.stars){for(let i=0;i<(mood==='snow'?170:90);i++)r((i*83)%W,(i*53)%Math.max(20,this.H-10),mood==='snow'&&i%3===0?2:1,mood==='snow'&&i%3===0?2:1,i%4?mood==='snow'?'#c9d8ee':'#8d97b8':'#fff');r(W-30,5,10,10,'#f4ecc8');r(W-27,3,9,9,sky.bg);}
       else{r(W-34,4,13,13,mood==='day'?'#ffe58a':'#ffd08a');for(const [x,y,w] of [[18,7,26],[92,4,20],[W-90,13,30],[W-60,this.H*.35,24],[W-118,this.H*.22,22]]){r(x,y,w,4,mood==='day'?'#eef7fc':'#e9a07a');r(x+5,y-2,w-11,2,mood==='day'?'#ffffff':'#f0b890');}}
       const roof=(x,w,y)=>{r(x-1,y-4,w+2,4,'#4a5160');if(mood==='snow'){r(x-1,y-6,w+2,3,'#eef4fb');for(let i=3;i<w;i+=9)r(x+i,y-3,4,1+i%2,'#eef4fb');}};
       r(WING,ROOF,CORE,this.H-ROOF,'#23272e');roof(WING,CORE,ROOF);r(WING+20,ROOF-18,1,14,'#6f7b88');r(WING+18,ROOF-18,5,1,'#6f7b88');r(WING+20,ROOF-20,1,2,'#f0806c');r(WING+110,ROOF-12,26,8,'#3a414e');r(WING+114,ROOF-9,18,1,'#20242c');
@@ -291,6 +299,11 @@ const Office=(()=>{
   function personPortrait(canvas,id){canvas.width=64;canvas.height=84;const c=canvas.getContext('2d');c.scale(2.4,2.4);standing(c,13,34,id,1,{broom:id==='janitor'});}
   // Draws one part choice for the Set up page.
   function sample(canvas,id,change){canvas.width=60;canvas.height=64;const c=canvas.getContext('2d');c.scale(2.4,2.4);figure((x,y,w,h,f)=>{c.fillStyle=f;c.fillRect(12.5+x,26+y,w,h);},{...personOf(id),...change});}
+  // Shows a design in a small building before it is kept.
+  function designPreview(k){
+    const id='my-preview',full=document.createElement('canvas'),b=new Building(full),style=k.do==='add_style',was=cast,own=setDesigns.own||{};b.update([{id:1,name:'',queued:3,style:style?id:'classic'}],[],true,{people:was,sky:style?'night':id,own:{styles:style?[{id,...k.design}]:[],skies:style?[]:[{id,...k.design}]}});b.draw(1,0,'');
+    const out=document.createElement('canvas'),[x,y,w,h]=style?[0,b.heads[0].y+HEAD,132,FH*2]:[0,0,W,b.H];out.width=w*3;out.height=h*3;out.className='c-design';out.getContext('2d').drawImage(full,x*SCALE,y*SCALE,w*SCALE,h*SCALE,0,0,out.width,out.height);out.setAttribute('role','img');out.setAttribute('aria-label','Preview of '+k.design.name);setDesigns(own);return out;
+  }
   function robotSample(canvas,id,own){const was=cast;cast={...was,agents:{...was.agents,[id]:own}};portrait(canvas,id);cast=was;}
-  return {Building,portrait,personPortrait,sample,robotSample,parts,agentHats,personOf,robotOf,setCast:v=>cast=v||{},styles:Object.entries(styles).map(([id,s])=>({id,name:s.name})),skies:Object.entries(skies).map(([id,s])=>({id,name:s.name})),color:p=>robotOf(p)[0]};
+  return {Building,setDesigns,designPreview,portrait,personPortrait,sample,robotSample,parts,agentHats,personOf,robotOf,setCast:v=>cast=v||{},get styles(){return Object.entries(styles).map(([id,s])=>({id,name:s.name}));},get skies(){return Object.entries(skies).map(([id,s])=>({id,name:s.name}));},color:p=>robotOf(p)[0]};
 })();

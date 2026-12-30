@@ -2,9 +2,11 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdir,mkdtemp,rm,symlink,writeFile} from 'node:fs/promises';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {describeNote,findVaults,listVault,vaultFile} from '../vaults.mjs';
+const freePort=async()=>{const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const p=s.address().port;await new Promise(r=>s.close(r));return p;};
 async function sample(){
   const home=await mkdtemp(path.join(os.tmpdir(),'forge-vault-')),root=path.join(home,'Game vault');
   for(const d of ['.obsidian','art','notes'])await mkdir(path.join(root,d),{recursive:true});
@@ -32,10 +34,10 @@ test('a file is opened only when it is really inside the vault',async()=>{
   }finally{await rm(home,{recursive:true,force:true});}
 });
 test('the vault pages need the right key, send parts of a file and never change the vault',async()=>{
-  const {home,root}=await sample(),port=4391,base='http://127.0.0.1:'+port;
+  const {home,root}=await sample(),port=await freePort(),base='http://127.0.0.1:'+port;
   const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(home,'data')},stdio:'ignore'});
   try{
-    let boot;for(let i=0;i<100&&!boot;i++){await new Promise(r=>setTimeout(r,50));boot=await fetch(base+'/api/bootstrap').then(r=>r.json()).catch(()=>null);}
+    let boot;for(let i=0;i<100&&!boot;i++){await new Promise(r=>setTimeout(r,50));boot=await fetch(base+'/api/bootstrap').then(r=>r.ok?r.json():null).catch(()=>null);}
     const api=(url,b,key=boot.token)=>fetch(base+url,{method:b?'POST':'GET',headers:{'X-Forge-Token':key,'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
     assert.equal((await api('/api/vaults',{name:'G',path:root},'wrong')).status,403);assert.equal((await api('/api/vaults',{name:'G',path:'relative'})).status,400);
     const v=await (await api('/api/vaults',{name:'G',path:root})).json();assert.equal((await api('/api/vaults',{name:'G',path:root})).status,409);

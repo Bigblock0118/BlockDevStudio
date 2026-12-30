@@ -129,6 +129,7 @@ function pickFolder(){
   return new Promise(resolve=>{picking=resolve;desktop.postMessage({type:'pick'});}).finally(()=>picking=null);
 }
 const oneOf=(v,list)=>{if(!list.includes(v))throw error('Unknown choice');return v;};
+const looksNow=key=>[...LOOKS[key],...(state.look?.own?.[key]||[]).map(d=>d.id)];
 async function getLimits(){
   if(!limits.codex.checkedAt||Date.now()-Date.parse(limits.codex.checkedAt)>5*60e3){
     codexCheck||=readCodexLimits().then(windows=>({windows,message:windows.length?'':'Codex reported no limits for this account.'}),e=>({windows:[],message:e.message})).then(r=>{limits.codex={...r,checkedAt:now()};codexCheck=null;});
@@ -276,6 +277,10 @@ async function doStep(chat,card){
     if(card.do==='dismiss_task'){need('failed');task.dismissed=true;return 'Dismissed.';}
     if(card.do==='stop_task'){need('running','waiting','answered');if(active?.id===task.id){task.status='cancelling';active.controller.abort();}else{task.status='cancelled';task.finishedAt=now();}return 'Stopped.';}
   }
+  if(chat.role==='designer'){
+    const key=card.do==='add_sky'?'skies':'styles',own={styles:[],skies:[],...state.look?.own},same=own[key].find(d=>d.name.toLowerCase()===card.design.name.toLowerCase());if(!same&&own[key].length>=24)throw error('You have 24 of your own already. Remove one first.',409);
+    const made={id:same?.id||'my-'+randomUUID().slice(0,8),...card.design};own[key]=same?own[key].map(d=>d===same?made:d):[...own[key],made];state.look={...state.look,own};return same?'Updated. Find it in the choices.':'Added. Find it in the choices.';
+  }
   if(chat.role==='janitor'){
     if(card.do==='clear_tasks'){const gone=state.tasks.filter(t=>card.tasks.includes(t.id)&&canClear(t));if(!gone.length)throw error('Those tasks are already gone.',409);state.tasks=state.tasks.filter(t=>!gone.includes(t));(state.cleared||=[]).unshift(...gone);card.undo={tasks:gone.map(t=>t.id)};return 'Put away.';}
     const place=placeOf(chat);if(!place)throw error('That project or vault is no longer listed.',409);
@@ -316,9 +321,11 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&route==='/api/projects/find')return json(res,200,await findProjects(state.projects.map(p=>p.path)));
     if(req.method==='POST'&&route==='/api/projects/pick')return json(res,200,{path:await pickFolder()});
     if(req.method==='POST'&&route==='/api/look'){
-      const b=await body(req);state.look={...state.look,...(b.sky!==undefined?{sky:oneOf(b.sky,LOOKS.skies)}:{}),...(b.office!==undefined?{office:oneOf(b.office,LOOKS.styles)}:{})};await save();return json(res,200,state.look);
+      const b=await body(req);state.look={...state.look,...(b.sky!==undefined?{sky:oneOf(b.sky,looksNow('skies'))}:{}),...(b.office!==undefined?{office:oneOf(b.office,looksNow('styles'))}:{})};await save();return json(res,200,state.look);
     }
     if(req.method==='POST'&&route==='/api/characters'){const b=await body(req);state.look={...state.look,people:setCharacter(state.look?.people,b.who,b.change)};await save();return json(res,200,state.look.people);}
+    if(req.method==='POST'&&route==='/api/look/forget'){const {id}=await body(req),own=state.look?.own;if(!own||![...own.styles,...own.skies].some(d=>d.id===id))throw error('That design was not found',404);
+      state.look={...state.look,own:{styles:own.styles.filter(d=>d.id!==id),skies:own.skies.filter(d=>d.id!==id)}};if(state.look.sky===id)delete state.look.sky;if(state.look.office===id)delete state.look.office;for(const p of state.projects)if(p.style===id)delete p.style;await save();return json(res,200,state.look);}
     const connect=req.method==='POST'&&route.match(/^\/api\/agents\/(\w+)\/(install|signin)$/);
     if(connect){const b=await body(req);if(b.confirm!==true)throw error('Confirm first.');if(!openTerminal(connect[1],connect[2]))throw error('That step cannot be started here. Use the official instructions.');return json(res,200,{ok:true});}
     if(req.method==='GET'&&route==='/api/vaults/find'){const have=new Set((state.vaults||[]).map(v=>v.path));return json(res,200,(await findVaults(state.projects.map(p=>p.path))).filter(v=>!have.has(v.path)));}
@@ -341,7 +348,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&route==='/api/chats'){
       const b=await body(req),role=oneOf(b.role,ROLES),provider=oneOf(b.provider,['claude','codex','ollama']),text=textField(b.text,24000);let place=null;
       if(b.place?.vault){if(!state.vaults?.some(v=>v.id===b.place.vault))throw error('Vault not found',404);place={vault:b.place.vault};}else if(b.place?.project){if(!state.projects.some(p=>p.id===b.place.project))throw error('Project not found',404);place={project:b.place.project};}
-      if(role==='secretary')place=null;if(place&&provider==='ollama')throw error('Local models cannot look at files. Choose Claude or Codex.');
+      if(['secretary','designer'].includes(role))place=null;if(place&&provider==='ollama')throw error('Local models cannot look at files. Choose Claude or Codex.');
       const chat={id:randomUUID(),role,title:text.replace(/\s+/g,' ').slice(0,60),provider,model:provider==='ollama'?textField(b.model,200):null,place,session:null,status:'idle',error:'',createdAt:now(),messages:[]};
       say(chat,'you',text);(state.chats||=[]).unshift(chat);await sendChat(chat);return json(res,201,{id:chat.id});
     }
@@ -365,7 +372,7 @@ const server=http.createServer(async(req,res)=>{
     const change=req.method==='POST'&&route.match(/^\/api\/projects\/([\w-]+)\/(update|move|remove)$/);
     if(change){
       const b=await body(req),i=state.projects.findIndex(p=>p.id===change[1]),p=state.projects[i];if(!p)throw error('Project not found',404);
-      if(change[2]==='update'){const next={...(b.name!==undefined?{name:textField(b.name,120)}:{}),...(b.style!==undefined?{style:oneOf(b.style,LOOKS.styles)}:{}),...(b.layout!==undefined?{layout:oneOf(b.layout,LOOKS.layouts)}:{})};Object.assign(p,next);}
+      if(change[2]==='update'){const next={...(b.name!==undefined?{name:textField(b.name,120)}:{}),...(b.style!==undefined?{style:oneOf(b.style,looksNow('styles'))}:{}),...(b.layout!==undefined?{layout:oneOf(b.layout,LOOKS.layouts)}:{})};Object.assign(p,next);}
       if(change[2]==='move'){const to=i+(b.by===-1?-1:1);if(to>=0&&to<state.projects.length){state.projects.splice(i,1);state.projects.splice(to,0,p);}}
       if(change[2]==='remove'){
         if(state.tasks.some(t=>t.projectId===p.id&&['queued','running','cancelling','waiting','answered'].includes(t.status)))throw error('This project still has open tasks. Finish or delete them first.',409);

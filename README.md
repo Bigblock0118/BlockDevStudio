@@ -55,6 +55,7 @@ Open **Set up** in the sidebar, or http://127.0.0.1:4317/setup.
 - **Agents**: each card shows whether the agent is connected. **Install** and **Sign in** open a visible terminal with the official command, and the card updates by itself. Sign-in status comes from the official CLIs; account details are not kept. An agent that uses an API key is marked as not using your subscription.
 - **Bring in your chats**: lists conversations saved by Claude Code and Codex in your home folder and copies one to the chat room. The original is only read. When you carry on, the copied words are sent to the agent as a new conversation.
 - **Characters**: change the manager (name, skin, hair, beard, glasses, hat, outfit, colors, desk and chair), the secretary, the janitor, and each agent's color and head.
+- **Your own designs**: describe a room style or a sky, and Claude, Codex or a local model draws it. A design is only a name, colors and rectangles. You see it before you keep it.
 - **Building style**: seven room styles for each project and your office, four layouts per project, project order, and the sky outside.
 
 ## Live agents page

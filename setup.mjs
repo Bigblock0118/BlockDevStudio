@@ -81,6 +81,13 @@ export function openTerminal(id,step){
 }
 
 // ---- The building's look.
+// A design from an agent is only colors and repeating rectangles, so it can never run anything.
+export function cleanDesign(kind,v){
+  const hex=c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)?c.toLowerCase():null,name=typeof v?.name==='string'?v.name.replace(/\s+/g,' ').trim().slice(0,40):'',list=(a,min,max)=>{const l=Array.isArray(a)?a.map(hex):[];return l.length>=min&&l.length<=max&&!l.includes(null)?l:null;};if(!name)return null;
+  if(kind==='sky'){const bands=list(v.bands,1,8);return bands?{name,bands,stars:v.stars===true}:null;}
+  const walls=list(v.walls,3,3);if(!walls||!Array.isArray(v.marks||[]))return null;const int=(n,min,max,or)=>Number.isFinite(n)?Math.max(min,Math.min(max,Math.round(n))):or;
+  const marks=(v.marks||[]).slice(0,40).map(m=>({x:int(m?.x,0,200,0),y:int(m?.y,0,60,0),w:int(m?.w,1,200,1),h:int(m?.h,1,60,1),color:hex(m?.color),stepX:int(m?.stepX,3,200,0),stepY:int(m?.stepY,3,60,0)}));return marks.some(m=>!m.color)?null:{name,walls,marks};
+}
 export const LOOKS=Object.freeze({styles:['classic','cabin','castle','space','arcade','garden','beach'],skies:['night','sunset','day','snow'],layouts:['work-top','files-top','work-top-flip','files-top-flip']});
 // ---- Characters. The manager can be changed the most. Values are checked here because the page only suggests them.
 const LOOKS_OF_PEOPLE={hair:['none','short','spiky','curly','long','bun','ponytail','mohawk'],beard:['none','stubble','moustache','goatee','full','long'],glasses:['none','square','round','shades'],hat:['none','cap','beanie','cowboy','crown','wizard','headset'],outfit:['tee','jacket','hoodie','flannel','suit','overalls'],item:['none','mug','plant','cat','trophy','pad']};

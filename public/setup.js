@@ -4,13 +4,14 @@ const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onc
 let state={projects:[],look:{}},found=null,setup=null,api,was='',waitingFor='';
 const say=text=>{$('notice').textContent=text||'';$('notice').hidden=!text;if(text)$('notice').scrollIntoView({block:'nearest'});};
 const go=async(...a)=>{say('');try{const r=await api(...a);await load();return r;}catch(e){say(e.message);}};
-async function load(){const data=await api('/api/state');state={projects:data.state.projects,look:data.state.look||{},tasks:data.state.tasks};const now=JSON.stringify([state.projects,state.look]);if(now!==was){was=now;projects();look();characters();gitCheck();}}
+let designs=null,full={chats:[],active:null,activity:null},chatAgents=[];
+async function load(){const data=await api('/api/state');full={chats:data.state.chats||[],active:data.active,activity:data.activity};designs?.show();state={projects:data.state.projects,look:data.state.look||{},tasks:data.state.tasks};const now=JSON.stringify([state.projects,state.look]);if(now!==was){was=now;Office.setDesigns(state.look.own);projects();look();characters();gitCheck();}}
 const baseName=p=>p.split(/[\\/]/).filter(Boolean).pop()||p;
 // Draws part of a real building: a project's wing, or the office.
 function shot(floors,lookNow,crop){
   const full=document.createElement('canvas'),b=new Office.Building(full);b.update(floors,[],true,lookNow);b.draw(1,0,'');const [x,y,w,h]=crop(b),out=el('canvas'),k=4;out.width=w*k;out.height=h*k;out.getContext('2d').drawImage(full,x*k,y*k,w*k,h*k,0,0,w*k,h*k);out.setAttribute('aria-hidden','true');return out;
 }
-const wingShot=p=>shot([{id:p.id,name:p.name,queued:2,style:p.style,layout:p.layout}],{},b=>[0,b.heads[0].y+10,132,116]);
+const wingShot=p=>shot([{id:p.id,name:p.name,queued:2,style:p.style,layout:p.layout}],{own:state.look.own},b=>[0,b.heads[0].y+10,132,116]);
 const layouts=[['work-top','Work upstairs'],['files-top','Files upstairs'],['work-top-flip','Work upstairs, mirrored'],['files-top-flip','Files upstairs, mirrored']];
 function picker(label,options,value,fn){const l=el('label','',label),s=el('select');for(const [v,t] of options)s.append(new Option(t,v));s.value=value;s.onchange=()=>fn(s.value);l.append(s);return l;}
 function projects(){
@@ -22,7 +23,7 @@ function projects(){
     pair.querySelectorAll('select').forEach((s,k)=>s.dataset.key=k+p.id);
     const up=button('Move earlier',()=>go('/api/projects/'+p.id+'/move',{by:-1})),down=button('Move later',()=>go('/api/projects/'+p.id+'/move',{by:1}));up.disabled=!i;down.disabled=i===state.projects.length-1;
     tools.append(up,down,button('Remove',()=>{if(confirm('Remove '+p.name+' from BlockDevStudio? Its folder and files stay where they are.'))go('/api/projects/'+p.id+'/remove',{}).then(find);}));
-    box.append(name,el('small','',p.path));if(gitless.get(p.id)){const g=el('div','nogit'),b=button('Start using Git',async()=>{if(await go('/api/projects/'+p.id+'/git',{confirm:true})){gitless.delete(p.id);gitCheck();}},'go');g.append(el('p','','Agents need Git here, so nothing gets lost. This changes no files.'),b);box.append(g);}box.append(pair,tools);card.append(wingShot(p),box);return card;}));
+    box.append(name,el('small','',p.path));if(gitless.get(p.id)){const g=el('div','nogit'),b=button('Start using Git',async()=>{if(await go('/api/projects/'+p.id+'/git',{confirm:true})){gitless.delete(p.id);gitCheck();}},'go');g.append(el('p','','Agents only work in folders that use Git. This starts it here and changes none of your files.'),b);box.append(g);}box.append(pair,tools);card.append(wingShot(p),box);return card;}));
   if(!state.projects.length)$('mine').append(el('p','note','No projects yet. Add your first one below and it gets its own wing.'));
   if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus();
 }
@@ -32,7 +33,7 @@ function hits(){
   const row=p=>{const r=el('div','hit'),words=el('div');words.append(el('b','',p.name),el('small','',[p.remote,p.git===false?'Not in Git yet':'',ago(p.used)].filter(Boolean).join(' · ')),el('small','',p.path));r.append(words,button('Add',()=>addProject(p.path,p.name)));return r;};
   const list=found.filter(p=>match(p)||p.copies.some(match));
   $('found').replaceChildren(...list.slice(0,40).map(p=>{const r=row(p);if(p.copies.length){const d=el('details');d.append(el('summary','',p.copies.length+(p.copies.length===1?' older copy':' older copies')));d.ontoggle=()=>{if(d.open&&d.children.length===1)d.append(...p.copies.map(row));};r.append(d);}return r;}));
-  if(!list.length)$('found').append(el('p','note',q?'Nothing matches.':'No other Git projects found. Choose a folder or paste its path.'));
+  if(!list.length)$('found').append(el('p','note',q?'Nothing matches.':'No other projects found. Choose a folder or paste its path.'));
 }
 let past=null;
 async function history_(){try{past=await api('/api/history');pastList();}catch{$('h-list').replaceChildren(el('p','note','Could not read saved chats.'));}}
@@ -72,8 +73,8 @@ async function check(){try{const next=await api('/api/setup');setup=next;const n
 function look(){
   const now=state.look,floors=(state.projects.length?state.projects:[{id:'x',name:'Your project'}]).map(p=>({id:p.id,name:p.name,queued:2,style:p.style,layout:p.layout}));
   const canvas=$('preview'),b=new Office.Building(canvas);b.update(floors,[],true,now);b.draw(1,0,'');
-  const choice=(title,key,list,value,draw)=>{const box=el('div','choices');box.setAttribute('role','group');box.setAttribute('aria-label',title);for(const o of list){const x=button('',()=>go('/api/look',{[key]:o.id}));x.append(draw(o.id),el('span','',o.name));x.setAttribute('aria-pressed',String(value===o.id));x.dataset.key=key+o.id;box.append(x);}return [el('h3','',title),box];};
-  const at=document.activeElement?.dataset?.key,office=id=>shot([{id:'x',name:''}],{...now,office:id},m=>{const o=m.find('office');return [o.x+68,o.y+11,62,47];}),sky=id=>shot([{id:'x',name:''}],{sky:id},()=>[302,0,62,47]);
+  const choice=(title,key,list,value,draw)=>{const box=el('div','choices');box.setAttribute('role','group');box.setAttribute('aria-label',title);for(const o of list){const x=button('',()=>go('/api/look',{[key]:o.id}));x.append(draw(o.id),el('span','',o.name));x.setAttribute('aria-pressed',String(value===o.id));x.dataset.key=key+o.id;if(o.id.startsWith('my-')){const wrap=el('div','mine'),gone=button('×',()=>{if(confirm('Remove the design '+o.name+'? Rooms that use it go back to the standard look.'))go('/api/look/forget',{id:o.id});},'gone');gone.setAttribute('aria-label','Remove '+o.name);wrap.append(x,gone);box.append(wrap);}else box.append(x);}return [el('h3','',title),box];};
+  const at=document.activeElement?.dataset?.key,office=id=>shot([{id:'x',name:''}],{...now,office:id},m=>{const o=m.find('office');return [o.x+68,o.y+11,62,47];}),sky=id=>shot([{id:'x',name:''}],{sky:id,own:now.own},()=>[302,0,62,47]);
   $('options').replaceChildren(...choice('Outside','sky',Office.skies,now.sky||'night',sky),...choice('Your office','office',Office.styles,now.office||'classic',office));if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus();
 }
 // ---- Characters
@@ -104,6 +105,9 @@ $('pick').onclick=async()=>{$('pick').disabled=true;const r=await go('/api/proje
     if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;
     const res=await fetch(url,{method:body?'POST':'GET',headers:{'X-Forge-Token':token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined}),data=await res.json();if(!res.ok)throw Error(data.error||'That did not work.');return data;};}
   try{await load();}catch{say('BlockDevStudio is not responding. Check that it is still running.');}
+  api('/api/chat-agents').then(a=>{chatAgents=a;designs?.show();}).catch(()=>{});
+  designs=Chat.create($('design-chat'),{call:async(url,b)=>{const r=await api(url,b);await load();return r;},preview:k=>Office.designPreview(k),data:()=>({...full,projects:state.projects,vaults:[],agents:chatAgents})});designs.open('designer',Chat.latest(full.chats,'designer'));
+  const follow=async()=>{if(full.chats.some(c=>c.role==='designer'&&['running','queued'].includes(c.status)))try{await load();}catch{}setTimeout(follow,1000);};follow();
   find();history_();const again=async()=>{await check();setTimeout(again,document.hidden?20000:5000);};again();if(location.hash)document.querySelector(location.hash)?.scrollIntoView();
 })();
 }

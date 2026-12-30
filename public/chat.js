@@ -6,23 +6,25 @@ const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onc
 const names={claude:'Claude',codex:'Codex',ollama:'Local model'};
 const starters={
   secretary:['What needs me right now?','What should we work on next?','Which agent has usage left?'],
+  designer:['A mossy stone dungeon','A cozy bakery with a warm oven','A warehouse with dusty shelves','A stormy purple sky'],
   janitor:['Put away old finished tasks','Find loose or duplicate files','Suggest a tidier folder layout'],chat:[]};
 const about={
   secretary:'Asks go to the AI you pick, with your project names, task titles, questions and usage. It suggests steps, and nothing happens until you click.',
   janitor:'Only cleans and organizes. It suggests steps, and nothing moves until you click. Nothing is deleted, and each step can be undone.',
+  designer:'Describe a room style or a sky, and the agent draws it. You see each design before you keep it.',
   chat:'A plain conversation. It cannot see your projects or change files.'};
 const plain={embed:(box,want,alt)=>box.append(alt||want),link:(box,want,words)=>{if(/^https:/i.test(want)){const a=el('a','',words);a.href=want;a.target='_blank';a.rel='noopener noreferrer';box.append(a);}else box.append(words);}};
 const drafts=new Map();
-function create(box,{call,data,resized=()=>{},opened=()=>{}}){
+function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
   let role='chat',id='',place='',key='',logKey='',note='';
   const log=el('div','c-log'),foot=el('div','c-foot'),err=el('p','c-err');log.setAttribute('role','log');err.setAttribute('role','alert');err.hidden=true;box.classList.add('chat');box.replaceChildren(log,err,foot);
   const chat=()=>data().chats.find(c=>c.id===id),fail=t=>{err.textContent=t||'';err.hidden=!t;resized();};
   const tell=async(url,body)=>{fail('');try{return await call(url,body);}catch(e){fail(e.message||'That did not go through. Try again.');return null;}};
   const placeName=p=>p?.vault?data().vaults.find(v=>v.id===p.vault)?.name:p?.project?data().projects.find(v=>v.id===p.project)?.name:'';
   function cardBox(m,k){
-    const b=el('div','c-card '+k.status),row=el('div','c-do');b.append(el('b','',k.label));if(k.detail)b.append(el('p','',k.detail));
+    const b=el('div','c-card '+k.status),row=el('div','c-do');b.append(el('b','',k.label));if(k.design&&preview)b.append(preview(k));if(k.detail)b.append(el('p','',k.detail));
     if(k.more){const d=el('details');d.append(el('summary','',k.do==='new_task'?'Read the instructions':'See the list'),el('pre','',k.more));d.ontoggle=resized;b.append(d);}
-    const act=choice=>button(({do:({new_task:'Start it',stop_task:'Stop it',clear_tasks:'Put away',move_files:'Move them',bin_files:'Put in the bin'})[k.do]||'Do it',skip:'No thanks',undo:'Undo'})[choice],async e=>{for(const x of row.children)x.disabled=true;await tell('/api/chats/'+id+'/card',{at:m.at,card:k.id,choice});logKey='';show();},choice==='do'?'go':'quiet');
+    const act=choice=>button(({do:({new_task:'Start it',stop_task:'Stop it',clear_tasks:'Put away',move_files:'Move them',bin_files:'Put in the bin',add_style:'Keep it',add_sky:'Keep it'})[k.do]||'Do it',skip:'No thanks',undo:'Undo'})[choice],async e=>{for(const x of row.children)x.disabled=true;await tell('/api/chats/'+id+'/card',{at:m.at,card:k.id,choice});logKey='';show();},choice==='do'?'go':'quiet');
     if(k.status==='open')row.append(act('do'),act('skip'));else{row.append(el('span','',k.status==='skipped'?'Skipped':k.status==='busy'?'Working on it':k.result||'Done'));if(k.status==='done'&&k.undo)row.append(act('undo'));}
     b.append(row);return b;
   }
@@ -50,13 +52,13 @@ function create(box,{call,data,resized=()=>{},opened=()=>{}}){
   function drawFoot(c){
     const now=JSON.stringify([id,role,!!c,c?0:data().agents,c?0:[data().vaults,data().projects.map(p=>p.id)]]);if(now===key)return;key=now;
     const had=document.activeElement===foot.querySelector('textarea'),form=el('form'),input=el('textarea'),go=el('button','go','Send'),spot=role+(c?id:'');
-    input.placeholder=role==='secretary'?'Ask the secretary':role==='janitor'?'What should be cleaned up?':'Write a message';input.setAttribute('aria-label','Message');input.maxLength=24000;input.value=drafts.get(spot)||'';input.oninput=()=>drafts.set(spot,input.value);
+    input.placeholder=role==='secretary'?'Ask the secretary':role==='janitor'?'What should be cleaned up?':role==='designer'?'Describe your style':'Write a message';input.setAttribute('aria-label','Message');input.maxLength=24000;input.value=drafts.get(spot)||'';input.oninput=()=>drafts.set(spot,input.value);
     input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit();}};form.onsubmit=e=>{e.preventDefault();send(input.value);};form.append(input,go);
     const row=el('div','c-row');
     if(c){row.append(el('span','',(c.provider==='ollama'?c.model:names[c.provider])+(c.place?' · '+(placeName(c.place)||'removed place'):'')));if(role!=='chat')row.append(button('New conversation',()=>{id='';key=logKey='';fail('');opened('');show();},'quiet'));}
     else{
       const l=el('label','','Agent '),s=el('select','c-agent');data().agents.forEach((a,i)=>s.append(new Option(a.name,String(i))));let last='';try{last=localStorage.getItem('chat-agent-'+role)||'';}catch{}const at=data().agents.findIndex(a=>a.provider+'/'+(a.model||'')===last);if(at>0)s.value=String(at);l.append(s);if(data().agents.length)row.append(l);else row.append(el('span','','No agent is connected yet.'));
-      if(role!=='secretary'){const p=el('label','',role==='janitor'?'Clean up ':'About '),o=el('select','c-place');o.append(new Option(role==='janitor'?'Tasks in this app':'Nothing in particular',''));for(const v of data().projects)o.append(new Option(v.name,'project:'+v.id));for(const v of data().vaults)o.append(new Option(v.name+' (vault)','vault:'+v.id));o.value=place;if(o.selectedIndex<0)o.selectedIndex=0;o.onchange=()=>place=o.value;p.append(o);row.append(p);}
+      if(!['secretary','designer'].includes(role)){const p=el('label','',role==='janitor'?'Clean up ':'About '),o=el('select','c-place');o.append(new Option(role==='janitor'?'Tasks in this app':'Nothing in particular',''));for(const v of data().projects)o.append(new Option(v.name,'project:'+v.id));for(const v of data().vaults)o.append(new Option(v.name+' (vault)','vault:'+v.id));o.value=place;if(o.selectedIndex<0)o.selectedIndex=0;o.onchange=()=>place=o.value;p.append(o);row.append(p);}
     }
     foot.replaceChildren(form,row);if(had)input.focus({preventScroll:true});
   }
