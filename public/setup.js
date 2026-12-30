@@ -124,7 +124,7 @@ function labels(){
   const field=(name,key,value,standard,save)=>{const l=el('label','naming',name),i=el('input');i.maxLength=24;i.value=value||'';i.placeholder=standard;i.dataset.key='l'+key;i.onchange=()=>save(i.value.trim()===standard?'':i.value);l.append(i);return l;};
   const room=(r,p)=>field(Office.labelOf(r),(p?.id||'')+r,(p||now).labels?.[r],p?Office.labelOf(r,now):Office.labelOf(r),name=>go('/api/labels',{room:r,name,...(p?{projectId:p.id}:{})}));
   const group=(title,note,fields)=>{const g=el('div','names');g.append(...fields);return [el('h3','',title),...(note?[el('p','note',note)]:[]),g];},wing=['work','meeting','files','lounge'];
-  $('label-list').replaceChildren(...group('Shared rooms','',[field('Your office','office',now.people?.manager?.name,'Your office',name=>go('/api/characters',{who:'manager',change:{name}})),...['wait','chat','vault','studio','model','art','sound','film','pr','spare'].map(r=>room(r))]),
+  $('label-list').replaceChildren(...group('Shared rooms','',[field('Your office','office',now.people?.manager?.name,'Your office',name=>go('/api/characters',{who:'manager',change:{name}})),...['wait','chat','vault','studio','model','art','sound','film','research','pr','spare'].map(r=>room(r))]),
     ...group('Rooms in every project','New projects get these too.',wing.map(r=>room(r))),
     ...state.projects.flatMap(p=>{const n=field('Project name',p.id+'name',p.name,p.name,()=>{});const i=n.querySelector('input');i.maxLength=120;i.onchange=()=>i.value.trim()?go('/api/projects/'+p.id+'/update',{name:i.value}):i.value=p.name;return group(p.name,'Only for this project.',[n,...wing.map(r=>room(r,p))]);}));
   // Keep what is being typed when the page redraws after the last field was saved.
