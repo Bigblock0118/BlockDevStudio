@@ -30,7 +30,7 @@ With **Add to test version**, later jobs use the local test changes. Under **Hom
 
 ### Planned
 
-- Connect the Android client to the desktop's read-only pairing service.
+- Build and verify the Android companion against a real phone and the desktop pairing listener.
 
 ## Start the Windows desktop app
 
@@ -65,7 +65,7 @@ The window starts its own local server. Closing it stops the server and any runn
 
 Desktop pairing starts off. In **Settings > General > Android pairing**, choose a trusted Private home network and confirm access. Pairings are encrypted locally. Automatic restart on that network is optional. Stored task titles may contain the first line of a prompt. Never forward the port. See the [pairing protocol](docs/Phone%20pairing.md) or run `node --test test/phone.test.mjs` with loopback access.
 
-The [Android prototype](android/README.md) shows four bundled sample tasks in a read-only list. It works offline, requests no Android permissions, and has no connection to desktop tasks. The roadmap still lists building and verifying the debug APK as open.
+The [Android companion](android/README.md) shows four bundled sample tasks until a phone is paired. After pairing it reads the desktop task list over the pinned TLS connection. Unpaired use still works offline. Pairing needs the `INTERNET` permission, a path to the desktop on the home network, and Android 10 or newer. The roadmap still lists building and verifying the debug APK as open.
 
 Use JDK 17, Gradle 8.9, Android SDK Platform 35, and Build Tools 34.0.0. Set `ANDROID_HOME` to the SDK directory. From the repository root, run the same lint and debug build as the [Android workflow](.github/workflows/android.yml).
 
@@ -74,7 +74,7 @@ cd android
 gradle --no-daemon :app:lintDebug :app:assembleDebug
 ```
 
-The APK is at `app/build/outputs/apk/debug/app-debug.apk` inside `android/`. With an Android 6.0 or newer emulator or test device connected, run `adb install -r app/build/outputs/apk/debug/app-debug.apk` from `android/`. Open the app in airplane mode and check that each task shows a project and status.
+The APK is at `app/build/outputs/apk/debug/app-debug.apk` inside `android/`. With an Android 6.0 or newer emulator or test device connected, run `adb install -r app/build/outputs/apk/debug/app-debug.apk` from `android/`. Open the app in airplane mode and check that each sample task shows a project and status. Pairing itself needs Android 10 or newer and a desktop with Android pairing turned on.
 
 ## Tests
 
