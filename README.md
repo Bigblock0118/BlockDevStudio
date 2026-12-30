@@ -12,7 +12,11 @@ A standalone local-first dashboard for development agents, separate from Stone a
 
 The desktop app is the same hub in its own window. It starts the local server itself and stops it, with any running agent, when you close it. The first start offers to copy your projects and tasks from an older BlockDevStudio folder; the old copy is not changed. Its data is then kept in `%APPDATA%\BlockDevStudio\data`.
 
-When an agent needs your answer while you are elsewhere, Windows shows a notification that opens its question.
+While you are elsewhere, Windows shows a notification when an agent needs you, when a task fails or finishes, and when a chat has an answer. Press one to open it. Settings, General switches each kind on or off and sends a test.
+
+## Search
+
+**Search** at the top of every page, or Ctrl+K, looks through task requests and answers, chats, the words in notes, and file names, in every project and vault. Files in the library are also found by their description. It runs on your computer, keeps what it read in memory only, and leaves out hidden folders and `node_modules`.
 
 To build the installer on Windows:
 
@@ -111,6 +115,7 @@ Every page has a light and a dark mode. It follows your computer until you choos
 - **Characters**: change the manager (name, skin, hair, beard, glasses, hat, outfit, colors, desk and chair), the secretary, the janitor, and each agent's color and head.
 - **Your own designs**: describe a room style or a sky, and Claude, Codex or a local model draws it. A design is only a name, colors and rectangles. You see it before you keep it.
 - **Room labels**: every room has a standard name until you type your own, for the whole building or for one project. Clear the box to go back.
+- **Arrange rooms** (on the building page): drag rooms where you want them, give a room a floor of its own, swap project wings, and switch rooms off. Work of a room that is off happens in another room. Your office always stays on, because agents wait there for answers.
 - **Building style**: seven room styles for each project and your office, four layouts per project, project order, and the sky outside.
 
 ## When a task fails
@@ -131,7 +136,7 @@ Both can take tasks that read a project and report back. They cannot change file
 Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is one building:
 
 - **Secretary and janitor**: click one to talk. See below.
-- **Shared rooms in the center**: a chat room, a vault, a studio meeting room, a 3D workshop, an art room, a sound room, a screening room and a Shipping room around your office. Agents go to the workshop, art, sound or screening room when they read or write that kind of file, and to Shipping when a command pushes or opens a pull request. Click a room with an underlined name to open its page. The file room in a project's wing opens that project in the Studio. Nothing sends agents to the vault or studio meeting room yet.
+- **Shared rooms in the center**: a chat room, a vault, a studio meeting room, a 3D workshop, an art room, a sound room, a screening room and a Shipping room around your office. Agents go to the workshop, art, sound or screening room when they read or write that kind of file, and to Shipping when a command pushes or opens a pull request. Click a room with an underlined name to open its page. The file room in a project's wing opens that project in the Studio. Work, Meeting, Break, the studio meeting room and your office open a workspace on the page: who is there, what they do, what is next, and buttons for the next step. Nothing sends agents to the vault or studio meeting room yet.
 - **Your office and waiting area** in the middle. An agent that asks you a question or fails sits here. Click it to open its chat bubble: pick an answer card or write your own, and the agent carries on. A failed agent offers **Try again** or **Dismiss**, and leaves after a day.
 - **A wing per project** on either side, with a file room (reading), a work room (thinking, writing, running commands), a meeting room (questions and talking to subagents; queued tasks are notes on its board) and a break room (finished in the last ten minutes).
 - **Subagents** are smaller versions of their main agent and walk back to it to report. Claude tasks started here currently have no access to subagents, so expect them only from Codex.

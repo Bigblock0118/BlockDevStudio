@@ -108,6 +108,12 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     assert.equal(await edit('update',{name:'Renamed',style:'cabin',layout:'files-top-flip'}),200);assert.equal(await edit('update',{style:'<b>'}),400);assert.equal(await edit('move',{by:-1}),200);
     assert.equal((await request('/api/look','POST',{sky:'day',office:'castle'})).status,200);assert.equal((await request('/api/look','POST',{sky:'x'})).status,400);
     result=await (await request('/api/state')).json();assert.deepEqual([result.state.projects[0].name,result.state.projects[0].style,result.state.look],['Renamed','cabin',{sky:'day',office:'castle'}]);
+    // Rooms are switched off and arranged for the building or one project. Picking a layout replaces a project's own arrangement.
+    const rooms=async b=>(await request('/api/rooms','POST',b)).status,mine=[['work','lounge'],['meeting','files']],lookBefore=(await (await request('/api/state')).json()).state.look;
+    assert.deepEqual([await rooms({off:['film']}),await rooms({projectId:p.id,rows:mine,off:['meeting']}),await rooms({off:['office']}),await rooms({projectId:'nope',off:[]}),await rooms({projectId:p.id,rows:[['work']]})],[200,200,400,404,400]);
+    let kept=(await (await request('/api/state')).json()).state;assert.deepEqual([kept.look.rooms,kept.projects[0].rooms],[{off:['film']},{rows:mine,off:['meeting']}]);
+    assert.equal((await request('/api/projects/'+p.id+'/update','POST',{layout:'files-top'})).status,200);assert.equal((await request('/api/projects/'+p.id+'/move','POST',{swap:'nope'})).status,404);kept=(await (await request('/api/state')).json()).state;assert.deepEqual(kept.projects[0].rooms,{off:['meeting']});
+    assert.deepEqual([await rooms({off:[]}),await rooms({projectId:p.id,off:[]})],[200,200]);assert.deepEqual((await (await request('/api/state')).json()).state.look,lookBefore);
     // Room labels: only real rooms, tidied text, and an empty one goes back to the standard name.
     const label=async b=>(await request('/api/labels','POST',b)).status;
     assert.deepEqual([await label({room:'pr',name:'  Loading\n bay '}),await label({room:'work',name:'Forge'}),await label({projectId:p.id,room:'work',name:'W'.repeat(60)}),await label({projectId:p.id,room:'files',name:'Attic'}),await label({projectId:p.id,room:'files',name:' '})],[200,200,200,200,200]);
