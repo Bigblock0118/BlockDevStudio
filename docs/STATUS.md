@@ -1,8 +1,8 @@
 # Where BlockDevStudio stands
 
-Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, and `README.md` explains each page. Update this page in the same pull request as your change.
+Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, `README.md` is the short introduction, and `docs/PAGES.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: December 30, 2026, for version 0.9.1._
+_Last updated: December 30, 2026, for version 0.10.0._
 
 ## What it is
 
@@ -39,7 +39,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Every project linked to GitHub gets a `playtest` branch.
 - Playtest reports are one file per person per build in the studio vault, so synced computers never write the same file. `state.me` (`id`, `name`) says who uses this computer.
 - Going back never rewrites the test branch: it adds a version on top, and keeps what came from `main`.
-- Work starts by itself only after the person switches it on once, on the Team page. It then follows the same permissions, stop points and limits as a click. Changes to a project, and changes to the chart, still wait for a person.
+- Work starts by itself only after the person switches it on once, on the Team page. It then follows the same permissions, stop points and limits as a click. Changes to the chart still wait for a person, and so do changes to a project unless the person switched on adding approved ones.
 - The supervisor puts quality first, then saves paid usage by giving short, clear work to free local models.
 - Local models that start by themselves follow the person's rules for this PC. One the person starts runs at once.
 - Only board cards that nobody else wrote on reach the supervisor by themselves, because text from others could steer an agent.
@@ -55,7 +55,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - A person chooses per agent what may be posted on GitHub: never, ask first, or by itself. Repairing and merging pull requests are on that list too. An agent starts on them by itself only in projects where that is switched on.
 - A merge that raises the version, changes files that can run things or steer agents, had no checks, or comes from a fork waits for a person even when the agent may merge by itself. Only the version one can be allowed ahead, per project. Agents never push to a main branch.
 - This should become the place where nearly all of the studio's work happens, so agents need their full abilities here, within limits a person sets.
-- A change can go from builder to reviewer to tests by itself. Adding it to the project always waits for a person, and so do its tests unless the person chose otherwise for that task.
+- A change can go from builder to reviewer to tests by itself. Adding it to the project waits for a person, unless they switched on **Add approved changes automatically** for that project (off at first, turned on in Settings and not through an agent's answer; as with every setting, a program running on the PC could still call the local server). Even then a change to a file that can run things or steer agents waits for a person, also when the Team page started the work. Changed tests do not wait, because the other agent checks them too and most work brings its own. Its tests wait too, unless the person chose otherwise for that task, or a team plan made it in a project with that switch on.
 - The released app comes without local AI set up. Goose, OpenCode, Qwen Code and Aider are an offer in Settings until someone installs one, the app never picks among someone's local models, and a suggested team chart leaves them out unless the chart already had one. An agent or local model that is not on the PC cannot get a position, and one that has gone since says so on the chart and starts nothing. What suits one person's PC goes in that person's settings, not in the code.
 - Nothing pays for usage by itself. Paid routes and credits need a person's yes each time.
 - Steam is for research. Research reads public pages without keys, and posting on YouTube and TikTok stays on their own sites. TikTok lets apps for a team's own use post only as private, and Steam sales and wishlists need a key with financial rights.
@@ -68,6 +68,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Not tested yet
 
+- **Add approved changes automatically** with the real Claude and Codex, and with a real Godot project. Only stand-ins were used. Godot's start check sees only scripts that the game loads, so a broken script that nothing uses yet passes.
 - The Chat page with real agents, above all going on with a finished task in the same session, and on Windows. Only a stand-in for Claude was used.
 - The one chat with the real Claude, above all writing on in a finished thread. Local models and Goose were tried there on Windows, and so were the secretary passing work on, moving rooms and the task box.
 - Repairing and merging pull requests on the real GitHub with a real agent. Only reading the list was tried there. Conflicts, repairs and merges were tried with real Git and a stand-in for GitHub and the agent.

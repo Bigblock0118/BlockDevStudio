@@ -1,14 +1,15 @@
 // Lets an agent change files in its own copy of a project (a Git worktree).
-// The person's project stays as it is until they add the change with a click. Nothing here pushes.
+// The person's project stays as it is until a manual or approved automatic addition. Nothing here pushes.
 import {execFile,spawn} from 'node:child_process';
 import {mkdir,rm,stat} from 'node:fs/promises';
 import path from 'node:path';
 import {promisify} from 'node:util';
+import {holdsKey} from './posting.mjs';
 import {killTree} from './processes.mjs';
 const exec=promisify(execFile);
 const fail=(message,status=409)=>Object.assign(Error(message),{status});
 const MAX_FILE=60000,MAX_ALL=600000;
-export const EDIT_RULES='You may change files, but only inside the current folder. It is a separate copy of the project, and the person reviews every change before it reaches the real project. Follow repository instructions where they fit these rules. Do not commit, push, switch branches, install dependencies, contact external services, read credentials or touch anything outside this folder. Save each new file in the folder this project already uses for that kind of file, with a plain name that says what it is. If there is none, make one clear folder for that kind. Keep the change as small as the task allows. End with a short summary: what you changed, how to check it, and what you could not check.';
+export const EDIT_RULES='You may change files, but only inside the current folder. It is a separate copy of the project, and the person may review changes before or after they are added locally. Follow repository instructions where they fit these rules. Do not commit, push, switch branches, install dependencies, contact external services, read credentials or touch anything outside this folder. Save each new file in the folder this project already uses for that kind of file, with a plain name that says what it is. If there is none, make one clear folder for that kind. Keep the change as small as the task allows. End with a short summary: what you changed, how to check it, and what you could not check.';
 
 // Hooks and signing are off, so the app's own Git steps never run project scripts or open a window.
 export function gitFor(executable,noHooks){
@@ -47,7 +48,15 @@ export async function list(git,w){
   return parts.map(l=>{const [a,d,...p]=l.split('\t');return {path:p.join('\t'),added:a==='-'?null:Number(a),removed:d==='-'?null:Number(d)};});
 }
 // Files that can make a computer or an AI agent do things by themselves deserve a closer look.
-export const acts=p=>/(^|\/)(\.github\/|\.claude\/|\.codex\/|\.grok\/|\.vscode\/|addons\/|AGENTS\.md$|CLAUDE\.md$|package\.json$|project\.godot$|export_presets\.cfg$)|\.(bat|cmd|ps1|sh|exe|dll|so|gdextension)$/i.test(p);
+const ACTS=[
+  /(^|\/)(\.(github|claude|codex|grok|gemini|cursor|copilot|agents|opencode|qwen|vscode|githooks|husky)|addons)\//i, // Settings, hooks, workflows and plugins.
+  /(^|\/)(AGENTS(\.override)?|CLAUDE(\.local)?|GEMINI|QWEN)\.md$|(^|\/)(\.mcp\.json|\.cursorrules|\.goosehints|opencode\.jsonc?|\.aider[^/]*)$/i, // What agents are told and may start.
+  /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|\.npmrc|\.gitattributes|\.gitmodules|project\.godot|override\.cfg|export_presets\.cfg)$/i,
+  /(^|\/)scripts\/.*\.(js|mjs|cjs|ts|py)$/i, // Build scripts. A game's own .gd files are often in a folder with this name too.
+  /\.(bat|cmd|ps1|sh|exe|dll|so|gdextension)$/i,
+  /(^|\/)(\.env(\.[^/]*)?|id_(rsa|dsa|ecdsa|ed25519)[^/]*)$|\.(pem|pfx|p12|key|keystore|jks)$/i, // Keys, by their name.
+];
+export const acts=p=>ACTS.some(r=>r.test(p));
 export async function readChanges(git,w){
   let left=MAX_ALL;const all=await list(git,w),files=[];
   for(const f of all.slice(0,400)){
@@ -70,18 +79,56 @@ export async function dropCopy(git,w){
 }
 export async function dropBranch(git,w){await git.at(w.root,['branch','-D',w.branch]).catch(()=>{});}
 // Adds the reviewed change to the project's current branch on this computer. Conflicts are found first, without touching a file.
-export async function addChange(git,w,title){
+export async function addChange(git,w,title,guard){
   const branch=(await git.at(w.root,['branch','--show-current'])).out.trim();if(!branch)throw fail('Your project is not on a branch right now, so the change was not added.');
   const before=(await git.at(w.root,['rev-parse','HEAD'])).out.trim();
   for(const ref of ['MERGE_HEAD','CHERRY_PICK_HEAD','REVERT_HEAD'])if((await git.at(w.root,['rev-parse','-q','--verify',ref],{ok:[0,1]})).code===0)throw fail('Your project is in the middle of another Git step. Finish that first.');
   let trial;try{trial=await git.at(w.root,['merge-tree','--write-tree','--name-only','--no-messages',before,w.head],{ok:[0,1],timeout:120000});}catch{throw fail('Git could not check for conflicts. It may need an update to version 2.38 or newer.');}
   if(trial.code===1)throw fail('Your project changed the same places since, so nothing was added. Ask the agent to redo it on the latest version. Files: '+trial.out.trim().split('\n').slice(1,9).join(', '));
-  try{await git.at(w.root,['merge','--no-ff','--no-edit','--no-verify','--no-autostash','-m',title.replace(/\s+/g,' ').slice(0,120),w.head],{timeout:120000});}
+  if(guard){
+    if((await git.at(w.root,['merge-base','--is-ancestor',w.base,before],{ok:[0,1]})).code)throw fail('The current branch does not include the version this change started from.');
+    if((await git.at(w.root,['status','--porcelain','--untracked-files=all','--ignore-submodules=none'])).out)throw fail('Your project has uncommitted changes. Save them before adding this.');
+    if((await git.at(w.root,['rev-parse','HEAD'])).out.trim()!==before||(await git.at(w.root,['branch','--show-current'])).out.trim()!==branch)throw fail('The project changed during the check. Check again.');
+    if(!guard())throw fail('Automatic addition is no longer enabled for this check.');
+  }
+  try{await git.at(w.root,['merge',...(guard?['--no-overwrite-ignore']:[]),'--no-ff','--no-edit','--no-verify','--no-autostash','-m',title.replace(/\s+/g,' ').slice(0,120),w.head],{timeout:120000});}
   catch(e){
     if((await git.at(w.root,['rev-parse','-q','--verify','MERGE_HEAD'],{ok:[0,1]}).catch(()=>({code:1}))).code===0)await git.at(w.root,['merge','--abort']).catch(()=>{});
     const why=String(e.stderr||'');throw fail(/overwritten by merge|local changes/i.test(why)?'You have unsaved changes in the same files, so nothing was added. Commit them first, then try again.':/tell me who you are|identity/i.test(why)?'Git does not know your name yet, so nothing was added. Set user.name and user.email in Git first.':'Git could not add the change, so your project stays as it was. '+why.trim().split('\n').at(-1).slice(0,300));
   }
   Object.assign(w,{state:'added',into:branch,before,after:(await git.at(w.root,['rev-parse','HEAD'])).out.trim()});return w;
+}
+// Only the latest check requested with the option on can authorize this exact revision.
+export function approvalProblem(task,check,kind){
+  const w=task.work;
+  if(!w.head||!w.autoReview||!check||check.id!==w.autoReview||check.checkOf!==task.id||check.projectId!==task.projectId||check.checked!==w.head)return 'Ask another agent to check this version.';
+  if(task.status!=='review'||check.status!=='completed')return 'The work or its check did not finish successfully.';
+  if(check.provider===task.provider)return 'A different agent must check this change.';
+  if(!['claude','codex'].includes(task.provider)||!['claude','codex'].includes(check.provider))return 'Only changes by Claude or Codex that the other one checked are added automatically.';
+  // Codex includes progress messages in the transcript. Only its last completed message is a verdict.
+  const answer=check.provider==='codex'?check.lastMessage:check.answer;
+  if(typeof answer!=='string')return 'The checker gave no answer.';
+  if(/^needs work\b/i.test(answer.trim()))return 'The checker requested corrections.';
+  if(!/^looks good\.?$/i.test(answer.trim()))return 'The checker did not clearly approve this change.';
+  if(w.check&&w.check.ok!==true)return 'The project check did not pass.';
+  if(kind&&w.check?.kind!==kind)return 'Run the project check for this version first.';
+  return '';
+}
+export async function addApproved(git,project,task,check){
+  const w=task.work;
+  if(project?.autoAdd!==true||project.id!==task.projectId||w.state!=='review')return false;
+  try{
+    const kind=await tryKind(project.path)||await tryKind(path.join(w.dir,w.inside||''));
+    w.autoReason=approvalProblem(task,check,kind);
+    if(w.autoReason)return false;
+    // The same files wait for a person here as before a merge or a test run by itself. Otherwise agents could change each other's rules.
+    const c=await readChanges(git,w);if(c.more>0||c.files.some(f=>f.acts||f.cut||holdsKey(f.diff))){w.autoReason='It changes a file that can run things or steer agents, holds something like a key, or is too long to check, so it waits for you.';return false;}
+    if(path.relative(path.join(w.root,w.inside||''),project.path))throw fail('The project folder changed.');
+    await addChange(git,w,task.title,()=>project.autoAdd===true&&!approvalProblem(task,check,kind));
+    (task.autoAdds||=[]).push({task:task.id,maker:task.provider,checker:check.provider,check:check.id,head:w.head,after:w.after,at:new Date().toISOString()});
+    delete w.autoReview;delete w.autoReason;
+    return true;
+  }catch(e){w.autoReason=e.message;return false;}
 }
 // Only takes back a change that is still the newest one and is not on GitHub yet. Unsaved work stays.
 export async function takeBack(git,w){
