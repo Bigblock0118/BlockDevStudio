@@ -56,6 +56,13 @@ export async function readChanges(git,w){
   }
   return {files,more:Math.max(0,all.length-400)};
 }
+// Who else has the same files: other changes that wait for a look, and the person's own unsaved work.
+export async function touching(git,w,waiting){
+  const mine=new Set((await list(git,w)).map(f=>f.path)),others=[];
+  const dirty=(await git.at(w.root,['status','--porcelain','-z','--no-renames','--untracked-files=all'])).out.split('\0').filter(Boolean).map(l=>l.slice(3)).filter(p=>mine.has(p));
+  for(const o of waiting.filter(o=>o.work.root===w.root).slice(0,30))try{const files=(await list(git,o.work)).map(f=>f.path).filter(p=>mine.has(p));if(files.length)others.push({id:o.id,title:o.title,files:files.slice(0,20),count:files.length});}catch{}
+  return {mine:dirty.slice(0,20),others};
+}
 // A copy is tidied before the agent continues, because a try-out may have touched its files.
 export async function resetCopy(git,w){await git.inCopy(w,['reset','--hard',w.head],{timeout:120000});await git.inCopy(w,['clean','-fdq']);}
 export async function dropCopy(git,w){

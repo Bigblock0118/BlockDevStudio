@@ -59,6 +59,7 @@ test('the app runs an edit task in a copy, takes feedback, and adds or throws aw
 const fs=require('fs'),a=process.argv.slice(2);if(a[0]==='app-server')process.exit(1);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{
 const write=a[a.indexOf('--sandbox')+1]==='workspace-write',out=t=>{console.log(JSON.stringify({type:'thread.started',thread_id:'${session}'}));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:t}}));};
 if(write&&(!a.includes('sandbox_workspace_write.network_access=false')||!a.includes('sandbox_workspace_write.writable_roots=[]')||!p.includes('separate copy')))process.exit(5);
+if(p.includes('LIMIT')){out('Half an answer');console.error('user me@home.example sk-abcdefghijklmnopqrstuv');console.log(JSON.stringify({type:'turn.failed',error:{message:'You have hit your usage limit, me@home.example'}}));return;}
 if(p.includes('BREAK')){fs.writeFileSync('half.txt','half');process.exit(3);}
 if(a.includes('resume')){if(!p.includes('Answer: make it 7'))process.exit(6);fs.writeFileSync('player.gd','speed = 7\\njump = 2\\n');}
 else if(p.includes('Check it independently')){if(write||!p.includes('+speed = 7')||fs.readFileSync('player.gd','utf8')!=='speed = 7\\njump = 2\\n')process.exit(7);out('looks good');return;}
@@ -81,6 +82,13 @@ out('Done in '+process.cwd());});
     const same=await until(await make('nothing to do'),'completed');assert.equal(same.work.state,'none',same.log);assert.equal(await there(same.work.dir),false);
     // Half-finished work of a failed agent is kept and shown.
     const half=await until(await make('BREAK'),'failed');assert.equal((await call('/api/tasks/'+half.id+'/changes')).files[0].path,'half.txt');
+    // An answer that was cut off is a failure even when the program ends normally, and the log keeps no account details.
+    const cut=await until(await make('LIMIT',false),'failed');assert.match(cut.log,/plan has nothing left/);assert.match(cut.log,/\[address hidden\]/);assert.doesNotMatch(cut.log,/home\.example|abcdefghij/);
+    // Two changes to one file, and unsaved work in it, are pointed out before anything is added.
+    const one=await until(await make('EDIT one'),'review'),two=await until(await make('EDIT two'),'review');let near=(await call('/api/tasks/'+one.id+'/changes')).near;assert.deepEqual([near.others.map(o=>[o.id,o.files]),near.mine],[[[two.id,['player.gd']]],[]]);
+    await writeFile(path.join(dir,'player.gd'),'speed = 5\n');near=(await call('/api/tasks/'+two.id+'/changes')).near;assert.deepEqual(near.mine,['player.gd']);g('checkout','-q','--','player.gd');
+    // Two started in the same moment: one runs, the other waits for its turn.
+    const pair=[];for(const n of [1,2])pair.push((await call('/api/tasks',{title:'P'+n,prompt:'plain look',provider:'codex',projectId:p.id})).id);assert.deepEqual((await Promise.all(pair.map(id=>call('/api/tasks/'+id+'/run',{confirm:true})))).map(r=>r.status),[200,200]);for(const id of pair)await until(id,'completed');
     const look=await until(await make('plain look',false),'completed');assert.equal(look.work,undefined);
   }finally{if(child&&child.exitCode===null){child.kill();await new Promise(r=>child.once('close',r));}await rm(tmp,{recursive:true,force:true});}
 });

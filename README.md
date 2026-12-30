@@ -72,6 +72,10 @@ Every page has a light and a dark mode. It follows your computer until you choos
 - **Room labels**: every room has a standard name until you type your own, for the whole building or for one project. Clear the box to go back.
 - **Building style**: seven room styles for each project and your office, four layouts per project, project order, and the sky outside.
 
+## When a task fails
+
+A failed task says why in plain words when the agent gave a known reason: no usage left, signed out, a model it cannot use, a setting it does not accept, or no connection. Keys and email addresses are taken out of saved logs. This catches common forms, not every secret, so do not paste passwords into tasks. An answer that was cut off counts as failed.
+
 ## Gemini and Copilot
 
 Both can take tasks that read a project and report back. They cannot change files here or answer in the chat room yet.

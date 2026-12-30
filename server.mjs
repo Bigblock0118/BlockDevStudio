@@ -8,6 +8,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {runClaudeReview} from './claude.mjs';
 import {killTree} from './processes.mjs';
+import {hide,reason} from './failures.mjs';
 import {fileList,paidRoute,plainPaths,runReviewer} from './reviewers.mjs';
 import {ASK_RULES,isSession,parseAsk,replyPrompt} from './asks.mjs';
 import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
@@ -18,7 +19,7 @@ import {listHistory,readHistory} from './history.mjs';
 import {tidy,untidy} from './cleanup.mjs';
 import {badName,keepNote,layOut,logBuild,notesFor,shareProject} from './hub.mjs';
 import {draftPr,ghApi,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
-import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,openCopy,readChanges,record,resetCopy,takeBack,tryKind,tryOut} from './changes.mjs';
+import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
 import {canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
 import {agentStates,findProjects,LOOKS,openTerminal,setCharacter,setLabel} from './setup.mjs';
 import {acquireLock,replaceFile} from './storage.mjs';
@@ -117,7 +118,7 @@ async function settle(task){await withCopy(task,async git=>{await recordWork(git
 async function closeWork(git,task,state){await dropCopy(git,task.work);if(state!=='added')await dropBranch(git,task.work);task.work.state=state;}
 const trials=new Map();
 async function trialTool(dir){const kind=await tryKind(dir);return {kind,executable:kind==='godot'?(state.godot||findCommand(['godot','godot4'])):kind?findCommand(['node']):null};}
-function append(task,chunk){task.log=(task.log+chunk).slice(-MAX_LOG);}
+function append(task,chunk){task.log=(task.log+hide(chunk)).slice(-MAX_LOG);}
 // What the agent is doing now. Kept in memory only, never written to disk.
 function setActivity(task,kind,detail=''){if(active?.id===task.id)active.activity={kind,detail:String(detail).replace(/\s+/g,' ').slice(0,160)};}
 // Subagents started by the running task. Also memory only.
@@ -228,7 +229,7 @@ async function runAgent(task,{cwd,exe,controller,resume,chat=false,prompt='',fil
     if(resume&&!isSession(task.session))throw Error('This Codex conversation cannot be continued.');
     const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox',...(edit?CODEX_EDIT:['read-only']),...(chat?['--skip-git-repo-check']:[]),'--json',...(resume?['resume',task.session]:[]),'-'],{cwd,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
     child.stdin.on('error',()=>{});child.stdin.end(instruction);
-    let buffer='';
+    let buffer='',noise='',why='',failed=false;
     child.stdout.setEncoding('utf8');
     child.stdout.on('data',s=>{
       buffer+=s;
@@ -240,16 +241,17 @@ async function runAgent(task,{cwd,exe,controller,resume,chat=false,prompt='',fil
         if(e.type==='item.completed'&&e.item?.type==='agent_message'){task.answer=(task.answer+'\n'+e.item.text).trim().slice(-MAX_LOG);append(task,'Assistant response received.\n');}
         else if(e.item?.type==='error')append(task,'Codex reported: '+(e.item.message||JSON.stringify(e.item))+'\n');
         else if(e.type==='item.started'||e.type==='item.completed'){append(task,e.type+' · '+(e.item?.type||'event')+'\n');}
-        else if(e.type==='error'||e.type==='turn.failed'){append(task,JSON.stringify(e)+'\n');}
+        else if(e.type==='error'||e.type==='turn.failed'){const said=e.error?.message||e.message;if(typeof said==='string')why=said;if(e.type==='turn.failed')failed=true;append(task,'Codex reported a problem'+(typeof said==='string'?': '+said.slice(0,600):'')+'\n');}
+        else if(e.type==='turn.completed'){failed=false;append(task,'turn.completed\n');}
         else append(task,e.type+'\n');}catch{append(task,line+'\n');}
       }
     });
-    child.stderr.setEncoding('utf8');child.stderr.on('data',s=>append(task,s));
+    child.stderr.setEncoding('utf8');let half='';child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);half+=s;const end=half.lastIndexOf('\n')+1;if(end||half.length>20000){append(task,half.slice(0,end||undefined));half=end?half.slice(end):'';}}); // Whole lines, so nothing private is split and missed.
     controller.signal.addEventListener('abort',()=>killTree(child),{once:true});
     if(controller.signal.aborted)killTree(child);
     const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
-    if(buffer.trim())append(task,buffer+'\n');
-    if(code!==0&&!controller.signal.aborted)throw Error('Codex exited with code '+code);
+    if(buffer.trim())append(task,buffer+'\n');if(half.trim())append(task,half+'\n');
+    if((code!==0||failed)&&!controller.signal.aborted)throw Error(reason('Codex',why)||code!==0&&reason('Codex',noise)||'Codex stopped before it was done'+(code?' (code '+code+')':'')+'. The technical log may say why.');
     if(!task.answer&&!controller.signal.aborted)throw Error('Codex finished without a response. Check its sign-in and the events above.');
   } else if(task.provider==='claude'){
     await runClaudeReview(exe,cwd,chat?prompt:resume?replyPrompt(task.ask.question,task.reply):notes+task.prompt,controller.signal,{
@@ -266,12 +268,13 @@ async function runAgent(task,{cwd,exe,controller,resume,chat=false,prompt='',fil
     setActivity(task,'write','a response');
     const response=await fetch(OLLAMA+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:task.model,messages:chat?messages:[{role:'system',content:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:notes+task.prompt}],stream:true,options:{num_ctx:32768}}),signal:controller.signal,redirect:'error'});
     if(!response.ok)throw Error('Ollama returned '+response.status);
-    let buffer='';const decoder=new TextDecoder();
+    let buffer='',done=false;const decoder=new TextDecoder();
     for await(const chunk of response.body){
       buffer+=decoder.decode(chunk,{stream:true});
-      let i;while((i=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,i).trim();buffer=buffer.slice(i+1);if(!line)continue;const event=JSON.parse(line);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);if(event.done){append(task,'Model completed.\n');addUsage(task,{input:event.prompt_eval_count,output:event.eval_count});}}
+      let i;while((i=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,i).trim();buffer=buffer.slice(i+1);if(!line)continue;const event=JSON.parse(line);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);if(event.done){done=true;append(task,'Model completed.\n');addUsage(task,{input:event.prompt_eval_count,output:event.eval_count});}}
     }
-    buffer+=decoder.decode();if(buffer.trim()){const event=JSON.parse(buffer);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);if(event.done)addUsage(task,{input:event.prompt_eval_count,output:event.eval_count});}
+    buffer+=decoder.decode();if(buffer.trim()){const event=JSON.parse(buffer);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);if(event.done){done=true;addUsage(task,{input:event.prompt_eval_count,output:event.eval_count});}}
+    if(!done)throw Error('The local model stopped in the middle of its answer. Check that Ollama is still running, then try again.');if(!task.answer.trim())throw Error('The local model gave an empty answer. Try again, or choose another model.');
   }
 }
 async function copyFiles(dir){return fileList((await (await copyGit()).at(dir,['ls-files','-z'])).out.split('\0'));}
@@ -329,7 +332,9 @@ async function startNext(){
   if(!settings().next){for(const t of state.tasks)delete t.go;await save().catch(()=>{});return;}
   try{await startTask(task);}catch(e){if(task.status==='queued'&&!active){delete task.go;task.status='failed';task.finishedAt=now();append(task,'Could not start: '+e.message+'\n');await save().catch(()=>{});return startNext();}}
 }
-async function startOrLine(task){if(active){if(!settings().next)throw error('An agent is working. This task is saved, and you can start it when that one is done.',409);task.go=Date.now();await save();return false;}await startTask(task);return true;}
+async function startOrLine(task){if(active){if(!settings().next)throw error('An agent is working. This task is saved, and you can start it when that one is done.',409);task.go=Date.now();await save();return false;}
+  try{await startTask(task);return true;}catch(e){if(e.status===409&&active&&active.id!==task.id&&task.status==='queued'&&settings().next){task.go=Date.now();await save();return false;}throw e;} // Another one was started in the same moment, so this one waits.
+}
 // ---- Conversations: the secretary, the janitor and plain chats.
 const placeOf=chat=>chat.place?(chat.place.vault?state.vaults?.find(v=>v.id===chat.place.vault):state.projects.find(p=>p.id===chat.place.project)):null;
 const say=(chat,from,text,more={})=>{chat.messages.push({from,text,at:now(),...more});chat.messages=chat.messages.slice(-300);chat.updatedAt=now();};
@@ -558,8 +563,9 @@ const server=http.createServer(async(req,res)=>{
       if(req.method==='GET'&&!what){
         if(!['open','review','added'].includes(w.state))return json(res,200,{files:[],more:0,state:w.state});
         if(w.state==='open'){if(['running','cancelling','answered','waiting'].includes(task.status))throw error('The agent is not done yet.',409);await settle(task);if(w.state==='none')return json(res,200,{files:[],more:0,state:w.state});}
-        const tool=w.state==='review'?await trialTool(workDir(task)):{};
-        return json(res,200,{...await readChanges(await copyGit(),w),state:w.state,head:w.head,trial:tool.kind||null,trialReady:!!tool.executable,trying:trials.has(task.id)});
+        const tool=w.state==='review'?await trialTool(workDir(task)):{},git=await copyGit();
+        const near=w.state==='review'?await touching(git,w,state.tasks.filter(t=>t.id!==task.id&&t.work?.state==='review').map(t=>({id:t.id,title:t.title,work:t.work}))).catch(()=>({mine:[],others:[]})):{mine:[],others:[]};
+        return json(res,200,{...await readChanges(git,w),near,state:w.state,head:w.head,trial:tool.kind||null,trialReady:!!tool.executable,trying:trials.has(task.id)});
       }
       if(req.method==='POST'&&what){
         const b=await body(req);if(what==='stop'){trials.get(task.id)?.abort();return json(res,200,{ok:true});}

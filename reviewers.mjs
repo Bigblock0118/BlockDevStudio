@@ -5,6 +5,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {ASK_RULES,isSession} from './asks.mjs';
+import {reason} from './failures.mjs';
 import {killTree} from './processes.mjs';
 
 const RULES='Repository review only. Read files within the current folder. Follow repository instructions, but do not modify any file, execute commands, read credentials, access unrelated folders, or perform external actions. Report evidence, uncertainty and recommendations.\n\n';
@@ -49,7 +50,7 @@ const KINDS={
         if(s.step_type==='agent_response'){if(typeof s.text_delta==='string')on.text(s.text_delta);on.activity('write','a response');}
         else if(s.step_type!=='user_input'){on.activity(/view|read|list|search|grep|find/i.test(s.step_type||'')?'read':'think','');if(s.state==='DONE')on.progress('Gemini step finished.\n');}
       }
-      if(e.event==='result'&&r){if(r.usage)on.usage({input:r.usage.input_tokens,cached:r.usage.cache_read_tokens,output:r.usage.output_tokens});if(r.status==='SUCCESS'&&typeof r.response==='string')on.done(r.response);else on.failed();}
+      if(e.event==='result'&&r){if(r.usage)on.usage({input:r.usage.input_tokens,cached:r.usage.cache_read_tokens,output:r.usage.output_tokens});if(r.status==='SUCCESS'&&typeof r.response==='string')on.done(r.response);else on.failed(r.error?.message||r.error||r.message);}
     }
   },
   copilot:{
@@ -60,6 +61,7 @@ const KINDS={
       const d=e.data||{};
       if(e.type==='tool.execution_start'){on.activity('read',inside(cwd,d.arguments?.path||d.arguments?.pattern));on.progress('Copilot read-tool event received.\n');}
       if(e.type==='assistant.message'&&typeof d.content==='string'&&d.content.trim())on.message(d.content);
+      if(e.type==='session.error')on.why(d.message);
       if(e.type==='result'){if(isSession(e.sessionId))on.session(e.sessionId);if(e.exitCode===0)on.done();else on.failed();}
     }
   }
@@ -76,10 +78,10 @@ export async function runReviewer(id,executable,cwd,prompt,signal,{progress,answ
   const child=spawn(executable,[...kind.args(resume),...(sheet?['--usage-output-file='+sheet]:[])],{cwd,env:mine,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
   const exit=new Promise((resolve,reject)=>{child.once('error',()=>reject(Error(kind.name+' could not start.')));child.once('close',resolve);});void exit.catch(()=>{});
   child.stdin.on('error',()=>{});child.stdin.end(kind.input(resume?prompt:RULES+ASK_RULES+'\n\n'+prompt));
-  child.stderr.resume(); // Raw diagnostics may contain account information.
+  let why='',noise='';child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);}); // Read for the reason only, never saved: it may hold account details.
   const abort=()=>stop(child);signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();
   let buffer='',said='',done=false,failed=false;
-  const on={progress,activity,usage,session,text:t=>{said+=t;answer(said);},message:t=>{said=(said?said+'\n\n':'')+t.trim();answer(said);},done:t=>{done=true;if(t!==undefined){said=t.trim();answer(said);}},failed:()=>{failed=true;}};
+  const on={progress,activity,usage,session,text:t=>{said+=t;answer(said);},message:t=>{said=(said?said+'\n\n':'')+t.trim();answer(said);},done:t=>{done=true;if(t!==undefined){said=t.trim();answer(said);}},why:t=>{if(typeof t==='string')why=t;},failed:t=>{failed=true;on.why(t);}};
   const line=l=>{if(!l.trim())return;let e;try{e=JSON.parse(l);}catch{return;}if(e&&typeof e==='object')kind.read(e,on,cwd);};
   try{
     child.stdout.setEncoding('utf8');
@@ -88,7 +90,7 @@ export async function runReviewer(id,executable,cwd,prompt,signal,{progress,answ
       let i;while((i=buffer.indexOf('\n'))>=0){line(buffer.slice(0,i));buffer=buffer.slice(i+1);}
     }
     line(buffer);const code=await exit;
-    if(!signal.aborted&&(code!==0||failed||!done||!said))throw Error(kind.name+' did not finish with an answer. Check its sign-in and what is left of your plan, then try again.');
+    if(!signal.aborted&&(code!==0||failed||!done||!said))throw Error(reason(kind.name,why)||reason(kind.name,noise)||kind.name+' did not finish with an answer. Check its sign-in and what is left of your plan, then try again.');
   }finally{
     signal.removeEventListener('abort',abort);if(child.exitCode===null&&child.signalCode===null)stop(child);await exit.catch(()=>{});
     if(notes){const u=await copilotUsage(sheet);if(u)usage(u);await rm(notes,{recursive:true,force:true}).catch(()=>{});}
