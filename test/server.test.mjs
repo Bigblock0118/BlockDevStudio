@@ -93,9 +93,9 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     assert.equal((await request('/api/tasks/'+claude.id+'/run','POST',{})).status,400);
     assert.equal((await request('/api/tasks/'+claude.id+'/run','POST',{confirm:true})).status,200);
     let seen=null;const crew=[];
-    for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,100));result=await (await request('/api/state')).json();if(result.activity?.kind==='read')seen=result.activity;crew.push(...(result.crew||[]));if(result.state.tasks[0].status==='completed')break;}
+    for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,100));result=await (await request('/api/state')).json();const mine=result.running[claude.id];if(mine?.activity.kind==='read')seen=mine.activity;crew.push(...(mine?.crew||[]));if(result.state.tasks[0].status==='completed')break;}
     assert.equal(result.state.tasks[0].status,'completed');assert.equal(result.state.tasks[0].answer,'Mock Claude review completed.');
-    assert.equal(seen?.detail,path.join('src','player.gd'));assert.equal(result.activity,null);assert.deepEqual(result.crew,[]);
+    assert.equal(seen?.detail,path.join('src','player.gd'));assert.deepEqual(result.running,{});
     assert.ok(crew.some(c=>c.name==='Check saves'&&c.kind==='read'&&c.detail==='save.gd'&&c.state==='working'));assert.ok(crew.some(c=>c.state==='reporting'));
     const limits=await (await request('/api/limits')).json();
     assert.deepEqual(limits.codex.windows.map(w=>[w.label,w.used]),[['5 hours',42],['7 days',8]]);assert.deepEqual(limits.claude.windows.map(w=>[w.label,w.used]),[['5 hours',31]]);assert.equal(limits.codex.out,false);
@@ -128,6 +128,7 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     const claudeAsk=await make('claude','Review repository ASK_ME');await until(claudeAsk,'waiting');
     assert.equal((await request('/api/tasks/'+codexAsk+'/answer','POST',{text:' '})).status,400);
     await stop();await launch();({token}=await (await fetch(url+'/api/bootstrap')).json());await until(codexAsk,'waiting'); // Questions survive a restart.
+    assert.equal((await request('/api/settings','POST',{together:1})).status,200); // The line is tested with one place. test/together.test.mjs covers several.
     const busy=await make('claude','Review repository');
     assert.equal((await request('/api/tasks/'+codexAsk+'/answer','POST',{text:'Keep'})).status,200);await until(codexAsk,'answered');
     assert.equal((await request('/api/tasks/'+codexAsk+'/answer','POST',{text:'Drop'})).status,409);

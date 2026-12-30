@@ -24,7 +24,7 @@ function people(tasks){
 }
 // Chats show up as people while they answer. The secretary and janitor have their own places.
 const STAFF={secretary:'Secretary',janitor:'Janitor'},staffName=r=>model.look?.people?.[r]?.name||STAFF[r];
-const chatters=()=>(model.chats||[]).filter(c=>c.role==='chat'&&(['running','queued','failed'].includes(c.status)||c.status==='idle'&&Date.now()-Date.parse(c.updatedAt)<RECENT)).map(c=>({id:c.id,chat:c,task:{...c,activity:model.active===c.id?model.activity:null,startedAt:null,usage:c.usage},provider:c.provider,floor:c.place?.project&&model.projects.some(p=>p.id===c.place.project)?c.place.project:NO_PROJECT,name:names[c.provider]||c.provider,kind:model.active===c.id?model.activity?.kind||'think':'think',status:c.status==='failed'?'failed':['running','queued'].includes(c.status)?'running':'done',crew:[]}));
+const chatters=()=>(model.chats||[]).filter(c=>c.role==='chat'&&(['running','queued','failed'].includes(c.status)||c.status==='idle'&&Date.now()-Date.parse(c.updatedAt)<RECENT)).map(c=>({id:c.id,chat:c,task:{...c,activity:model.running?.[c.id]?.activity||null,startedAt:null,usage:c.usage},provider:c.provider,floor:c.place?.project&&model.projects.some(p=>p.id===c.place.project)?c.place.project:NO_PROJECT,name:names[c.provider]||c.provider,kind:model.active===c.id?model.activity?.kind||'think':'think',status:c.status==='failed'?'failed':['running','queued'].includes(c.status)?'running':'done',crew:[]}));
 // Agents in their own windows, outside this app. They are shown, not controlled from here.
 const ELSE='else',steps={read:'Reading',run:'Running a command',write:'Changing files',think:'Thinking',talk:'Working with its subagents',pr:'Pushing or opening a pull request'};
 const outsiders=()=>others.map(o=>{const floor=model.projects.some(p=>p.id===o.projectId)?o.projectId:NO_PROJECT;return {id:'out-'+o.id,outside:o,provider:o.provider,floor,list:floor===NO_PROJECT?ELSE:floor,name:names[o.provider]||o.provider,kind:o.kind,room:roomFor(o),
@@ -65,7 +65,7 @@ function talk(){
       shown='chat'+open;box.hidden=false;box.classList.add('chatting');const who=el('div','who'),face=el('canvas'),words=el('div'),name=el('b','',STAFF[open]?staffName(open):names[model.chats.find(x=>x.id===c.id)?.provider]||'Chat'),x=el('button','x','×'),inner=el('div');
       if(STAFF[open])Office.personPortrait(face,open);else Office.portrait(face,model.chats.find(x=>x.id===c.id).provider);face.setAttribute('aria-hidden','true');name.id='talk-name';x.type='button';x.setAttribute('aria-label','Close');x.onclick=()=>select(open);
       words.append(name,el('small','',open==='secretary'?'Helps you manage everything here':open==='janitor'?'Cleans and organizes, nothing else':model.chats.find(x=>x.id===c.id).title));who.append(face,words,x);box.replaceChildren(who,inner);
-      chatBox=Chat.create(inner,{call:chatCall,resized:placeTalk,data:()=>({chats:model.chats||[],projects:model.projects,vaults:model.vaults||[],agents:chatAgents,active:model.active,activity:model.activity})});chatBox.open(c.role,c.id);
+      chatBox=Chat.create(inner,{call:chatCall,resized:placeTalk,data:()=>({chats:model.chats||[],projects:model.projects,vaults:model.vaults||[],agents:chatAgents,running:model.running})});chatBox.open(c.role,c.id);
     }else chatBox.show();
     return;
   }
@@ -193,7 +193,7 @@ async function boot(){
     const load=async()=>{
       if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;
       const data=await get('/api/state'),now=JSON.stringify(data)+Math.floor(Date.now()/60e3);
-      if(now!==was||failure){was=now;failure='';model={projects:data.state.projects,chats:data.state.chats||[],vaults:data.state.vaults||[],active:data.active,activity:data.activity,look:data.state.look,tasks:data.state.tasks.map(t=>t.id===data.active?{...t,activity:data.activity,crew:data.crew,asks:data.asks}:t)};render();}
+      if(now!==was||failure){was=now;failure='';model={projects:data.state.projects,chats:data.state.chats||[],vaults:data.state.vaults||[],running:data.running||{},look:data.state.look,tasks:data.state.tasks.map(t=>data.running?.[t.id]?{...t,...data.running[t.id],asks:(data.asks||[]).filter(a=>a.task===t.id)}:t)};render();}
     };
     const poll=async()=>{try{await load();}catch{failure='BlockDevStudio is not responding. Check that it is still running.';render();}setTimeout(poll,1000);};await poll();
     // On Windows the app reports whether the keyboard or mouse was used lately. Elsewhere, use of this page counts.

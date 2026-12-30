@@ -4,8 +4,8 @@ const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onc
 let state={projects:[],look:{},vaults:[],hub:''},found=null,setup=null,api,was='',waitingFor='';
 const say=text=>{$('notice').textContent=text||'';$('notice').hidden=!text;if(text)$('notice').scrollIntoView({block:'nearest'});};
 const go=async(...a)=>{say('');try{const r=await api(...a);await load();return r;}catch(e){say(e.message);}};
-let designs=null,full={chats:[],active:null,activity:null},chatAgents=[];
-async function load(){const data=await api('/api/state');full={chats:data.state.chats||[],active:data.active,activity:data.activity};designs?.show();state={projects:data.state.projects,look:data.state.look||{},vaults:data.state.vaults||[],hub:data.state.hub||'',tasks:data.state.tasks};const now=JSON.stringify([state.projects,state.look,state.hub]);if(now!==was){was=now;Office.setDesigns(state.look.own);projects();look();labels();characters();sharing();roles();gitCheck();}}
+let designs=null,full={chats:[],running:{}},chatAgents=[];
+async function load(){const data=await api('/api/state');full={chats:data.state.chats||[],running:data.running||{}};designs?.show();state={projects:data.state.projects,look:data.state.look||{},vaults:data.state.vaults||[],hub:data.state.hub||'',tasks:data.state.tasks};const now=JSON.stringify([state.projects,state.look,state.hub]);if(now!==was){was=now;Office.setDesigns(state.look.own);projects();look();labels();characters();sharing();roles();gitCheck();}}
 const baseName=p=>p.split(/[\\/]/).filter(Boolean).pop()||p;
 // Draws part of a real building: a project's wing, or the office.
 function shot(floors,lookNow,crop){
@@ -177,14 +177,14 @@ async function tools(){
 }
 let prefs=null;
 async function general(){
-  prefs=await api('/api/settings');$('s-next').checked=prefs.next;$('s-outside').checked=prefs.outside;$('s-notify').checked=prefs.notify;$('s-notify').disabled=!prefs.desktop;if(!prefs.desktop)$('s-notify-note').textContent='Only the desktop app can send notifications. You are using BlockDevStudio in a browser.';themes();
+  prefs=await api('/api/settings');$('s-together').value=String(prefs.together);$('s-next').checked=prefs.next;$('s-outside').checked=prefs.outside;$('s-notify').checked=prefs.notify;$('s-notify').disabled=!prefs.desktop;if(!prefs.desktop)$('s-notify-note').textContent='Only the desktop app can send notifications. You are using BlockDevStudio in a browser.';themes();
   $('godot-now').textContent=prefs.godot?'Using '+prefs.godot:prefs.godotFound?'Found on this computer. You only need to fill this in to use a different one.':'Not found yet. Paste where the program is.';
   $('facts').replaceChildren(...[['Version',prefs.version],['Your data is in',prefs.dataDir],['Running as',prefs.desktop?'Desktop app':'Browser version']].flatMap(([a,b])=>[el('dt','',a),el('dd','',b)]));
 }
 function themes(){$('themes').replaceChildren(...[['system','Match this computer'],['light','Light'],['dark','Dark']].map(([id,name])=>{const b=button(name,async()=>{prefs.theme=id;themes();try{if(window.SetupSample){if(id==='system')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=id;}else await setTheme(id);}catch(e){say(e.message);}});b.setAttribute('aria-pressed',String(prefs.theme===id));return b;}));}
 addEventListener('themechange',()=>{if(prefs){prefs.theme=document.documentElement.dataset.theme||'system';themes();}});
 const choose=async b=>{say('');try{Object.assign(prefs,await api('/api/settings',b));}catch(e){say(e.message);await general();}};
-$('s-next').onchange=()=>choose({next:$('s-next').checked});$('s-outside').onchange=()=>choose({outside:$('s-outside').checked});$('s-notify').onchange=()=>choose({notify:$('s-notify').checked});
+$('s-together').onchange=()=>choose({together:Number($('s-together').value)});$('s-next').onchange=()=>choose({next:$('s-next').checked});$('s-outside').onchange=()=>choose({outside:$('s-outside').checked});$('s-notify').onchange=()=>choose({notify:$('s-notify').checked});
 $('godot-form').onsubmit=async e=>{e.preventDefault();say('');try{await api('/api/godot',{path:$('godot').value.trim()});$('godot').value='';await general();}catch(x){say(x.message);}};
 function sharing(){
   const v=state.vaults.find(v=>v.id===state.hub),a=el('a','btn',v?'Open the studio vault':'Make or choose the studio vault');a.href='/vault'+(v?'#'+v.id:'');$('hub-now').replaceChildren(el('p','',v?v.name+', in '+v.path:'You have no studio vault yet, so agents get no shared notes.'),a);

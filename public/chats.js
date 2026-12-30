@@ -1,8 +1,8 @@
 {
 const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
-let api,now={chats:[],projects:[],vaults:[],agents:[],active:null,activity:null},was='',box;
+let api,now={chats:[],projects:[],vaults:[],agents:[],running:{}},was='',box;
 const call=async(url,body)=>{const r=await api(url,body);await load();return r;};
-async function load(){const d=await api('/api/state'),next={...now,chats:d.state.chats||[],projects:d.state.projects,vaults:d.state.vaults||[],active:d.active,activity:d.activity},key=JSON.stringify([next,Math.floor(Date.now()/60e3)]);now=next;if(key===was)return;was=key;Office.setCast(d.state.look?.people);list();box?.show();}
+async function load(){const d=await api('/api/state'),next={...now,chats:d.state.chats||[],projects:d.state.projects,vaults:d.state.vaults||[],running:d.running||{}},key=JSON.stringify([next,Math.floor(Date.now()/60e3)]);now=next;if(key===was)return;was=key;Office.setCast(d.state.look?.people);list();box?.show();}
 const role=c=>c.role==='secretary'?'Secretary':c.role==='janitor'?'Janitor':c.role==='designer'?'Building design':'';
 function list(){
   const at=document.activeElement?.dataset?.id;

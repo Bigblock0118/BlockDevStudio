@@ -1,5 +1,5 @@
 // One conversation: messages, suggested steps as cards, and a box to write in.
-// call(url, body) talks to the app. data() gives {chats, projects, vaults, agents, active, activity}.
+// call(url, body) talks to the app. data() gives {chats, projects, vaults, agents, running}.
 const Chat=(()=>{
 const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
@@ -30,7 +30,7 @@ function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
     b.append(row);return b;
   }
   function drawLog(c){
-    const busy=c&&['running','queued'].includes(c.status),now=JSON.stringify([id,c?.messages,c?.status,c?.error,busy&&data().active===id&&data().activity,busy&&data().active]);if(now===logKey)return;logKey=now;
+    const busy=c&&['running','queued'].includes(c.status),now=JSON.stringify([id,c?.messages,c?.status,c?.error,busy&&data().running?.[id]?.activity]);if(now===logKey)return;logKey=now;
     const open=new Set([...log.querySelectorAll('details[open]')].map(d=>d.dataset.k)),stay=log.scrollHeight-log.scrollTop-log.clientHeight>60&&log.childElementCount;
     log.replaceChildren();if(!c){log.append(el('p','c-about',about[role]));const s=el('div','c-start');for(const t of starters[role])s.append(button(t,()=>send(t)));if(s.children.length)log.append(s);}
     for(const m of c?.messages||[]){
@@ -39,7 +39,7 @@ function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
       for(const k of m.cards||[]){const x=cardBox(m,k),d=x.querySelector('details');if(d){d.dataset.k=m.at+k.id;d.open=open.has(d.dataset.k);}log.append(x);}
       if(m.dropped)log.append(el('p','c-note',m.dropped===1?'One suggestion was left out because it is not allowed here or no longer fits.':m.dropped+' suggestions were left out because they are not allowed here or no longer fit.'));
     }
-    if(busy){const waits=c.status==='queued',a=data().activity,w=el('div','c-wait',waits?'Waits until the other agent is done':a?.kind==='read'&&a.detail?'Looking at '+a.detail:'Thinking');w.append(button('Stop',()=>tell('/api/chats/'+id+'/stop',{}),'quiet'));log.append(w);}
+    if(busy){const waits=c.status==='queued',a=data().running?.[id]?.activity,w=el('div','c-wait',waits?'Waits for its turn':a?.kind==='read'&&a.detail?'Looking at '+a.detail:'Thinking');w.append(button('Stop',()=>tell('/api/chats/'+id+'/stop',{}),'quiet'));log.append(w);}
     if(c?.status==='failed'){const w=el('div','c-wait bad',c.error||'That did not work.');w.append(button('Try again',()=>tell('/api/chats/'+id+'/retry',{}),'quiet'));log.append(w);}
     if(!stay)log.scrollTop=log.scrollHeight;resized();
   }
