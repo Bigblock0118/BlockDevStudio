@@ -42,7 +42,7 @@ export async function record(git,w,{who='Agent',title='Change'}={}){
   }
   w.files=(await list(git,w)).length;w.state=w.files?'review':'open';return w;
 }
-async function list(git,w){
+export async function list(git,w){
   const parts=(await git.at(w.root,['diff','--numstat','-z','--no-renames','--no-ext-diff','--no-textconv',w.base,w.head])).out.split('\0').filter(Boolean);
   return parts.map(l=>{const [a,d,...p]=l.split('\t');return {path:p.join('\t'),added:a==='-'?null:Number(a),removed:d==='-'?null:Number(d)};});
 }

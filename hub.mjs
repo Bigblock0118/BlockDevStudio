@@ -10,7 +10,7 @@ const fail=(message,status=400)=>Object.assign(Error(message),{status});
 export const badName=name=>/[<>:"/\\|?*\x00-\x1f]|^\.|[. ]$/.test(name)||/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name);
 // Never replaces a file that is already there.
 const place=async(file,text)=>{try{await writeFile(file,text,{flag:'wx'});return true;}catch(e){if(e.code==='EEXIST')return false;throw e;}};
-async function folder(root,rel){
+export async function folder(root,rel){
   const dir=path.join(root,rel);await mkdir(dir,{recursive:true});
   const inside=path.relative(await realpath(root),await realpath(dir));if(!inside||inside.startsWith('..')||path.isAbsolute(inside))throw fail('That folder leads outside the studio vault.',409);return dir;
 }
