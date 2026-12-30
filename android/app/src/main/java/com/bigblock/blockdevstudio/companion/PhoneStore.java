@@ -30,16 +30,18 @@ final class PhoneStore {
             clear(context);
             throw new Exception("Saved pairing is incomplete. Pair this phone again.");
         }
-        byte[] iv = Base64.decode(saved.getString("iv", ""), Base64.NO_WRAP);
-        byte[] wrapped = Base64.decode(saved.getString("wrapped", ""), Base64.NO_WRAP);
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, secret(), new GCMParameterSpec(128, iv));
-        String key = new String(cipher.doFinal(wrapped), StandardCharsets.US_ASCII);
-        if (!key.matches("[A-Za-z0-9_-]{43}")) {
+        try {
+            byte[] iv = Base64.decode(saved.getString("iv", ""), Base64.NO_WRAP);
+            byte[] wrapped = Base64.decode(saved.getString("wrapped", ""), Base64.NO_WRAP);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, secret(), new GCMParameterSpec(128, iv));
+            String key = new String(cipher.doFinal(wrapped), StandardCharsets.US_ASCII);
+            if (!key.matches("[A-Za-z0-9_-]{43}")) throw new Exception("bad key");
+            return new Session(address, port, pin, key);
+        } catch (Exception e) {
             clear(context);
             throw new Exception("Saved pairing is incomplete. Pair this phone again.");
         }
-        return new Session(address, port, pin, key);
     }
 
     static void save(Context context, PairingLink link, String key) throws Exception {

@@ -78,6 +78,7 @@ test('Android companion pins TLS 1.3 before pairing or reading tasks',async()=>{
   assert.match(store,/AES\/GCM\/NoPadding/);
   assert.match(store,/\.commit\(\)/);
   assert.match(store,/\[A-Za-z0-9_-\]\{43\}/);
+  assert.match(store,/clear\(context\)/);
   assert.doesNotMatch(store,/\.apply\(\)|MODE_WORLD|plain/);
   assert.match(link,/blockdevstudio/);
   assert.match(link,/\[0-9A-F\]\{64\}/);
@@ -95,6 +96,9 @@ test('Android companion pins TLS 1.3 before pairing or reading tasks',async()=>{
   assert.match(activity,/isDestroyed\(\)/);
   assert.match(activity,/pair_save_failed/);
   assert.match(activity,/createdAt/);
+  assert.match(activity,/setData\(null\)/);
+  assert.match(activity,/confirming/);
+  assert.match(activity,/pair_busy/);
 });
 
 test('PairingLink.java accepts the desktop URI and rejects unsafe values',async t=>{

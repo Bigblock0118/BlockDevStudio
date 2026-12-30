@@ -31,6 +31,8 @@ public final class TaskListActivity extends Activity {
     private LinearLayout content;
     private TextView notice;
     private boolean busy;
+    private boolean pairing;
+    private boolean confirming;
     private int work;
 
     @Override
@@ -66,7 +68,7 @@ public final class TaskListActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (PhoneStore.paired(this) && !busy) refresh();
+        if (PhoneStore.paired(this) && !busy && !confirming) refresh();
     }
 
     private void showHome() {
@@ -116,6 +118,9 @@ public final class TaskListActivity extends Activity {
     private void openLink(Intent intent) {
         Uri data = intent == null ? null : intent.getData();
         if (data == null) return;
+        intent.setData(null);
+        intent.setAction(Intent.ACTION_MAIN);
+        setIntent(intent);
         try {
             confirm(PairingLink.parse(data.toString()));
         } catch (IllegalArgumentException e) {
@@ -124,20 +129,33 @@ public final class TaskListActivity extends Activity {
     }
 
     private void confirm(PairingLink link) {
+        confirming = true;
         new AlertDialog.Builder(this)
             .setTitle(R.string.pair_confirm_title)
             .setMessage(getString(R.string.pair_confirm, link.host(), link.pin))
-            .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.pair, (dialog, which) -> pair(link))
+            .setNegativeButton(R.string.cancel, (dialog, which) -> confirming = false)
+            .setOnCancelListener(dialog -> confirming = false)
+            .setPositiveButton(R.string.pair, (dialog, which) -> {
+                confirming = false;
+                pair(link);
+            })
             .show();
     }
 
     private void pair(PairingLink link) {
-        if (busy) return;
+        if (pairing) {
+            notice.setText(getString(R.string.pair_busy));
+            return;
+        }
         if (Build.VERSION.SDK_INT < 29) {
             notice.setText(getString(R.string.pair_android_10));
             return;
         }
+        if (busy) {
+            work++;
+            busy = false;
+        }
+        pairing = true;
         busy = true;
         final int ticket = ++work;
         notice.setText(getString(R.string.pairing));
@@ -151,6 +169,7 @@ public final class TaskListActivity extends Activity {
                 }
                 runOnUiThread(() -> {
                     if (!alive(ticket)) return;
+                    pairing = false;
                     busy = false;
                     showHome();
                     refresh();
@@ -158,6 +177,7 @@ public final class TaskListActivity extends Activity {
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     if (!alive(ticket)) return;
+                    pairing = false;
                     busy = false;
                     notice.setText(message(e));
                 });
@@ -218,6 +238,8 @@ public final class TaskListActivity extends Activity {
     private void unpair() {
         work++;
         busy = false;
+        pairing = false;
+        confirming = false;
         PhoneStore.clear(this);
         showHome();
     }
