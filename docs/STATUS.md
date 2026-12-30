@@ -70,7 +70,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - File reviews with real art in a real Godot project, and reviews synced between two computers. If two people review the same file at once, the sync tool keeps both notes and the app reads only the first.
 - **Fix this error** on the Run and test page with a real agent. Play, tests, a found error and an export work with Godot 4.8 on Windows.
 - The board between two real computers through Syncthing, and its pull request check on the real GitHub. Two copies sharing one folder on one computer work.
-- The website tools themselves (Blockbench and the others) inside the window, installs through winget, and the file window for choosing a program. The window was tried on Linux with a stand-in website.
+- Pixelorama, AudioMass and BeepBox inside the window, installs through winget, and the real Windows file window for choosing a program. Blockbench and jsfxr open on Windows, and a jsfxr sound was saved into the library.
 - Connecting an agent to Graphify and signing in. The lines were tried with the real Claude Code and Copilot programs, without a sign-in; Gemini’s follows its documentation.
 - Codex and Copilot using add-ons on Windows. The real programs were tried on Linux with a stand-in model and connector.
 - Seeing and pressing a real notification on Windows. They were switched off for the whole PC where this was tried. The app now says so after **Send a test**.
