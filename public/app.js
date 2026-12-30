@@ -54,7 +54,7 @@ function testVersion(card,p,game){
   card.append(el('b','','Local test version · '+v.head.slice(0,8)));
   for(const e of v.entries){
     const row=el('div');
-    row.append(button(e.title,()=>open(e.task),'text'),el('small','','Made by '+names[e.maker]+(e.checker==='you'?' · Added by you':' · Checked by '+names[e.checker])),button('Take out',()=>act('remove','Return “'+e.title+'” to review? Changes based on it must come out first.',e.task)));
+    row.append(button(e.title,()=>open(e.task),'text'),el('small','','Made by '+names[e.maker]+(e.checker==='you'?' · Added by you':' · Checked by '+names[e.checker])),button('Take out',()=>act('remove','Return “'+e.title+'” to review? Later changes based on it must come out first. Use Reapply edits in each task to restore them without this change. Conflicts need review.',e.task)));
     card.append(row);
   }
   const tools=el('div');

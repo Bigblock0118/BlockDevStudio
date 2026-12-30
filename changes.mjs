@@ -80,13 +80,18 @@ export async function dropCopy(git,w){
 export async function dropBranch(git,w){await git.at(w.root,['branch','-D',w.branch]).catch(()=>{});}
 // Test versions use a private local ref. Merge immutable snapshots without checking out the person's files.
 export const destination=p=>p?.autoAdd===true?p.testOnly===true?'test':'project':'wait';
+// Pull requests have their own base and posting permissions, independent of local additions.
+export const usesTestVersion=(task,p)=>!task.pull&&(task.localTest===true||destination(p)==='test');
 const ancestor=async(git,root,a,b)=>(await git.at(root,['merge-base','--is-ancestor',a,b],{ok:[0,1]})).code===0;
 async function combine(git,root,left,right){
   if(await ancestor(git,root,left,right))return right;
   if(await ancestor(git,root,right,left))return left;
   const tree=await mergeTree(git,root,left,right,true);
+  return snapshot(git,root,tree,[left,right]);
+}
+async function snapshot(git,root,tree,parents){
   const env={GIT_AUTHOR_NAME:'BlockDevStudio',GIT_AUTHOR_EMAIL:'agent@blockdevstudio.invalid',GIT_COMMITTER_NAME:'BlockDevStudio',GIT_COMMITTER_EMAIL:'agent@blockdevstudio.invalid'};
-  return (await git.at(root,['commit-tree',tree,'-p',left,'-p',right,'-m','Update local test version'],{env})).out.trim();
+  return (await git.at(root,['commit-tree',tree,...parents.flatMap(id=>['-p',id]),'-m','Update local test version'],{env})).out.trim();
 }
 async function keepVersion(git,p,v){
   const ref='refs/blockdevstudio/test/'+p.id;
@@ -122,12 +127,33 @@ export async function openJobCopy(git,p,workRoot,id){
 }
 export async function addToVersion(git,p,task,checker,guard){
   const w=task.work,v=await currentVersion(git,p,w.root);
-  if(!await ancestor(git,w.root,w.base,v.head))throw fail('This job used a change no longer in the test version. Start a new job on the current version.');
+  if(!await ancestor(git,w.root,w.base,v.head))throw fail(w.testBase?'This job used a change no longer in the test version. Choose Reapply edits to prepare a fresh check.':'This job started on a different project version. Check the branch first.');
   const head=await combine(git,w.root,v.head,w.head);
   const entry={task:task.id,title:task.title,maker:task.provider,checker,base:w.base,head:w.head,before:v.head,projectBase:v.base};
   if(destination(p)!=='test'||!guard())throw fail('The approval or destination changed. Check again.');
   await keepVersion(git,p,{...v,head,entries:[...v.entries,entry]});
   task.localTest=true;Object.assign(w,{state:'added',inTest:true,after:head});
+}
+// Give merge-tree the task's original base as the common parent. Only its own edits
+// should return, never the history of changes that were taken out.
+export async function replayChange(git,p,w){
+  if(destination(p)!=='test'||!w.testBase||w.state!=='review'||path.relative(path.join(w.root,w.inside||''),p.path))throw fail('Choose a test change waiting for review.');
+  const v=await syncVersion(git,p)||await currentVersion(git,p,w.root);
+  if(await ancestor(git,w.root,w.base,v.head))throw fail('This change still fits its original base. Check it or add it directly.');
+  const tree=(await git.at(w.root,['rev-parse',v.head+'^{tree}'])).out.trim();
+  const target=await snapshot(git,w.root,tree,[w.base]);
+  const merged=await mergeTree(git,w.root,target,w.head,'replay');
+  if(merged===tree)throw fail('The current version already includes these edits.');
+  const head=await snapshot(git,w.root,merged,[v.head]);
+  const files=await list(git,{root:w.root,base:v.head,head});
+  if((await git.inCopy(w,['symbolic-ref','HEAD'])).out.trim()!=='refs/heads/'+w.branch||
+    (await git.inCopy(w,['rev-parse','HEAD'])).out.trim()!==w.head||
+    (await git.inCopy(w,['status','--porcelain','--untracked-files=all'])).out)throw fail('The task copy changed. Save its edits before reapplying.');
+  // Preserve the original snapshot even after its branch moves. Only touch the agent copy.
+  await git.at(w.root,['update-ref','refs/blockdevstudio/replay/'+w.head,w.head]);
+  await git.inCopy(w,['reset','--keep',head]);
+  Object.assign(w,{base:v.head,head,files:files.length,names:files.slice(0,60).map(f=>f.path),autoReason:'Edits reapplied. Ask for a new check of this version.'});
+  delete w.check;delete w.autoReview;
 }
 export async function removeFromVersion(git,p,id){
   const v=p.testVersion,i=v.entries.findIndex(e=>e.task===id);
@@ -154,6 +180,7 @@ export async function promoteVersion(git,p,expected){
 }
 async function mergeTree(git,root,before,head,testing=false){
   let trial;try{trial=await git.at(root,['merge-tree','--write-tree','--name-only','--no-messages',before,head],{ok:[0,1],timeout:120000});}catch{throw fail('Git could not check for conflicts. It may need an update to version 2.38 or newer.');}
+  if(trial.code===1&&testing==='replay')throw fail('These edits conflict with the current test version. Your original change is still in review. Files: '+trial.out.trim().split('\n').slice(1,9).join(', '));
   if(trial.code===1)throw fail((testing?'The test version and project changed the same places. Both versions are safe. Take out the conflicting change and redo it. Files: ':'Your project changed the same places since, so nothing was added. Ask the agent to redo it on the latest version. Files: ')+trial.out.trim().split('\n').slice(1,9).join(', '));
   return trial.out.trim();
 }

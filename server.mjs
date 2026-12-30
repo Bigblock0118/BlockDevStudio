@@ -52,7 +52,7 @@ import {plan,undo} from './rollback.mjs';
 import {BEAT,QUIET,beat,boardPlace,loose,moveBoard,newId,overlaps,readBoard,readPrs,readTeam,saveCard,teamFile} from './board.mjs';
 import {createKeeper} from './keeper.mjs';
 import {draftPr,gameFile,ghApi,makeBranch,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
-import {addApproved,addChange,addToVersion,destination,openJobCopy,promoteVersion,removeFromVersion,syncVersion,dropBranch,dropCopy,EDIT_RULES,gitFor,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
+import {addApproved,addChange,addToVersion,destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,dropBranch,dropCopy,EDIT_RULES,gitFor,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
 import {createDispatch} from './dispatch.mjs';
 import {createGpu,unload} from './gpu.mjs';
 import {colleagueReply,colleagueRules,dropPosition,JOBS,onThisPc,setPosition,setRules,suggestTeam,teamFacts} from './team.mjs';
@@ -92,6 +92,7 @@ async function initialize() {
     else{delete task.go;if(task.status==='answered')unsend(task);} // Never start work on its own after a restart.
   for(const task of state.tasks)if(moving(task)&&!(task.flow.state==='build'&&task.status==='queued'))stopFlow(task,'BlockDevStudio was closed before this was finished.');
   for(const c of state.chats||[]){if(['running','queued'].includes(c.status)){c.status='failed';c.error='BlockDevStudio was closed before this was answered.';}for(const m of c.messages)for(const x of m.cards||[])if(x.status==='busy')x.status='open';}
+  for(const play of state.testPlays||[])await cleanPlay(play);
   for(const task of state.tasks)if(task.spare)try{await dropSpare(await copyGit(),task);}catch{} // Left behind when the app was closed mid-task.
   if(Array.isArray(state.claudeLimits)&&state.claudeLimits.length)limits.claude={windows:state.claudeLimits,checkedAt:null,message:'From the last Claude task you ran here.'};
   await sweep(filesDir,JSON.stringify(state));
@@ -292,7 +293,7 @@ async function getBuilds(p,fresh=false){
   read.result.catch(()=>{if(buildReads.get(p.id)===read)buildReads.delete(p.id);});buildReads.set(p.id,read);return read.result;
 }
 // ---- What an agent asked to post on GitHub. It is posted with your GitHub sign-in, never by the agent.
-const localTest=task=>task.localTest||destination(state.projects.find(p=>p.id===task.projectId))==='test';
+const localTest=task=>usesTestVersion(task,state.projects.find(p=>p.id===task.projectId));
 const postLevel=(task,kind)=>!localTest(task)&&canPost(task.provider,kind)?levelOf(state.settings?.agents,task.provider,kind):'never';
 const openPosts=t=>(t.posts||[]).filter(p=>p.state==='open').length;
 const sending=new Set();
@@ -690,6 +691,13 @@ async function addedFiles(task,{chat,files,resume,cwd,edit}){
   if(list.length&&edit)got.text+=ADDED_RULE;return got;
 }
 async function copyFiles(dir){return fileList((await (await copyGit()).at(dir,['ls-files','-z'])).out.split('\0'));}
+async function cleanPlay(play){
+  try{
+    await dropSpare(await copyGit(),play);
+    state.testPlays=state.testPlays.filter(x=>x!==play);
+    await save();
+  }catch{console.error('Could not remove the local test game copy.');}
+}
 async function dropSpare(git,task){if(!task.spare)return;await dropCopy(git,task.spare);await dropBranch(git,task.spare);delete task.spare;}
 // The copy goes back to its last recorded state, but unfinished edits are recorded first so none are lost.
 async function resetWork(git,task){await recordWork(git,task);await resetCopy(git,task.work);}
@@ -706,7 +714,7 @@ async function executeTask(task,project,exe,controller,resume){
     if(shared&&!resume){task.notes={given:shared.given,left:shared.left.length};append(task,shared.problem?'The studio vault could not be read, so no notes were given.\n':'Studio vault: '+shared.given.length+(shared.given.length===1?' note':' notes')+' given'+(shared.left.length?', '+shared.left.length+' did not fit':'')+(shared.files?'. Library: '+shared.files+(shared.files===1?' file':' files')+' to choose from':'')+'.\n');}
     let cwd=project?.path,facts='';
     if(localTest(task)){
-      if(task.direct||task.pull)throw Error('Use a separate local task for the test version.');
+      if(task.direct)throw Error('Use a separate local task for the test version.');
       task.localTest=true;
     }
     if(task.edit){
@@ -719,7 +727,7 @@ async function executeTask(task,project,exe,controller,resume){
     if(task.pull&&!task.edit){const git=await copyGit();await dropSpare(git,task);const got=await pullKeeper.copy(git,project,task);task.spare=got.copy;facts=got.text;await save();append(task,'Reads a temporary copy of pull request '+task.pull.number+'.\n');cwd=path.join(task.spare.dir,task.spare.inside||'');}
     else if((task.localTest||['gemini','grok'].includes(task.provider)||isLocal(task.provider))&&!task.edit&&!task.checkOf){
       const git=await copyGit();await dropSpare(git,task);task.spare=await jobCopy(git,project,task);await save();
-      append(task,nameFor(task.provider)+' reads a temporary copy of your last saved version.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
+      append(task,nameFor(task.provider)+' reads a temporary copy of '+(task.spare.testBase?'the local test version':'your last saved version')+'.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
     }
     const rules=project&&!task.localTest&&!task.checkOf&&!task.pull&&!resume?postRules(Object.fromEntries([[task.provider,{posts:Object.fromEntries(Object.keys(POSTS).map(k=>[k,postLevel(task,k)]))}]]),task.provider,{edit:!!task.edit}):'',online=rules&&await buildSetup(project).then(()=>true,()=>false);
     if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:(online?rules+'\n\n':'')+(dispatch.team().auto&&!task.checkOf&&!task.pull&&!task.colleague?colleagueRules(dispatch.team(),task.position)+'\n\n':'')+(shared?.text||'')+(facts?facts+'\n\n':''),dirs:shared?.dirs||[]});
@@ -1325,8 +1333,10 @@ const server=http.createServer(async(req,res)=>{
           if(action==='play'){
             const exe=await godotProgram();if(!nativeExecutable(exe))throw error('Choose Godot in Settings first.',409);
             const copy=await openCopy(git,p.path,path.join(dataDir,'work'),randomUUID(),v.head);
-            const cleanup=async()=>{try{await dropCopy(git,copy);await dropBranch(git,copy);}catch{console.error('Could not remove the local test game copy.');}};
+            const play={spare:copy},cleanup=()=>cleanPlay(play);
+            (state.testPlays||=[]).push(play);
             try{
+              await save();
               const dir=path.join(copy.dir,copy.inside),gap=await godotGap(dir,exe);
               if(gap&&b.agreed!==true){await cleanup();return json(res,200,{gap});}
               await godot.start({...p,path:dir},exe,{what:'play'},{branch:'Local test version',commit:v.head.slice(0,10)},cleanup);
@@ -1449,7 +1459,7 @@ const server=http.createServer(async(req,res)=>{
       else throw error('Unknown choice');await save();dispatch.kick(50);return json(res,200,await teamView());
     }
     if(req.method==='POST'&&route==='/api/tasks')return json(res,201,await makeTask(await body(req)));
-    const changed=route.match(/^\/api\/tasks\/([\w-]+)\/changes(?:\/(add|undo|discard|more|check|try|stop|flow))?$/);
+    const changed=route.match(/^\/api\/tasks\/([\w-]+)\/changes(?:\/(add|undo|discard|more|check|try|stop|flow|replay))?$/);
     if(changed){
       const task=state.tasks.find(t=>t.id===changed[1]),what=changed[2];if(!task?.work)throw error('That task has no changes.',404);const w=task.work,need=(...s)=>{if(!s.includes(w.state))throw error('That change is no longer waiting.',409);};
       if(req.method==='GET'&&!what){
@@ -1474,6 +1484,15 @@ const server=http.createServer(async(req,res)=>{
           task.flow={...set,state:'build',round:0,steps:task.flow?.steps||[]};delete task.flow.why;delete task.flow.checkId;await advance(task,{type:'built'});return json(res,200,{ok:true});
         }
         if(b.confirm!==true)throw error('Confirm first.');if(['running','cancelling','answered','waiting'].includes(task.status))throw error('The agent is not done yet.',409);
+        if(what==='replay'){
+          await withCopy(task,git=>inTurn(w.root,async()=>{
+            need('review');
+            if(task.pull||moving(task)||task.status!=='review'||b.head!==w.head)throw error('Review the current change once its work has finished.',409);
+            await replayChange(git,state.projects.find(p=>p.id===task.projectId),w);
+            await save();
+          }));
+          return json(res,200,{ok:true});
+        }
         if(what==='add'&&task.pull)throw error('This repair belongs to a pull request. Send it there instead.',409);
         if(what==='add'){need('review');if(b.head!==w.head)throw error('The change is different from the one you looked at. Look at it again first.',409);await withCopy(task,git=>inTurn(w.root,async()=>{need('review');
           const p=state.projects.find(p=>p.id===task.projectId);

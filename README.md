@@ -26,7 +26,7 @@ The app does not start a cloud agent when it finds an API key or another provide
 
 Under **Settings > Projects > Add approved changes automatically**, choose **Wait for me** (default), **Add to test version**, or **Add to project** (kept for projects with the old switch on). With either automatic option, a change by Claude or Codex goes in by itself after the other one approves that exact version and any Node tests or Godot start check passed. Changes to files that can run things or steer agents, and anything else, keep waiting for you. Nothing is pushed.
 
-With **Add to test version**, later jobs use the local test changes. Under **Home > Projects**, see who made and checked each one, play a Godot copy, or return a change to review. Remove dependent changes first. New project commits sync before jobs, play and promotion. Conflicts stop the operation. Choose **Move all to project** on a clean working tree to merge locally. The shared GitHub **Test builds** page is separate.
+With **Add to test version**, later jobs use the local test changes. Under **Home > Projects**, see who made and checked each one, play a Godot copy, or return a change to review. Remove later changes based on it first. Open each returned task and choose **Reapply edits** to check its own changes again without restoring earlier work. New project commits sync before jobs, play and promotion. Conflicts stop the operation. Choose **Move all to project** on a clean working tree to merge locally. The shared GitHub **Test builds** page is separate.
 
 ### Planned
 

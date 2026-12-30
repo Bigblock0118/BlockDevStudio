@@ -9,7 +9,7 @@ import {APP_SERVER} from './codex-app.mjs';
 import {claude} from './stand-in-claude.mjs';
 import {parseSteps} from '../staff.mjs';
 import {jobState,jobWait} from '../team.mjs';
-import {destination,openJobCopy,promoteVersion,removeFromVersion,syncVersion,acts,addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryOut} from '../changes.mjs';
+import {destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,acts,addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryOut} from '../changes.mjs';
 import {editArgs,reviewArgs} from '../claude.mjs';
 import {findCommand} from '../providers.mjs';
 const there=p=>access(p).then(()=>true,()=>false),gitExe=findCommand(['git']);
@@ -58,6 +58,12 @@ test('only project settings choose a destination and the old switch keeps its me
     assert.deepEqual(parseSteps(role,reply,{projects:[project],tasks:[]}).cards,[]);
     assert.equal(destination(project),'test');
   }
+});
+test('pull request reviews and repairs keep their own copy and posting rules',()=>{
+  const project={autoAdd:true,testOnly:true};
+  assert.equal(usesTestVersion({},project),true);
+  assert.equal(usesTestVersion({localTest:true},{autoAdd:false}),true);
+  for(const action of ['look','repair'])assert.equal(usesTestVersion({pull:{do:action}},project),false);
 });
 const maker=work=>({id:'m',provider:'codex',projectId:'p',title:'Speed',status:'review',work:{...work,autoReview:'c'}});
 const approval={id:'c',checkOf:'m',projectId:'p',checked:'rev',provider:'claude',status:'completed',answer:'Looks good.'};
@@ -108,6 +114,28 @@ test('taking out one independent change preserves the other and blocks stale cop
   assert.equal(g('show',p.testVersion.head+':player.gd'),g('show','HEAD:player.gd'));assert.equal(g('show',p.testVersion.head+':old.txt'),'parallel');
   assert.equal(await stale.add(),false);assert.match(stale.w.autoReason,/no longer/);
   await removeFromVersion(git,p,b.t.id);assert.equal(p.testVersion,undefined);
+}));
+test('removed sequential work can be checked again without restoring the older change',()=>withVersion(async({git,p,g,job})=>{
+  const a=await job('firstjob');await a.edit('player.gd','first\n');assert.equal(await a.add(),true);
+  const b=await job('laterjob');await b.edit('old.txt','second\n');assert.equal(await b.add(),true);
+  await removeFromVersion(git,p,b.t.id);await removeFromVersion(git,p,a.t.id);
+  const old=b.w.head;
+  Object.assign(b.w,{state:'review',inTest:false,check:{kind:'node',ok:true},autoReview:'c'});
+  await replayChange(git,p,b.w);
+  assert.notEqual(b.w.head,old);assert.equal(b.w.check,undefined);assert.equal(b.w.autoReview,undefined);
+  assert.equal(await b.add(),false);
+  b.w.autoReview='c';assert.equal(await b.add(),true,b.w.autoReason);
+  assert.equal(g('show',p.testVersion.head+':player.gd'),g('show','HEAD:player.gd'));
+  assert.equal(g('show',p.testVersion.head+':old.txt'),'second');
+  assert.equal(g('show','refs/blockdevstudio/replay/'+old+':player.gd'),'first');
+}));
+test('conflicting replay leaves the original task copy untouched',()=>withVersion(async({git,p,g,job})=>{
+  const a=await job('firstjob');await a.edit('old.txt','first\n');assert.equal(await a.add(),true);
+  const b=await job('laterjob');await b.edit('old.txt','second\n');const old=b.w.head;
+  await removeFromVersion(git,p,a.t.id);
+  await assert.rejects(replayChange(git,p,b.w),/conflict.*old.txt/);
+  assert.equal(b.w.head,old);assert.equal(await readFile(path.join(b.w.dir,'old.txt'),'utf8'),'second\n');
+  assert.equal(g('status','--porcelain'),'');
 }));
 test('a conflict with the project stops sync, promotion and the next job without losing either version',()=>withVersion(async({git,p,g,job,dir})=>{
   const a=await job('firstjob');await a.edit('old.txt','agent\n');assert.equal(await a.add(),true);
