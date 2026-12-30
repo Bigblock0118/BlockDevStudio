@@ -32,6 +32,17 @@ test('lock of a running instance is respected',()=>withDir(async(dir,file)=>{
     assert.equal(await readFile(file,'utf8'),content);
   }finally{await new Promise(r=>s.close(r));}
 }));
+test('a denied loopback probe cannot displace a live owner',t=>withDir(async(dir,file)=>{
+  const content=JSON.stringify({pid:process.pid,port:4317});
+  await writeFile(file,content);
+  t.mock.method(net,'connect',()=>{
+    const socket=new net.Socket();
+    process.nextTick(()=>socket.destroy(Object.assign(Error('Access denied'),{code:'EACCES'})));
+    return socket;
+  });
+  await assert.rejects(acquireLock(file,4318,{grace:0}),/already locked/);
+  assert.equal(await readFile(file,'utf8'),content);
+}));
 test('saving retries a briefly locked file and reports other errors at once',async()=>{
   let calls=0;const fail=(code,times)=>async()=>{if(++calls<=times)throw Object.assign(Error(code),{code});};
   await replaceFile('a','b',{move:fail('EPERM',2)});assert.equal(calls,3);
