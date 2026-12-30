@@ -111,6 +111,21 @@ export function setLabel(labels,room,name,project=false){
   if(!(ROOMS.project.includes(room)||!project&&ROOMS.shared.includes(room))||typeof name!=='string')throw Object.assign(Error('That room label cannot be changed.'),{status:400});
   const next={...labels},text=name.replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,24).replace(/[\uD800-\uDBFF]$/,'').trim();if(text)next[room]=text;else delete next[room];return next;
 }
+// ---- Which rooms are on and where they stand. rows go from top to bottom with one or two rooms each. Without rows the building arranges itself.
+export function setRooms(now,change,project=false){
+  const known=project?[...ROOMS.project]:[...ROOMS.shared.filter(r=>!['spare','wait'].includes(r)),'office'],bad=text=>{throw Object.assign(Error(text||'That arrangement of rooms does not work.'),{status:400});},next={...now};
+  if(change?.rows===undefined&&change?.off===undefined)bad();
+  if(change.rows===null)delete next.rows;
+  else if(change.rows!==undefined){
+    const rows=change.rows;if(!Array.isArray(rows)||!rows.every(r=>Array.isArray(r)&&(r.length===1||r.length===2&&!r.includes('office'))))bad();
+    const all=rows.flat();if(all.length!==known.length||!known.every(r=>all.includes(r)))bad();next.rows=rows;
+  }
+  if(change.off!==undefined){
+    const off=change.off;if(!Array.isArray(off)||new Set(off).size!==off.length)bad();if(off.includes('office'))bad('Your office stays on, because agents wait there for your answers.');
+    if(!off.every(r=>known.includes(r)||!project&&r==='spare'))bad();if(project&&off.length===known.length)bad('Keep at least one room on, so agents have a place to work.');if(off.length)next.off=off;else delete next.off;
+  }
+  return Object.keys(next).length?next:undefined;
+}
 // ---- Characters. The manager can be changed the most. Values are checked here because the page only suggests them.
 const LOOKS_OF_PEOPLE={hair:['none','short','spiky','curly','long','bun','ponytail','mohawk'],beard:['none','stubble','moustache','goatee','full','long'],glasses:['none','square','round','shades'],hat:['none','cap','beanie','cowboy','crown','wizard','headset'],outfit:['tee','jacket','hoodie','flannel','suit','overalls'],item:['none','mug','plant','cat','trophy','pad']};
 const STAFF_PARTS=['name','skin','hair','hairColor','beard','glasses','hat','color'];

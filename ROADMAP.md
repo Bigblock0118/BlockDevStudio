@@ -43,6 +43,7 @@
 - [ ] Resource-aware scheduling and local GPU telemetry.
 - [x] Live agents page: one building with shared rooms and the manager's office in the center, a wing per project, subagents, subscription limits, out-of-usage display, and token usage.
 - [x] Set up page: find and add projects, connect agents, room styles and layouts.
+- [x] Move building rooms, switch them off, and open a workspace from each room.
 - [x] Vaults page: pictures, videos, notes and sounds, read-only.
 - [x] Chat room, a secretary that suggests task steps, and a janitor limited to cleanup.
 - [x] Character options, new projects, and copying in saved Claude Code and Codex chats.
