@@ -142,7 +142,15 @@ export async function takeBack(git,w){
 // Try-outs run code the agent wrote, so each one needs the person's click. Only these fixed commands exist.
 export async function tryKind(dir){const has=async f=>{try{return (await stat(path.join(dir,f))).isFile();}catch{return false;}};return await has('project.godot')?'godot':await has('package.json')?'node':null;}
 export const tryCommands=(kind,executable,dir)=>kind==='godot'?[['--headless','--path',dir,'--import'],['--headless','--path',dir,'--quit-after','300']].map(args=>({executable,args})):[{executable,args:['--test']}];
-export const godotErrors=text=>text.split(/\r?\n/).filter(l=>/^\s*(SCRIPT ERROR|ERROR|USER ERROR|USER SCRIPT ERROR):/.test(l));
+// The check stops the game after 300 frames, wherever it is, so Godot can list things it still held. That says nothing about the change.
+const CUT_OFF=/^\s*ERROR: (?:\d+ resources? still in use at exit|\d+ RID allocations? of type .* (?:was|were) leaked at exit|Pages in use exist at exit in PagedAllocator)/;
+export const godotErrors=text=>text.split(/\r?\n/).filter(l=>/^\s*(SCRIPT ERROR|ERROR|USER ERROR|USER SCRIPT ERROR):/.test(l)&&!CUT_OFF.test(l));
+// The names of the tests that failed, as Node prints them, so the next agent knows where to look.
+export function failedTests(text){
+  const names=[...text.matchAll(/^\s*(?:✖ (.+?) \([\d.]+ms\)|not ok \d+ - (.+?))\s*$/gm)].map(m=>(m[1]||m[2]).trim()).filter(n=>!/^failing tests/i.test(n));
+  return [...new Set(names)];
+}
+const failedWhy=text=>{const n=failedTests(text);return n.length?'Failed: '+n.slice(0,3).map(x=>x.slice(0,120)).join('; ')+(n.length>3?' and '+(n.length-3)+' more':'')+'.':'It ended with an error.';};
 export async function tryOut(kind,executable,dir,{signal,timeout=600000,env=process.env}={}){
   // Keys and tokens in the environment are not handed to the project's code.
   const clean=Object.fromEntries(Object.entries(env).filter(([k])=>!/KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|^NODE_TEST_CONTEXT$/i.test(k)));let text='';
@@ -152,7 +160,7 @@ export async function tryOut(kind,executable,dir,{signal,timeout=600000,env=proc
     signal?.addEventListener('abort',stop,{once:true});for(const s of [child.stdout,child.stderr]){s.setEncoding('utf8');s.on('data',d=>{part=(part+d).slice(-200000);});}
     const code=await new Promise(r=>{child.once('error',()=>r(-1));child.once('close',r);});clearTimeout(timer);signal?.removeEventListener('abort',stop);
     const last=i===steps.length-1;text=part;const errors=kind==='godot'&&last?godotErrors(part):[];
-    if(late||signal?.aborted||code!==0||errors.length)return {ok:false,text:(errors.length?errors.slice(0,30).join('\n'):part.trim().slice(-6000)||'No details.'),why:late?'It did not finish in time.':signal?.aborted?'It was stopped.':code===-1?'It could not start.':errors.length?errors.length+(errors.length===1?' error':' errors')+' while it ran.':'It ended with an error.'};
+    if(late||signal?.aborted||code!==0||errors.length)return {ok:false,text:(errors.length?errors.slice(0,30).join('\n'):part.trim().slice(-6000)||'No details.'),why:late?'It did not finish in time.':signal?.aborted?'It was stopped.':code===-1?'It could not start.':errors.length?errors.length+(errors.length===1?' error':' errors')+' while it ran.':kind==='godot'?'It ended with an error.':failedWhy(part)};
   }
   return {ok:true,text:text.trim().slice(-3000),why:kind==='godot'?'The game started without errors.':'All its tests passed.'};
 }
