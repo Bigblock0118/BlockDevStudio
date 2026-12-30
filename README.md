@@ -84,7 +84,14 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 - Commands cannot use your GitHub sign-in, and GitHub connectors can only read. Posting goes through the choices above.
 - A task does not start with add-ons on if your Claude Code settings name a key or another provider.
 
-**What Codex, Copilot and Gemini may do while they work.** The same table has a column for each. They have no choice for add-ons.
+**What Codex, Copilot and Gemini may do while they work.** The same table has a column for each. **Your skills, plugins and connectors** works for all of them, and each uses the ones of its own program:
+- **Codex** loads its own skills, plugins and connectors. *Ask me* asks before each connector step, *By itself* only before ones that change something, and *Never* switches them off for the task.
+- **Copilot** can use your skills, and the connectors you added yourself. Its built-in GitHub and computer control ones stay off, and so do the ones a project brings along.
+- **Gemini** asks before each connector step. That part follows its documentation and has not run with the real program.
+- **Local models** get your skills only. The app hands them the instructions; they have no plugins or connectors.
+- The chat room uses no add-ons.
+
+For the rest:
 - **Codex** keeps its own sandbox: commands can write only in its copy and have no internet. *By itself* is its standard for commands, and it asks you before one leaves the sandbox. With *Ask me* it asks before every command that does more than look. It cannot ask before each web search, so its web access starts as *Never*, and *Ask at the start* asks once per task.
 - **Copilot** asks before each command and each web page. Commands run as you, without a sandbox. It opens pages but has no search. Its subagents are asked about once, at the start.
 - **Gemini** works this way only in a task that may change files, with its own sandbox on. A task that only reads stays as it was, without commands, web or subagents. This has not been run with the real program yet.
@@ -213,6 +220,13 @@ Agents with the shared notes permission get a list of their own project's librar
 
 ## Game tools
 
+**Toolbox** (http://127.0.0.1:4317/tools) has everything you make games with. It shares its place in the menu with the add-ons and Get more.
+- **Open inside the app.** Blockbench, Pixelorama, jsfxr, AudioMass, BeepBox and websites you add open in the desktop window, below the page's bar. What they save goes into the library you picked, with the tool named in its note. If the library cannot take a file, it goes to Downloads. In a normal browser they open in a new tab.
+- **How a website tool is kept apart** (`desktop/tools.mjs`): a session of its own, no Electron access, https only, and no way to reach this app, this computer or the home network. It stays on its own site; other links open in your browser. Camera, microphone and direct file access are off. At most four are open at once. Signing in there is kept by that session, as in a browser; the app never reads it.
+- **Install.** One press starts `winget` in a window you can see, with a fixed name from `setup.mjs`.
+- **Add your own.** A program (its .exe) or a website (https). Programs that run commands or scripts are refused. They are kept in this computer's data.
+- **A code map for your agents.** Connects Claude, Codex, Copilot or Gemini to Graphify, an online service, through the agent's own program. You sign in there yourself. The app keeps no key.
+
 **Settings, Game tools** lists programs found on this computer, such as Godot, Blender, Blockbench, Krita, Aseprite, Audacity, Obsidian, VS Code and CapCut. They are looked for on PATH, in the list of installed programs that Windows keeps, and where you say they are. A project can be opened in Godot or a code editor from the home page, and a file in a matching tool from the Studio. Only programs in `tools.mjs` can start, with separate arguments and never through a shell. The app asks first when the project's Godot version is different. Agents cannot open them.
 
 ## Making models with Meshy
@@ -225,7 +239,7 @@ Open **Studio** in the menu to look at GLB models, images, audio and video from 
 
 ## Toolbox page
 
-Open **Toolbox** in the sidebar, or http://127.0.0.1:4317/toolbox. It shows the plugins, skills, connectors, hooks and custom agents installed for Claude Code and Codex as cards, grouped by what they help with (guessed from names). Each card shows which agents have it and how often each project used it in the last 30 days. Filter by project, group, type, or what needs a look (sign-in, turned off, not used), and open a card for details.
+Open **Toolbox**, then **Add-ons**, or http://127.0.0.1:4317/toolbox. It shows the plugins, skills, connectors, hooks and custom agents installed for Claude Code and Codex as cards, grouped by what they help with (guessed from names). Each card shows which agents have it and how often each project used it in the last 30 days. Filter by project, group, type, or what needs a look (sign-in, turned off, not used), and open a card for details.
 
 Open a card to turn a plugin on or off in Claude Code or Codex, or a skill or connector in Codex. The app asks the program itself to make the change (`claude plugin enable|disable`, and Codex's app server), then reads it back to check. It applies everywhere on the computer. Claude Code's own connectors and separate skills are not switched from here.
 

@@ -20,8 +20,9 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Test builds | Builds from the shared `playtest` branch: checks, a playtest report per person, save to a synced folder, take an update out or go back to an earlier build, one pull request when a build works |
 | Vaults | Pictures, videos, sounds and notes from Obsidian vaults, read-only |
 | Studio | View and compare 3D models, images, audio and video. Review library files: approval, license, source and import checks. Make models with Meshy, with the cost shown first |
-| Toolbox | Installed add-ons, where they are used, and switches for many of them |
-| Get more | Places to find add-ons, agents, models and game tools |
+| Toolbox, Game tools | Open Blockbench, Pixelorama and other website tools inside the window, with their files saved in the library. Open, install or add programs. Connect agents to Graphify |
+| Toolbox, Add-ons | Installed add-ons, where they are used, and switches for many of them |
+| Toolbox, Get more | Places to find add-ons, agents, models and game tools |
 | Search (Ctrl+K, every page) | Tasks, chats, notes by their words, and files by name, in every project and vault |
 | Settings | Projects, notifications, agents, roles, permissions, looks, labels, updates |
 
@@ -69,6 +70,9 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - The Run and test page on Windows. It was tried with Godot 4.8 on Linux and a small test project: play, tests, a real export, and a fix by a stand-in agent.
 - The board between two real computers through Syncthing, and its pull request check on the real GitHub. Two copies sharing one folder on one computer work.
 - The new notifications on Windows: showing one and pressing it.
+- The website tools themselves (Blockbench and the others) inside the window, installs through winget, and the file window for choosing a program. The window was tried on Linux with a stand-in website.
+- Connecting an agent to Graphify and signing in. The lines were tried with the real Claude Code and Copilot programs, without a sign-in; Gemini’s follows its documentation.
+- Codex and Copilot using add-ons on Windows. The real programs were tried on Linux with a stand-in model and connector.
 - Handing a change on between the real Claude and Codex. Only stand-ins were used so far.
 - Opening Godot from the app, and making a real Meshy model.
 
@@ -77,7 +81,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Codex: ask before each web search. It can ask once at the start.
 - Copilot: search the web. It can open a page.
 - Gemini: use the web or subagents in a task that only reads, and check another agent's change.
-- Codex, Gemini and Copilot: a choice for add-ons.
+- Local models: plugins and connectors. They get skills only.
+- Any agent in the chat room: add-ons.
 
 ## Next
 
@@ -87,6 +92,10 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 
 ## Traps
 
+- Codex loads its skills, plugins and connectors in every task unless it is told not to, also in read-only ones. `codexAbilityArgs` switches them off one by one, because turning off plugins leaves the skills on.
+- Copilot names a connector only in the first message about a step. Its own settings can hold a connector the project brought along, so `acp.mjs` lists the allowed ones by name.
+- A website tool is a native view above the page, so nothing on the page can cover it. The Tools page hides it while a dialog is open, and `desktop/tools.mjs` shows it only while the window is at `/tools`. It cannot open inside a frame or a panel.
+- A website tool saves through a normal download because direct file access is switched off for it (`FileSystemAccessLocal`). With it on, files would skip the library.
 - A notification goes through `tell()` in `server.mjs` with a kind from `notices.mjs`. The page it opens must listen for `hashchange`, or a press does nothing when that page is already open.
 - A handoff (`flow.mjs`) moves on only when a check starts its answer with exactly "looks good" or "needs work". A report from an agent or a test run goes back with `passOn`, never as the person's words.
 - Claude Code runs a step without asking when a saved rule allows it. `abilities.mjs` adds its own ask rules on top and never loads a project's settings, because those can hold hooks.

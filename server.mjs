@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { readFile, writeFile, mkdir, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { createReadStream, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
@@ -27,13 +27,14 @@ import {holdsKey,levelOf,needsFiles,parsePosts,post,postRules,POSTS} from './pos
 import {readToolbox} from './toolbox.mjs';
 import {claudeSwitches,codexSwitches,flip} from './switches.mjs';
 import os from 'node:os';
+import {makeOwn,ownPrograms,webTools} from './webtools.mjs';
 import {createSearch,KINDS} from './search.mjs';
 import {chatNotice,flowNotice,NOTICES,noticesOn,stepNotice,taskNotice} from './notices.mjs';
 import {findVaults,listVault,readNote,sendFile,vaultFile} from './vaults.mjs';
 import {listHistory,readHistory} from './history.mjs';
 import {tidy,untidy} from './cleanup.mjs';
 import {ADDED_RULE,bringFiles,libraryFor,openLibrary,readLibrary,saveToLibrary} from './library.mjs';
-import {chooseTool,findTools,godotGap,launch,openTool,shownFile,TOOLS} from './tools.mjs';
+import {chooseTool,findTools,godotGap,launch,lookAgain,openTool,shownFile,TOOLS} from './tools.mjs';
 import {brief,createGodot,hasTemplates,readGame} from './godot.mjs';
 import {backUp,checkUpdate,fetchUpdate} from './updates.mjs';
 import {createMeshy} from './meshy.mjs';
@@ -46,7 +47,7 @@ import {BEAT,QUIET,beat,boardPlace,loose,moveBoard,newId,overlaps,readBoard,read
 import {draftPr,gameFile,ghApi,makeBranch,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
 import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
 import {canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
-import {agentStates,findProjects,LOOKS,openTerminal,setCharacter,setLabel,setRooms} from './setup.mjs';
+import {canInstall,codeMap,agentStates,findProjects,LOOKS,openTerminal,setCharacter,setLabel,setRooms} from './setup.mjs';
 import {findConnectors,freeSpace,marketPlugins,pulling,startPull,stopPull} from './finds.mjs';
 import {acquireLock,releaseLock,replaceFile} from './storage.mjs';
 import { detect, findCommand, nativeExecutable, getModels, OLLAMA, resolveCodexLaunch,findProviderExecutable,providers } from './providers.mjs';
@@ -159,7 +160,7 @@ async function lookForUpdate(force){
   const found=await checkUpdate(gh,version);fresh={at:Date.now(),found};return found;
 }
 const updateView=f=>({version,installed,found:f?{newer:f.newer,version:f.version||'',at:f.at||'',notes:f.notes||'',size:f.file?.size||0,problem:f.problem||''}:null,fetching:fetching&&{percent:fetching.percent,error:fetching.error}});
-const inTheWay=()=>[...savings.values()].some(s=>!s.error)?'A test build is being saved. Update when it is done.':running.size?'An agent is working. Update when it is done.':trials.size?'A change is being tried. Update when that is done.':meshy?.busy()?'A Meshy model is being made. Update when it is done.':godot.busy()?'A game is running from the Run and test page. Update when it is done.':'';
+const inTheWay=()=>stage.open.length?'A tool is open inside the app. Save your work and close it first.':[...savings.values()].some(s=>!s.error)?'A test build is being saved. Update when it is done.':running.size?'An agent is working. Update when it is done.':trials.size?'A change is being tried. Update when that is done.':meshy?.busy()?'A Meshy model is being made. Update when it is done.':godot.busy()?'A game is running from the Run and test page. Update when it is done.':'';
 async function installUpdate(){
   if(!installed||!desktop)throw error('Only the installed desktop app can update itself.',409);if(fetching&&!fetching.error)throw error('The update is already on its way.',409);const wait=inTheWay();if(wait)throw error(wait,409);
   const me=fetching={percent:0,error:''};
@@ -381,10 +382,20 @@ let agents=null;
 function getAgents(){if(!agents||Date.now()-agents.at>3000)agents={at:Date.now(),result:agentStates()};return agents.result;}
 // Asks the desktop app to show the system's folder window. The page itself has no access to it.
 let picking=null;
-function pickFolder(){
+function pickFolder(what='folder'){
   if(!desktop)throw error('Folder windows open only in the desktop app. Paste the path instead.',501);
   if(picking)throw error('A folder window is already open',409);
-  return new Promise(resolve=>{picking=resolve;desktop.postMessage({type:'pick'});}).finally(()=>picking=null);
+  return new Promise(resolve=>{picking=resolve;desktop.postMessage({type:'pick',what});}).finally(()=>picking=null);
+}
+// ---- Website tools shown inside the desktop window. The window itself holds them; this is what it last said.
+const stage={open:[],failed:null,made:[]};
+const toolLibrary=()=>{try{return state.toolSave?libraryPlace(state.toolSave):null;}catch{return null;}};
+// A file one of them made. It goes to the chosen library, or to Downloads if that does not work.
+async function takeMade(m){
+  const tool=webTools(state.ownTools).find(t=>t.id===m.tool),say=r=>{stage.made=[{id:randomUUID(),name:String(m.name).slice(0,240),...r},...stage.made].slice(0,20);};if(!tool)return;
+  if(m.error)return say({problem:'It did not arrive completely. Save it again.'});if(typeof m.file!=='string'||path.dirname(m.file)!==path.join(dataDir,'made'))return;
+  try{const at=toolLibrary();if(!at)throw error('The library is not there any more');const r=await saveToLibrary(at[0],at[1],{name:String(m.name).slice(0,240),from:createReadStream(m.file),madeWith:tool.name,source:tool.url});await rm(m.file,{force:true});say({path:r.path,library:state.toolSave});}
+  catch(e){desktop.postMessage({type:'rescue',file:m.file,name:m.name});say({problem:(e.status?e.message.replace(/\.$/,''):'The library could not be written')+', so it went to your Downloads folder.'});}
 }
 const oneOf=(v,list)=>{if(!list.includes(v))throw error('Unknown choice');return v;};
 const looksNow=key=>[...LOOKS[key],...(state.look?.own?.[key]||[]).map(d=>d.id)];
@@ -798,7 +809,9 @@ async function undoStep(chat,card){
   else throw error('This step cannot be undone here.',409);
   delete card.undo;return 'Put back.';
 }
+const TOOLS_PAGE={'/tools':['tools.html','text/html; charset=utf-8'],'/tools.css':['tools.css','text/css; charset=utf-8'],'/tools.js':['tools.js','text/javascript; charset=utf-8']};
 const staticRoutes={'/search.js':['search.js','text/javascript; charset=utf-8'],'/search.css':['search.css','text/css; charset=utf-8'],'/flow.js':['flow.js','text/javascript; charset=utf-8'],'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/attach.js':['attach.js','text/javascript; charset=utf-8'],'/steps.js':['steps.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
+Object.assign(staticRoutes,TOOLS_PAGE);
 Object.assign(staticRoutes,{'/godot':['godot.html','text/html; charset=utf-8'],'/godot.css':['godot.css','text/css; charset=utf-8'],'/godot.js':['godot.js','text/javascript; charset=utf-8']});
 for(const [name,type] of [['rooms.js','text/javascript'],['rooms.css','text/css'],['review.js','text/javascript']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];
 Object.assign(staticRoutes,{'/board':['board.html','text/html; charset=utf-8'],'/board.css':['board.css','text/css; charset=utf-8'],'/board.js':['board.js','text/javascript; charset=utf-8']});
@@ -1139,11 +1152,28 @@ const server=http.createServer(async(req,res)=>{
       if(b.title!==undefined&&p.title!==undefined)p.title=textField(b.title,200);if(b.body!==undefined&&p.body!==undefined)p.body=textField(b.body,20000);
       await sendPost(task,p);return json(res,200,p);
     }
-    const myTools=()=>findTools({...state.tools,...(state.godot?{godot:state.godot}:{})});
-    if(req.method==='GET'&&route==='/api/tools'){const has=async(p,t)=>!t.needs||await stat(path.join(p.path,t.needs)).then(s=>s.isFile(),()=>false);return json(res,200,{tools:await myTools(),projects:Object.fromEntries(await Promise.all(state.projects.map(async p=>[p.id,(await Promise.all(TOOLS.filter(t=>t.project).map(async t=>await has(p,t)?t.id:null))).filter(Boolean)])))});}
+    const myTools=async()=>[...(await findTools({...state.tools,...(state.godot?{godot:state.godot}:{})})).map(t=>({...t,install:!t.path&&process.platform==='win32'&&canInstall(t.id)})),...await ownPrograms(state.ownTools)];
+    if(req.method==='GET'&&route==='/api/tools'){if(url.searchParams.has('again'))lookAgain();const has=async(p,t)=>!t.needs||await stat(path.join(p.path,t.needs)).then(s=>s.isFile(),()=>false);return json(res,200,{tools:await myTools(),web:webTools(state.ownTools),inside:!!desktop,projects:Object.fromEntries(await Promise.all(state.projects.map(async p=>[p.id,(await Promise.all(TOOLS.filter(t=>t.project).map(async t=>await has(p,t)?t.id:null))).filter(Boolean)])))});}
     if(req.method==='POST'&&route==='/api/show'){ // Opens the folder a file is in. The file itself is not started.
       const b=await body(req);if(process.platform!=='win32')throw error('This works in Windows only.',409);const file=await shownFile(await shownFolder(b.from),b.path);await launch(path.join(process.env.SystemRoot||'C:\\Windows','explorer.exe'),[path.dirname(file)],dataDir);return json(res,200,{ok:true});
     }
+    if(req.method==='GET'&&route==='/api/tools/files'){ // The newest library files, so a tool can offer the ones it opens.
+      const places=hub()?['everyone',...state.projects.filter(p=>p.notes).map(p=>p.id)]:[],lists=await Promise.all(places.map(async id=>{try{return (await readLibrary(await openLibrary(...libraryPlace(id)))).files.map(f=>({from:'library/'+id,path:f.path,changed:f.changed}));}catch{return [];}}));
+      const files=lists.flat().sort((a,b)=>b.changed-a.changed),count={},out=[];for(const f of files){const e=path.extname(f.path).toLowerCase();if((count[e]=(count[e]||0)+1)<=5)out.push(f);}return json(res,200,{files:out});
+    }
+    if(req.method==='GET'&&route==='/api/tools/stage')return json(res,200,{...stage,save:toolLibrary()?state.toolSave:'',places:hub()?[{id:'everyone',name:'Every shared project'},...state.projects.filter(p=>p.notes).map(p=>({id:p.id,name:p.name}))]:[]});
+    if(req.method==='POST'&&route==='/api/tools/save-to'){const to=(await body(req)).to;if(to)await openLibrary(...libraryPlace(to));state.toolSave=to||'';await save();return json(res,200,{ok:true});}
+    if(req.method==='POST'&&route==='/api/tools/stage'){
+      const b=await body(req);if(!desktop)throw error('Tools open inside the desktop app only.',409);oneOf(b.do,['show','hide','close','reload']);if(b.do==='hide'){desktop.postMessage({type:'tool',do:'hide'});return json(res,200,{ok:true});}
+      const tool=webTools(state.ownTools).find(t=>t.id===b.id);if(!tool)throw error('That tool was not found.',404);if(b.do==='show')stage.failed=null;desktop.postMessage({type:'tool',do:b.do,id:tool.id,url:tool.url,top:Number.isFinite(b.top)?b.top:0,keep:!!toolLibrary()});return json(res,200,{ok:true});
+    }
+    if(req.method==='POST'&&route==='/api/tools/pick')return json(res,200,{path:await pickFolder('program')});
+    if(req.method==='POST'&&route==='/api/tools/add'){const t=await makeOwn(await body(req),state.ownTools);(state.ownTools||=[]).push(t);await save();return json(res,201,{id:t.id});}
+    if(req.method==='POST'&&route==='/api/tools/remove'){const b=await body(req),n=(state.ownTools||[]).findIndex(t=>t.id===b.id);if(n<0)throw error('That tool was not found.',404);if(state.ownTools[n].kind==='web')desktop?.postMessage({type:'tool',do:'close',id:b.id});state.ownTools.splice(n,1);await save();return json(res,200,{ok:true});}
+    if(req.method==='GET'&&route==='/api/graphify')return json(res,200,{agents:(await codeMap()).map(a=>({...a,name:NAMES[a.id]||a.id})),terminal:process.platform==='win32'});
+    if(req.method==='POST'&&route==='/api/graphify'){const b=await body(req);if(b.confirm!==true)throw error('Confirm first.');oneOf(b.step,['add','login']);if(typeof b.agent!=='string'||!openTerminal(b.agent,'graphify-'+b.step))throw error('That step cannot be started here. The Guide has the line to type.',409);return json(res,200,{ok:true});}
+    const install=req.method==='POST'&&route.match(/^\/api\/tools\/(\w+)\/install$/);
+    if(install){const b=await body(req);if(b.confirm!==true)throw error('Confirm first.');if(!canInstall(install[1])||!openTerminal(install[1],'program'))throw error('This one cannot be installed from here. Use its official page.',409);return json(res,200,{ok:true});}
     const toolStep=req.method==='POST'&&route.match(/^\/api\/tools\/(\w+)\/(open|choose)$/);
     if(toolStep){
       const b=await body(req),[,id,step]=toolStep;
@@ -1198,4 +1228,4 @@ server.listen(port,host,async()=>{
 function sayBye(){const v=hub(),me=state.me;if(v&&me?.told)try{const f=teamFile(v.path,me.id),r=JSON.parse(readFileSync(f,'utf8'));writeFileSync(f,JSON.stringify({...r,at:now(),off:true,work:[],edits:[]}));}catch{}}
 function shutdown(){sayBye();meshy?.stop();for(const r of running.values())r.controller.abort();for(const t of trials.values())t.abort();godot.stopAll();presence.stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();}
 for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.on(sig,shutdown);
-desktop?.on('message',e=>{if(e.data==='stop')shutdown();if(e.data?.type==='picked')picking?.(typeof e.data.path==='string'?e.data.path:'');});
+desktop?.on('message',e=>{if(e.data==='stop')shutdown();if(e.data?.type==='tools'){stage.open=e.data.open||[];stage.failed=e.data.failed||null;}if(e.data?.type==='made')void takeMade(e.data);if(e.data?.type==='picked')picking?.(typeof e.data.path==='string'?e.data.path:'');});

@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Game tools</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="live.css"><link rel="stylesheet" href="nav.css"><link rel="stylesheet" href="guide.css"><link rel="stylesheet" href="more.css"><link rel="stylesheet" href="tools.css"></head>
+<body><nav id="back" class="top-nav"></nav><header><h1>Game tools</h1></header><p id="notice" role="alert" hidden></p>
+<main id="shelf"><section id="shop"><h2>Open inside the app</h2><p class="lead" id="web-note"></p><div id="web" class="cards"></div>
+<h2>On this computer</h2><p class="lead" id="here-note">Looking for your tools.</p><div id="here" class="cards"></div>
+<h2>Add your own</h2><p class="lead">Any other program or website you make games with.</p><div id="add"></div>
+<h2>Get more tools</h2><p class="lead" id="get-note"></p><div id="missing" class="cards"></div>
+<h2>A code map for your agents</h2><p class="lead">Graphify keeps a map of your repositories: what is where, what calls what, and which tests cover it. An agent that is connected can look things up instead of reading every file.</p><div id="map"><button type="button" id="map-check">See which agents are connected</button></div></section></main>
+<section id="stage" aria-label="Open tool" hidden><div id="stage-bar"><button type="button" id="leave">All tools</button><b id="stage-name"></b><label>Save files to<select id="save-to"></select></label><button type="button" id="again">Start again</button><button type="button" id="shut">Close</button><p id="made" role="status"></p></div><p id="stage-note"></p></section>
+<script src="nav.js"></script><script src="tools.js"></script></body></html>

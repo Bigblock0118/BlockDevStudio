@@ -1,0 +1,13 @@
+#shop h2{margin-top:34px}#shop h2:first-child{margin-top:0}#shop .cards{margin-top:14px}
+.cards select{min-height:44px;max-width:100%;padding:0 10px;border:1px solid var(--edge);border-radius:9px;background:var(--field);color:var(--ink);font:inherit}
+.cards .files{display:grid;gap:4px}.cards .files button{justify-content:flex-start;text-align:left;background:none;border:0;padding:0;color:var(--accent);min-height:36px;font:inherit;cursor:pointer;overflow-wrap:anywhere}
+.cards .where{font-size:13px;color:var(--muted)}.cards .live{color:var(--green);font-weight:650}
+#add form{display:grid;gap:14px;max-width:640px;margin-top:14px;padding:18px;background:var(--panel);border:1px solid var(--line);border-radius:12px}#add label{display:grid;gap:6px;font-weight:650}#add input{min-height:44px;width:100%;padding:0 12px;border:1px solid var(--edge);border-radius:9px;background:var(--field);color:var(--ink);font:16px Inter,'Segoe UI',system-ui,sans-serif}#add .pick{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}#add small{font-weight:400;color:var(--muted)}
+#add .switch{width:fit-content;margin-top:14px}#add .do,#map .do{margin:0}#map .do{margin-top:14px}#map>.do a{color:var(--accent);display:inline-flex;align-items:center;min-height:44px}#add .do,#map .do{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+#map{margin-top:14px}#map .tip{max-width:80ch}
+/* One tool open: the page is only a bar, and the window draws the tool below it. */
+body.staged{height:100dvh;overflow:hidden;display:flex;flex-direction:column}body.staged>header,body.staged>main,body.staged>.sub-nav{display:none}
+#stage{width:100%;padding:0;flex:1}#stage-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px max(16px,2.5vw);background:var(--panel);border-bottom:1px solid var(--line)}#stage-bar label{display:flex;align-items:center;gap:8px;color:var(--muted);margin-left:auto}#stage-bar select{min-height:44px;max-width:260px;padding:0 10px;border:1px solid var(--edge);border-radius:9px;background:var(--field);color:var(--ink);font:inherit}#stage-bar b{font-size:17px}
+#made{flex-basis:100%;margin:0;font-size:14px;min-height:21px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#made a{color:var(--accent)}#made.bad{color:var(--red)}#stage-note{padding:40px max(16px,2.5vw);color:var(--muted)}
+@media(max-width:760px){#stage-bar label{margin-left:0;flex-basis:100%}#stage-bar select{flex:1}}
+#get-note button{margin-left:4px}

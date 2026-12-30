@@ -71,7 +71,10 @@
 - [x] Studio page: make 3D models with Meshy, with the cost shown first.
 - [x] Open installed game tools from projects, Studio files and Settings.
 - [ ] Studio page: make images, audio and video with connected tools, with the cost shown first.
-- [ ] Control panel, next part: add-ons in tasks.
+- [x] Add-ons in tasks: skills and connectors for Codex, Copilot and Gemini, skills for local models.
+- [ ] Connectors for local models, and add-ons in the chat room.
+- [x] Game tools page: website tools inside the window that save into the library, one-press installs, your own programs and websites.
+- [x] Connect agents to Graphify, a map of the code.
 - [ ] Shared vault plus a vault per project, with read access per agent; talk between projects.
 - [x] Show Claude Code, Codex and Copilot sessions started outside BlockDevStudio, without their words.
 - [ ] The same for Gemini, Grok Build and Cursor, where they save something readable.

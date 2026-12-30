@@ -5,6 +5,13 @@ export function isAppPage(url,origin){try{return !!origin&&new URL(url).origin==
 // A page of this app, as a notification may name it.
 export const isAppRoute=to=>typeof to==='string'&&/^\/[a-z]*(#[\w%./-]*)?$/.test(to);
 export function isWebLink(url){try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password;}catch{return false;}}
+// What a website tool may load: secure addresses with a public name. Never this app, this computer or the home network.
+export function isToolRequest(url){
+  try{const u=new URL(url);if(['data:','blob:','about:'].includes(u.protocol))return true;if(!['https:','wss:'].includes(u.protocol))return false;
+    const h=u.hostname.toLowerCase().replace(/\.$/,'');return h.includes('.')&&!h.startsWith('[')&&!/^[\d.]+$/.test(h)&&!/\.(?:localhost|local|internal|lan|home|home\.arpa|intranet|corp)$/.test(h);}catch{return false;}
+}
+// A website tool stays on its own site. Its other links open in the normal browser.
+export function sameSite(url,home){try{return new URL(url).origin===new URL(home).origin;}catch{return false;}}
 export const hasState=dir=>existsSync(path.join(dir,'state.json'));
 // Copies projects and tasks from an older folder. Never changes the old one or replaces newer data.
 // Only an installer that the server fetched into its own updates folder may be started.
