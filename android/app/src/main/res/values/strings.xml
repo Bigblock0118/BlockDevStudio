@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BlockDevStudio</string>
+    <string name="tasks_title">Studio tasks</string>
+    <string name="sample_notice">Sample tasks · Offline preview</string>
+    <string name="task_review">Review the project guide</string>
+    <string name="task_build">Check the latest test build</string>
+    <string name="task_notes">Organize QA notes</string>
+    <string name="task_assets">Check asset names</string>
+    <string name="project_example_game">Example game</string>
+    <string name="project_example_tools">Example tools</string>
+    <string name="status_waiting">Needs an answer</string>
+    <string name="status_running">Running</string>
+    <string name="status_queued">Queued</string>
+    <string name="status_completed">Finished</string>
+    <string name="task_details">%1$s · %2$s</string>
+</resources>
