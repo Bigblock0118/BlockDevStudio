@@ -808,8 +808,10 @@ async function sendBack(task,event){
 async function flowTest(task){
   const f=task.flow,{kind,executable}=await trialTool(workDir(task));if(!goesOn(task))return;
   if(!kind||!nativeExecutable(executable)){f.state='done';f.why=kind?'Its tests did not run, because '+(kind==='godot'?'Godot':'Node')+' was not found.':'This project has no tests that the app can run.';delete f.checkId;await sendAllowed(task);await addIfApproved(task);await save();return flowTell(task);}
-  let why='';if(f.tests==='auto'){const c=await readChanges(await copyGit(),task.work);if(!goesOn(task))return;if(c.more>0||c.files.some(x=>x.acts||x.cut))why='It changes a file that can run things or steer agents, or is too long to check, so look before you run its tests.';}
-  if(f.tests==='ask'||why){f.state='ask';f.why=why||'The check is good. Its tests run after your yes.';delete f.checkId;await save();return flowTell(task);}
+  // A team plan asks before tests, unless the person switched on adding approved changes for this project. That switch says so.
+  const tests=f.tests==='ask'&&task.plan&&state.projects.find(p=>p.id===task.projectId)?.autoAdd===true?'auto':f.tests;
+  let why='';if(tests==='auto'){const c=await readChanges(await copyGit(),task.work);if(!goesOn(task))return;if(c.more>0||c.files.some(x=>x.acts||x.cut))why='It changes a file that can run things or steer agents, or is too long to check, so look before you run its tests.';}
+  if(tests==='ask'||why){f.state='ask';f.why=why||'The check is good. Its tests run after your yes.';if(task.work.autoReview)task.work.autoReason=f.why;delete f.checkId;await save();return flowTell(task);}
   f.state='test';runTrial(task,kind,executable);await save();
 }
 function runTrial(task,kind,executable){

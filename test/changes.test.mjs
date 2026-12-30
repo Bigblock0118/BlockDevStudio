@@ -177,7 +177,7 @@ let p='';process.stdin.on('data',c=>p+=c).on('end',async()=>{if(p.includes('stop
 test('work that the Team page starts is added by itself only where that is on, and never when it changes what steers agents',{skip:process.platform==='win32',timeout:60000},async t=>{
   const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-team-add-'))),bin=path.join(tmp,'bin'),data=path.join(tmp,'data');
   try{
-    const {dir,g}=await repo(tmp),other=path.join(tmp,'other');execFileSync('git',['clone','-q',dir,other]);await mkdir(bin);await mkdir(data);const start=g('rev-parse','HEAD');
+    const {dir,g}=await repo(tmp),other=path.join(tmp,'other');await writeFile(path.join(dir,'package.json'),'{"type":"module"}');await writeFile(path.join(dir,'n.test.mjs'),"import test from 'node:test';test('n',()=>{});\n");g('add','-A');g('commit','-qm','tests');execFileSync('git',['clone','-q',dir,other]);await mkdir(bin);await mkdir(data);const start=g('rev-parse','HEAD');
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
 ${APP_SERVER}let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{const f=p.includes('WRITERULES')?'AGENTS.md':'doors.txt';require('fs').writeFileSync(f,'x');
 console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-8333-444455556666'}));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Built'}}));});`,{mode:0o755});
@@ -188,9 +188,9 @@ console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-
     const {call}=await startTestServer(t,tmp,bin);let s,jobs;const task=n=>s.tasks.find(t=>t.id===jobs[n-1].taskId);
     for(let i=0;i<400;i++){s=(await call('/api/state')).state;jobs=s.plans[0].jobs;if(['done','ask','stopped'].includes(task(2)?.flow?.state)&&!/^(Waiting|$)/.test(task(2).work.autoReason||'')&&['done','ask','stopped'].includes(task(3)?.flow?.state))break;await new Promise(r=>setTimeout(r,100));}
     const why=JSON.stringify(jobs.map((j,i)=>[j,task(i+1)?.flow,task(i+1)?.work,task(i+1)?.log?.slice(-300)]));
-    assert.equal(task(1)?.work?.state,'added',why);assert.equal(task(1).auto,true);assert.equal(task(1).autoAdds[0].checker,'claude');assert.equal(await there(path.join(dir,'doors.txt')),true);
-    assert.equal(task(2)?.status,'review',why);assert.match(task(2).work.autoReason,/steer agents/);assert.equal(await there(path.join(dir,'AGENTS.md')),false);assert.equal(g('rev-list','--count','--first-parent',start+'..HEAD'),'1');
-    assert.equal(task(3)?.status,'review',why);assert.equal(task(3).autoAdds,undefined);assert.equal(await there(path.join(other,'doors.txt')),false);
+    assert.equal(task(1)?.work?.state,'added',why);assert.equal(task(1).auto,true);assert.equal(task(1).work.check.ok,true);assert.equal(task(1).autoAdds[0].checker,'claude');assert.equal(await there(path.join(dir,'doors.txt')),true);
+    assert.equal(task(2)?.status,'review',why);assert.match(task(2).work.autoReason,/steer agents/);assert.equal(task(2).flow.state,'ask');assert.equal(task(2).work.check,undefined);assert.equal(await there(path.join(dir,'AGENTS.md')),false);assert.equal(g('rev-list','--count','--first-parent',start+'..HEAD'),'1');
+    assert.equal(task(3)?.status,'review',why);assert.equal(task(3).autoAdds,undefined);assert.equal(task(3).flow.state,'ask');assert.equal(task(3).work.check,undefined);assert.equal(await there(path.join(other,'doors.txt')),false);
   }finally{t.after(()=>rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200}));}
 });
 test('the app runs an edit task in a copy, takes feedback, and adds or throws away',async t=>{
