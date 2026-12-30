@@ -44,7 +44,10 @@
 - [ ] Agent handoff documents.
 - [ ] Scoped Obsidian knowledge access and per-provider sharing controls.
 - [ ] Game-specific task templates: graphics, animation, progression, multiplayer, QA.
-- [ ] Resource-aware scheduling and local GPU telemetry.
+- [x] Team page: an employment chart, a supervisor that plans and advises, posted tasks that start by themselves, and agents that ask each other. Tested with stand-ins only.
+- [x] Local models wait for set hours, for you to be away, or for a game to stop using an NVIDIA card.
+- [ ] Try the supervisor and the local model rules with real models on Windows.
+- [ ] Plans that repeat, such as every night.
 - [x] Live agents page: one building with shared rooms and the manager's office in the center, a wing per project, subagents, subscription limits, out-of-usage display, and token usage.
 - [x] Set up page: find and add projects, connect agents, room styles and layouts.
 - [x] Move building rooms, switch them off, and open a workspace from each room.

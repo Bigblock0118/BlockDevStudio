@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.cre
 let api,now={chats:[],projects:[],vaults:[],agents:[],running:{}},was='',box;
 const call=async(url,body)=>{const r=await api(url,body);await load();return r;};
 async function load(){const d=await api('/api/state'),next={...now,chats:d.state.chats||[],projects:d.state.projects,vaults:d.state.vaults||[],running:d.running||{}},key=JSON.stringify([next,Math.floor(Date.now()/60e3)]);now=next;if(key===was)return;was=key;Office.setCast(d.state.look?.people);list();box?.show();}
-const role=c=>c.role==='secretary'?'Secretary':c.role==='janitor'?'Janitor':c.role==='designer'?'Building design':'';
+const role=c=>c.role==='secretary'?'Secretary':c.role==='janitor'?'Janitor':c.role==='designer'?'Building design':c.role==='supervisor'?'Supervisor':'';
 function list(){
   const at=document.activeElement?.dataset?.id;
   $('list').replaceChildren(...now.chats.map(c=>{const b=el('button'),face=el('canvas');b.type='button';b.dataset.id=c.id;b.setAttribute('aria-current',String(c.id===box?.id));if(!['secretary','janitor'].includes(c.role))Office.portrait(face,c.provider);else Office.personPortrait(face,c.role);face.setAttribute('aria-hidden','true');

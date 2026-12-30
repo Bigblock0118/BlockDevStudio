@@ -1,0 +1,138 @@
+// Starts posted tasks, planned jobs and questions between agents, without anyone pressing a button.
+// Every start goes through the same door as a click: permissions, stop points and limits are checked there again.
+import {randomUUID} from 'node:crypto';
+import {PERMISSIONS} from './controls.mjs';
+import {readFlow} from './flow.mjs';
+import {outOfUsage} from './limits.mjs';
+import {blankTeam,colleaguePrompt,ended,isLocal,jobPrompt,jobState,jobWait,localWait,onThisPc} from './team.mjs';
+
+const fail=(message,status=409)=>Object.assign(Error(message),{status}),REPORTS=8,ASKS=3,now=()=>new Date().toISOString();
+export function createDispatch(app){
+  const {getState,save,running,full,startTask,holdBack,barred,getLimits,append,reach,tellTask,tell,nameFor,facts,sendOn,talkToSupervisor,talking,boardCards=async()=>[]}=app;
+  let last={away:null,gpu:null};const look=async()=>last=await facts();
+  const team=()=>({...blankTeam(),...getState().team}),position=id=>team().positions.find(p=>p.id===id),plans=()=>getState().plans||=[];
+  const localWorking=()=>[...running.keys()].filter(id=>!running.get(id).paused&&[...getState().tasks,...getState().chats||[]].some(t=>t.id===id&&onThisPc(t.provider,t.model))).length;
+  // Why this agent cannot start now, or nothing. Work that starts by itself also follows the rules for local models.
+  async function wait({agent,model='',projectId='',what='task'},seen){
+    const no=barred(agent,what,projectId);if(no)return no;
+    if(isLocal(agent))return onThisPc(agent,model)?localWait(team().local,{...seen,working:localWorking()}):'';
+    const l=(await getLimits())[agent];if(l){const o=outOfUsage(l.windows);if(o.out)return nameFor(agent)+' is out of usage'+(o.until?' until '+new Date(o.until).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'}):'')+'.';}
+    return holdBack(agent);
+  }
+  const waitFor=(p,job,seen)=>wait({agent:p.agent,model:p.model,projectId:job.projectId,what:job.edit?'edit':'task'},seen);
+
+  // ---- Plans.
+  function addPlan({name,jobs},by){
+    const st=getState();for(const j of jobs)if(!st.projects.some(p=>p.id===j.projectId)||!position(j.position))throw fail('The chart or the projects changed since this was suggested. Ask the supervisor again.');
+    const plan={id:randomUUID(),name,by,createdAt:now(),reports:0,jobs:jobs.map(j=>({...j,id:randomUUID(),state:'waiting',why:''}))};plans().unshift(plan);st.plans=plans().filter((p,i)=>i<40||!p.closed);return plan;
+  }
+  const find=(planId,jobId)=>{const plan=plans().find(p=>p.id===planId),job=plan?.jobs.find(j=>j.id===jobId);if(!plan||jobId&&!job)throw fail('That plan or job is gone.',404);return {plan,job};};
+  function moveJob(planId,jobId,{position:to,when}){
+    const {plan,job}=find(planId,jobId);if(job.taskId||job.state!=='waiting')throw fail('That job already started.');if(to){if(!position(to))throw fail('That position is no longer on the chart.');job.position=to;}if(when)job.when=when;job.why='';plan.closed=false;
+  }
+  function retryJob(planId,jobId){const {plan,job}=find(planId,jobId);if(job.state!=='stuck')throw fail('Only a job that stopped can be tried again.');delete job.taskId;delete job.told;job.state='waiting';job.why='';plan.closed=false;}
+  function dropJob(planId,jobId){const {plan,job}=find(planId,jobId);if(!['waiting','stuck'].includes(job.state))throw fail('That job already started. Stop its task instead.');delete job.taskId;job.state='dropped';job.why='';plan.closed=ended(plan);}
+  function stopPlan(planId){const {plan}=find(planId);for(const j of plan.jobs)if(['waiting','stuck'].includes(j.state)){delete j.taskId;j.state='dropped';j.why='';}plan.stopped=true;plan.closed=ended(plan);}
+
+  async function begin(task){
+    const st=getState();st.tasks.unshift(task);try{await startTask(task);return '';}catch(e){if(task.status==='queued')st.tasks=st.tasks.filter(t=>t!==task);else return '';if(e.later)return 'later';return e.message;}
+  }
+  async function startJob(plan,job,seen){
+    let p=position(job.position);if(!p){job.state='stuck';job.why='Its position is no longer on the chart.';return true;}
+    let why=await waitFor(p,job,seen);
+    if(why&&p.backup){const b=position(p.backup);if(b&&(!b.projects.length||b.projects.includes(job.projectId))&&!await waitFor(b,job,seen)){p=b;why='';}}
+    if(why){job.why=why;return false;}
+    const direct=job.edit&&p.agent==='ollama'&&reach()==='pc';
+    if(direct&&plan.by!=='you'&&!job.ok){job.why='It would change your real files at once, so it needs your yes.';job.asks=true;return false;}
+    const edit=job.edit&&!direct,checker=edit&&job.check&&position(job.check),flow=checker&&PERMISSIONS.check.includes(checker.agent)?readFlow({check:checker.agent,rounds:2,tests:'ask'}):null;
+    const task={id:randomUUID(),title:job.title,prompt:jobPrompt(plan,job).slice(0,60000),projectId:job.projectId,provider:p.agent,model:p.agent==='ollama'?p.model:null,status:'queued',createdAt:now(),log:'',answer:'',auto:true,position:p.id,plan:plan.id,...(edit?{edit:true}:{}),...(direct?{direct:true}:{}),...(flow?{flow}:{}),...(job.card?{card:job.card}:{}),...(p.agent!=='ollama'&&(p.model||p.effort)?{use:{...(p.model?{model:p.model}:{}),...(p.effort?{effort:p.effort}:{})}}:{})};
+    const no=await begin(task);if(no==='later')return false;if(no){job.state='stuck';job.why=no;return true;}
+    job.taskId=task.id;job.state='working';job.why=p.id===job.position?'':'Done by the stand-in, '+p.title+'.';delete job.asks;return true;
+  }
+  // Follows the tasks behind the jobs, and tells the supervisor once when a plan is through or a job stopped.
+  function follow(plan){
+    const {tasks,projects}=getState();
+    for(const j of plan.jobs){
+      if(!projects.some(p=>p.id===j.projectId)&&j.state==='waiting'){j.state='stuck';j.why='Its project was removed.';}
+      const was=j.state;j.state=jobState(j,tasks);const t=j.taskId&&tasks.find(t=>t.id===j.taskId);
+      if(j.state==='done'&&was!=='done'){j.said=String(t?.answer||'').slice(-6000);j.finishedAt=now();j.why='';}
+      if(j.state==='stuck'&&was!=='stuck'&&j.taskId)j.why=!t?'Its task was deleted.':t.status==='failed'?(t.log||'').trim().split('\n').at(-1).slice(0,300)||'It stopped with an error.':t.work?.state==='discarded'?'You threw its change away.':'It was stopped.';
+    }
+    const name=j=>position(j.position)?.title||'a removed position',news=plan.jobs.filter(j=>['done','stuck'].includes(j.state)&&!j.told),over=ended(plan),stuck=news.some(j=>j.state==='stuck');
+    if(over)plan.closed=true;
+    if(news.length&&(over||stuck)&&!plan.stopped){
+      for(const j of news)j.told=true;
+      const text='Plan “'+plan.name+'”: '+(over?'every job is finished.':'a job stopped, so look whether to try again, give it to someone else, change the plan or leave it out.')+'\n'+news.map(j=>'- '+j.id.slice(0,8)+' “'+j.title+'” ('+name(j)+'): '+(j.state==='done'?'finished. Its report:\n<report>\n'+(j.said||'none').slice(-3000).replaceAll('</report>','')+'\n</report>':'stopped. '+j.why)).join('\n')+(over?'\nSum up the result for the person in a few sentences. Suggest a next plan only if something they asked for is still missing.':'');
+      if(team().follow&&team().supervisor&&plan.reports<REPORTS)plan.report=text;
+      else if(!over)tell({kind:'needs',title:'A job in “'+plan.name+'” stopped',question:news.find(j=>j.state==='stuck').title,to:'/team',seen:['/team']});
+    }
+  }
+  // Tells the supervisor what happened, or shows it new cards. One message at a time, and only when that agent may start.
+  async function reportTo(seen){
+    const boss=position(team().supervisor);if(!boss||talking())return;const st=getState(),plan=plans().find(p=>p.report);let text=plan?.report,fresh=[];
+    if(!text&&team().auto&&team().cards&&Date.now()-(st.lookedAt||0)>15*60e3){
+      st.lookedAt=Date.now();const list=await boardCards().catch(()=>[]),known=st.seenCards||[];fresh=list.filter(c=>!known.includes(c.id));st.seenCards=list.map(c=>c.id).filter(id=>known.includes(id)||fresh.some(c=>c.id===id));
+      if(fresh.length)text='The person put '+(fresh.length===1?'a new card':fresh.length+' new cards')+' in the backlog of the board: '+fresh.slice(0,25).map(c=>c.id+' “'+c.title+'”').join(', ')+'. Plan the ones that are clear enough to start, and give each job its card id. For the others, say what is missing.';
+    }
+    if(!text)return;const why=await wait({agent:boss.agent,model:boss.model,what:'supervisor'},seen);
+    if(why){if(plan)plan.waits=why;else st.seenCards=(st.seenCards||[]).filter(id=>!fresh.some(c=>c.id===id));return;}
+    if(plan){delete plan.report;delete plan.waits;plan.reports++;}await talkToSupervisor(boss,text,plan);
+  }
+
+  // ---- One agent asks another. The question becomes a task that only reads, and its answer goes back as information.
+  // If that colleague cannot start now, the stand-in or the supervisor answers. After that it is the person's turn.
+  async function askColleague(task,ask){
+    const t=team(),first=ask.to&&t.positions.find(p=>p.title.toLowerCase()===ask.to.toLowerCase());if(!t.auto||!first||task.colleague||task.checkOf||(task.asked||0)>=ASKS)return false;
+    let p=null;const seen=onThisPc(first.agent,first.model)?await look():last;for(const x of [first,position(first.backup),position(t.supervisor)])if(x&&x.id!==task.position&&(!x.projects.length||x.projects.includes(task.projectId))&&!await wait({agent:x.agent,model:x.model,projectId:task.projectId},seen)){p=x;break;}
+    if(!p){append(task,first.title+' cannot answer now, so the question goes to you.\n');return false;}
+    task.asked=(task.asked||0)+1;const from=(position(task.position)?.title||nameFor(task.provider))+', working on “'+task.title+'”';
+    const h={id:randomUUID(),title:('Question from '+(position(task.position)?.title||nameFor(task.provider))+': '+ask.question).slice(0,120),prompt:colleaguePrompt(from,ask),projectId:task.projectId,provider:p.agent,model:p.agent==='ollama'?p.model:null,status:'queued',createdAt:now(),log:'',answer:'',auto:true,colleague:task.id,position:p.id,...(p.agent!=='ollama'&&p.model?{use:{model:p.model}}:{})};
+    getState().tasks.unshift(h);ask.helper=h.id;ask.who=p.title;return true;
+  }
+  async function settleAsks(){
+    const st=getState();for(const task of st.tasks.filter(t=>t.status==='waiting'&&t.ask?.helper)){
+      const h=st.tasks.find(t=>t.id===task.ask.helper);
+      if(h?.status==='completed'&&h.answer){task.reply=h.answer.slice(0,20000);task.answeredAt=now();task.status='answered';await sendOn(task,()=>{task.status='waiting';delete task.ask.helper;delete task.reply;}).catch(e=>{append(task,'Could not continue: '+e.message+'\n');tellTask(task);});}
+      else if(!h||['failed','cancelled','interrupted','completed'].includes(h.status)){append(task,task.ask.who+' could not answer, so the question goes to you.\n');delete task.ask.helper;tellTask(task);}
+    }
+    // Nobody waits for these any more.
+    const idle=st.tasks.filter(h=>h.colleague&&h.status==='queued'&&!st.tasks.some(t=>t.ask?.helper===h.id));if(idle.length)st.tasks=st.tasks.filter(t=>!idle.includes(t));
+  }
+  // Tasks that were posted and not started. The oldest goes first.
+  async function takePosted(seen){
+    for(const t of [...getState().tasks].reverse()){
+      if(full())return;if(t.status!=='queued'||t.go||t.hold||t.checkOf||!t.colleague&&Date.now()-Date.parse(t.createdAt)<8000)continue; // A task that is being started by hand is left alone.
+      let why=await wait({agent:t.provider,model:t.model,projectId:t.projectId,what:t.edit||t.direct?'edit':'task'},seen);if(t.status!=='queued'||t.go||t.hold)continue;
+      if(!why){t.auto=true;try{await startTask(t);delete t.wait;continue;}catch(e){if(e.later||t.status!=='queued')continue;t.hold=true;why='It could not start by itself: '+e.message;if(t.colleague)t.status='failed';}}
+      t.wait=why;
+    }
+  }
+  let busy=false,again=false,off=false,timer=null;
+  const mark=()=>JSON.stringify([getState().plans,getState().tasks.map(t=>[t.status,t.wait,t.hold,t.ask?.helper]),getState().seenCards]);
+  async function tick(){
+    if(off)return;if(busy){again=true;return;}busy=true;
+    try{do{again=false;const was=mark(),t=team(),st=getState();for(const plan of plans())if(!plan.closed||plan.jobs.some(j=>j.state==='review'))follow(plan);
+      const posted=t.auto&&st.tasks.some(x=>x.status==='queued'&&!x.go&&!x.hold),live=plans().filter(p=>!p.closed&&!p.paused);
+      const seen=last=posted||live.length||t.auto&&t.cards||plans().some(p=>p.report)||[...running.keys()].some(id=>st.tasks.some(x=>x.id===id&&x.auto&&onThisPc(x.provider,x.model)))?await look():last;
+      await settleAsks();
+      for(const plan of live)for(const job of plan.jobs){
+        if(job.state!=='waiting')continue;const w=jobWait(plan,job,{away:seen.away});if(w){job.why=w.why;continue;}if(full()){job.why='Waits for a free place.';continue;}
+        if(await startJob(plan,job,seen))follow(plan);
+      }
+      if(t.auto)await takePosted(seen);await reportTo(seen);
+      if(mark()!==was)await save();
+    }while(again&&!off);}catch(e){console.error('Work could not be handed out:',e.message);}finally{busy=false;}
+  }
+  // Holds a local model between two steps while you need the PC. Only for work that started by itself.
+  async function pause(task,signal,{free=async()=>{},every=5000}={}){
+    const run=running.get(task.id);if(!task.auto||!run||!onThisPc(task.provider,task.model))return;
+    const rules=()=>localWait(team().local,{...last,working:0}),must=()=>last.away===null&&['away','either'].includes(team().local.when)?'':rules();
+    await look();if(!must())return;
+    run.paused=true;append(task,'Paused. '+must()+'\n');await free().catch(()=>{});
+    while(must()&&!signal.aborted){run.activity={kind:'think',detail:'Paused. '+must()};await new Promise(r=>{const t=setTimeout(r,every);signal.addEventListener('abort',()=>{clearTimeout(t);r();},{once:true});});await look();}
+    run.paused=false;if(!signal.aborted)append(task,'Going on.\n');
+  }
+  // After a restart, plans go on by themselves only where work may start by itself. Otherwise the person says so.
+  function wake(){for(const p of plans()){if(!p.closed&&!team().auto&&p.jobs.some(j=>j.state==='waiting')){p.paused=true;p.restarted=true;}}timer=setInterval(()=>void tick(),15000);timer.unref();void tick();}
+  return {team,position,addPlan,moveJob,retryJob,dropJob,stopPlan,find,askColleague,cards:boardCards,tick,pause,wake,wait,seen:()=>last,look,kick:ms=>{const t=setTimeout(()=>void tick(),ms);t.unref();},stop(){off=true;clearInterval(timer);}};
+}

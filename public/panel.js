@@ -3,7 +3,7 @@
 window.Panel=(()=>{
   const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
   const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
-  const NAMES={'/':'Tasks','/board':'Board','/chats':'Chat room','/godot':'Run and test','/builds':'Test builds','/vault':'Vaults','/studio':'Studio','/research':'Research','/tools':'Toolbox','/toolbox':'Add-ons','/more':'Get more','/settings':'Settings','/guide':'Guide'};
+  const NAMES={'/':'Tasks','/board':'Board','/team':'Team','/chats':'Chat room','/godot':'Run and test','/builds':'Test builds','/vault':'Vaults','/studio':'Studio','/research':'Research','/tools':'Toolbox','/toolbox':'Add-ons','/more':'Get more','/settings':'Settings','/guide':'Guide'};
   const pathOf=url=>{const p=new URL(url,location.href).pathname;return p==='/setup'?'/settings':p;},isBuilding=url=>pathOf(url)==='/live';
   const box=document.getElementById('panel'),bar=el('div','p-bar'),list=el('div','p-tabs'),hold=el('div','p-pages'),tabs=new Map();let now='';
   const full=el('a','p-full','Open full page'),shut=button('×',()=>box.close(),'p-shut');shut.setAttribute('aria-label','Back to the building');shut.title='Back to the building';list.setAttribute('role','group');list.setAttribute('aria-label','Open pages');bar.append(list,full,shut);box.append(bar,hold);
@@ -61,6 +61,7 @@ window.Panel=(()=>{
     tools:'...####...|...#..#...|##########|#oooooooo#|#ooo++ooo#|####++####|#oooooooo#|#oooooooo#|##########|..........',
     plus:'..........|....##....|....##....|....##....|.########.|.########.|....##....|....##....|....##....|..........',
     gear:'....##....|.#.####.#.|.########.|..##oo##..|###o..o###|###o..o###|..##oo##..|.########.|.#.####.#.|....##....',
+    people:'...####...|...#oo#...|...####...|....##....|.########.|.#......#.|####..####|#oo#..#oo#|####..####|..........',
     help:'..######..|.##oooo##.|.##...##..|.....##...|....##....|....##....|..........|....##....|....##....|..........',
     screen:'##########|#oooooooo#|#o+oooooo#|#oo+ooooo#|#o+oo++oo#|#oooooooo#|##########|....##....|..######..|..........'};
   function icon(name,color){
@@ -69,7 +70,7 @@ window.Panel=(()=>{
   }
   // [name, address, icon, color]
   const GROUPS=[
-    ['Work',[['New task','/','task','#c8743a'],['Board','/board','board','#4f7fc4'],['Chat','/chats','chat','#3f8f86']]],
+    ['Work',[['New task','/','task','#c8743a'],['Board','/board','board','#4f7fc4'],['Team','/team','people','#8a6bbf'],['Chat','/chats','chat','#3f8f86']]],
     ['Make',[['3D models','/studio#kind=model','cube','#c9853f'],['Pictures','/studio#kind=picture','picture','#b0567c'],['Sounds','/studio#kind=sound','sound','#4d9a6c'],['Videos','/studio#kind=video','film','#8a5fc0']]],
     ['Play',[['Run and test','/godot','pad','#3f86b8'],['Test builds','/builds','box','#b08a45']]],
     ['Find',[['Search','','lens','#5b7f9c'],['Vaults','/vault','book','#9a6a44'],['Research','/research','chart','#4b8f5c']]],

@@ -220,6 +220,17 @@ All three are conversations with Claude, Codex or a local model, and they share 
 
 Suggestions are cards. The app checks each one against that role's fixed list, drops anything else, and runs it only after your click. The janitor's bin is a hidden `.blockdev-bin` folder in the same place; empty it yourself when you are sure.
 
+## Team page
+
+An employment chart, a supervisor, and a switch that lets work start by itself (http://127.0.0.1:4317/team). The Guide has the steps.
+
+- **Who does what**: each position has an agent or model, someone it reports to, the kinds of work it is for, and its projects. **Suggest a chart** fills in a first version from the agents you have.
+- **Supervisor**: tell it what should get done. It splits the goal into jobs, picks who does each, and sets the order and time. It also advises who should do what for which project, with quality first and free local models where they are good enough. You start a plan or change the chart with a click.
+- **Work starts by itself** is off until you switch it on. Then posted tasks and started plans begin when their agent is free, and an agent with a question asks a colleague before it asks you. Permissions, stop points and usage limits still apply, and changes to a project still wait for you.
+- **Local models on this PC**: work that starts by itself can wait until you are away, for set hours, or for a game to stop using the graphics card. A local model you start yourself runs at once.
+
+Limits: plans do not repeat on a schedule yet. Only NVIDIA cards are read, and only programs that take over a third of the card's memory are noticed. This was tested with stand-in programs, not with real models or on Windows.
+
 ## Vaults page
 
 Open **Vaults**, or http://127.0.0.1:4317/vault, to browse the pictures, videos, notes and sounds in an Obsidian vault or any folder. Search, filter by type or folder, and open notes with working links. Hidden folders are left out, nothing is written, pictures from the web are not loaded, and canvases and bases are not shown.

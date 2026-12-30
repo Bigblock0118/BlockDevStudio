@@ -152,10 +152,10 @@ async function turn(model,messages,tools,{signal,get,write,url}){
 }
 const DOING={list_files:['read','the list of files'],read_file:['read'],search:['search'],replace_text:['edit'],write_file:['edit'],delete_file:['edit'],run_command:['run'],use_skill:['read','a skill']};
 // Works until the model answers without asking for another step. Changes `messages`, so the conversation can go on later.
-export async function runLocal({model,messages,skills=[],cwd=null,edit=false,able={},all=false,closed=[],before,after,approve=async()=>({ok:false}),signal,progress=()=>{},answer=()=>{},activity=()=>{},usage=()=>{},godot=null},{fetch:get=fetch,url=OLLAMA,find=findCommand,env=process.env,timeout}={}){
+export async function runLocal({model,messages,skills=[],cwd=null,edit=false,able={},all=false,closed=[],before,after,approve=async()=>({ok:false}),signal,progress=()=>{},answer=()=>{},activity=()=>{},usage=()=>{},godot=null,pause=async()=>{}},{fetch:get=fetch,url=OLLAMA,find=findCommand,env=process.env,timeout}={}){
   const tools=cwd?toolList(edit,edit&&!!able.commands&&able.commands!=='never',skills):null,agreed=new Set();let input=0,output=0,last='',same=0,did=0,nudged=false;
   for(let n=0;;n++){
-    activity('write','a response');const last_=n>=MAX_STEPS,{content,calls,end}=await turn(model,fit(messages),last_?null:tools,{signal,get,url,write:answer});
+    await pause();if(signal?.aborted)throw Error('Stopped.');activity('write','a response');const last_=n>=MAX_STEPS,{content,calls,end}=await turn(model,fit(messages),last_?null:tools,{signal,get,url,write:answer});
     input+=end.prompt_eval_count||0;output+=end.eval_count||0;const asked=last_||!tools?[]:calls.filter(c=>c?.function?.name).slice(0,10);
     messages.push({role:'assistant',content,...(asked.length?{tool_calls:asked.map(c=>({function:{name:text(c.function.name,60),arguments:c.function.arguments&&typeof c.function.arguments==='object'?c.function.arguments:{}}}))}:{})});
     if(!asked.length){
