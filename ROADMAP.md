@@ -54,7 +54,8 @@
 - [x] Step-by-step guide for every page, and one place to find add-ons, connectors, models and game tools.
 - [x] Control panel: model, effort, on or off, a stop point, roles, permissions and projects per agent.
 - [x] List of coding agents that could be added, with setup steps and plan links.
-- [ ] Studio page: view 3D models, images, audio and video, and make them with connected tools.
+- [x] Studio page: view and compare 3D models, images, audio and video.
+- [ ] Studio page: make models, images, audio and video with connected tools, with the cost shown first.
 - [ ] Control panel, next part: plugins and connectors on or off; add-ons in tasks; open game tools.
 - [ ] Shared vault plus a vault per project, with read access per agent; Meshy workshop through the official Meshy CLI; talk between projects.
 - [ ] Several agents at once, agents waiting for an answer, and sessions started outside BlockDevStudio.

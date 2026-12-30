@@ -51,6 +51,12 @@ test('the vault pages need the right key, send parts of a file and never change 
     assert.equal((await fetch(base+'/vault-files/'+v.id+'?path=notes/Tools.md',{headers:{Cookie}})).status,404);
     for(const name of ['../x','a/b','.git','con','x.'])assert.equal((await api('/api/projects/new',{name,parent:home})).status,400,name);
     const p=await (await api('/api/projects/new',{name:'New game',parent:home})).json();assert.equal(p.note,'');assert.equal((await api('/api/projects/new',{name:'New game',parent:home})).status,409);assert.equal((await (await api('/api/project-status?id='+p.id)).json()).available,true);assert.equal((await api('/api/projects/'+p.id+'/git',{confirm:true})).status,409);
+    // The Studio shows models and media from projects and vaults, never notes, code or anything outside.
+    const game=path.join(home,'New game');await writeFile(path.join(game,'tree.glb'),'glTF');await writeFile(path.join(game,'main.gd'),'x');await writeFile(path.join(game,'plan.md'),'x');
+    const from=async id=>api('/api/studio/items?from='+encodeURIComponent(id)),list=async id=>(await (await from(id)).json()).items.map(i=>i.path);assert.deepEqual(await list('project/'+p.id),['tree.glb']);assert.ok(!(await list('vault/'+v.id)).some(x=>x.endsWith('.md')));
+    for(const bad of ['project/'+v.id,'vault/'+p.id,'x','project/../x'])assert.equal((await from(bad)).status,404,bad);
+    const studio=await fetch(base+'/studio'),mine=studio.headers.get('set-cookie');assert.match(mine,/Path=\/studio-files; HttpOnly; SameSite=Strict/);assert.match(studio.headers.get('content-security-policy'),/script-src 'self';/);assert.doesNotMatch((await fetch(base+'/vault')).headers.get('content-security-policy'),/blob:/);
+    const glb=base+'/studio-files/project/'+p.id+'?path=',keyed={headers:{Cookie:mine.split(';')[0]}};assert.equal((await fetch(glb+'tree.glb')).status,403);assert.equal(await (await fetch(glb+'tree.glb',keyed)).text(),'glTF');for(const bad of ['main.gd','plan.md','../data/state.json','.git/config'])assert.equal((await fetch(glb+encodeURIComponent(bad),keyed)).status,404,bad);
     await api('/api/vaults/'+v.id+'/remove',{});assert.equal((await vaultFile(root,'notes/Tools.md')).kind,'note');
   }finally{const gone=new Promise(r=>child.once('exit',r));child.kill();await gone;await rm(home,{recursive:true,force:true});}
 });

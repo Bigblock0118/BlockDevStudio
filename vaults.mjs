@@ -8,6 +8,7 @@ const TYPES={
   picture:{png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',avif:'image/avif',bmp:'image/bmp',svg:'image/svg+xml'},
   video:{mp4:'video/mp4',webm:'video/webm',mov:'video/quicktime',m4v:'video/mp4',ogv:'video/ogg'},
   sound:{mp3:'audio/mpeg',wav:'audio/wav',ogg:'audio/ogg',m4a:'audio/mp4',flac:'audio/flac'},
+  model:{glb:'model/gltf-binary'},
   note:{md:'text/plain; charset=utf-8'}};
 const typeOf=file=>{const ext=path.extname(file).slice(1).toLowerCase();for(const [kind,list] of Object.entries(TYPES))if(Object.hasOwn(list,ext))return {kind,mime:list[ext]};return null;};
 const MAX_ITEMS=20000,MAX_NOTE=2*1024*1024;
@@ -21,13 +22,13 @@ export function describeNote(source,name){
   const text=body.replace(/```[\s\S]*?(?:```|$)/g,' ').replace(/<(script|style)[\s\S]*?(?:<\/\1>|$)/gi,' ').replace(/!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\)|<[^>]*>/g,' ').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g,'$1').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/^#{1,6}\s+.*$/m,' ').replace(/^\s*\|?[\s:|-]*-{3,}[\s:|-]*$/gm,' ').replace(/^\s*[-*+]\s+\[[ xX]\]\s/gm,' ').replace(/\[!\w+\][+-]?/g,' ').replace(/[*_`>#|]|^\s*[-+]\s/gm,' ').replace(/\s+/g,' ').trim();
   return {title:body.match(/^#\s+(.+)$/m)?.[1].replace(/[*_`]/g,'').trim().slice(0,160)||name,text:text.slice(0,260),tags:[...tags].slice(0,12),picture:/^[a-z]+:/i.test(picture)?'':picture.trim()};
 }
-export async function listVault(root){
+export async function listVault(root,{kinds=['picture','video','sound','note']}={}){
   const items=[],queue=[''];let more=false;
   while(queue.length&&!more){
     const rel=queue.shift();let list=[];try{list=await readdir(path.join(root,rel),{withFileTypes:true});}catch{continue;}
     for(const e of list){
       if(e.name.startsWith('.')||e.name==='node_modules'||e.isSymbolicLink())continue;const at=rel?rel+'/'+e.name:e.name;
-      if(e.isDirectory())queue.push(at);else{const type=typeOf(e.name);if(type)items.push({path:at,kind:type.kind});if(items.length>=MAX_ITEMS){more=true;break;}}
+      if(e.isDirectory())queue.push(at);else{const type=typeOf(e.name);if(type&&kinds.includes(type.kind))items.push({path:at,kind:type.kind});if(items.length>=MAX_ITEMS){more=true;break;}}
     }
   }
   const todo=[...items];
