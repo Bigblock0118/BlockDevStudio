@@ -35,7 +35,7 @@ function doing(p){
 }
 const canTalk=p=>p&&!p.parent&&(p.task.status==='waiting'&&p.task.ask||p.task.status==='failed');
 function select(id){
-  const task=model.tasks.find(t=>t.id===id),talks=chatOf(id)||canTalk({task:task||{}});selected=selected===id&&!(talks&&open!==id)?'':id;open=talks&&selected?id:'';talk();
+  const task=model.tasks.find(t=>t.id===id),talks=chatOf(id)||canTalk({task:task||{}});selected=selected===id&&!(talks&&open!==id)?'':id;open=talks&&selected?id:'';if(selected&&!tags.has(id)&&!id.includes('/'))render();talk();
   for(const b of document.querySelectorAll('[data-agent]'))b.classList.toggle('on',b.dataset.agent===selected);
   if(open){placeTalk();$('talk').scrollIntoView({block:'nearest'});($('talk').querySelector(chatOf(open)?'textarea':'.cards button,textarea,.go')||$('talk')).focus({preventScroll:true});}
 }
@@ -63,8 +63,8 @@ function talk(){
   const button=(cls,text,fn)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;},foot=el('div');
   const more=(title,text)=>{if(!text)return [];const d=el('details');d.append(el('summary','',title),el('pre','',text));d.ontoggle=()=>placeTalk();return [d];};
   if(t.status==='failed'){
-    const out=outOf(t.provider);foot.append(button('go','Try again',()=>send('retry',{confirm:true})),' ',button('quiet','Dismiss',()=>send('dismiss',{})));
-    box.replaceChildren(who,el('p','ask',out?'I ran out of usage. I will be '+backAt(out)+'.':'I stopped with an error. Should I try again?'),...more('What happened',(t.log||'').trim().slice(-3000)),foot,err);foot.firstChild.style.marginRight='18px';return;
+    const out=outOf(t.provider);const can=['claude','codex','ollama'].includes(t.provider);if(can)foot.append(button('go','Try again',()=>send('retry',{confirm:true})),' ');foot.append(button('quiet','Dismiss',()=>send('dismiss',{})));
+    box.replaceChildren(who,el('p','ask',out?'I ran out of usage. I will be '+backAt(out)+'.':can?'I stopped with an error. Should I try again?':'BlockDevStudio cannot run '+(names[t.provider]||'this agent')+' yet, so you can dismiss this.'),...more('What happened',(t.log||'').trim().slice(-3000)),foot,err);if(can)foot.firstChild.style.marginRight='18px';return;
   }
   const cards=el('div','cards'),form=el('form'),input=el('textarea'),go=el('button','go','Send');
   for(const o of t.ask.options||[]){const b=button('',o.label,()=>send('answer',{text:o.label}));if(o.detail)b.append(el('small','',o.detail));cards.append(b);}
@@ -92,12 +92,15 @@ function row(p){
 function render(){
   const floors=model.projects.map(p=>({id:p.id,name:p.name,style:p.style,layout:p.layout}));const wings=[...floors];
   for(const f of floors)f.queued=model.tasks.filter(t=>floorOf(t)===f.id&&t.status==='queued').length;
-  const main=[...people(model.tasks),...chatters()],everyone=main.flatMap(p=>[p,...p.crew]);
+  const main=[...people(model.tasks),...chatters()];
+  // The waiting area has three chairs. Questions come first, and the one you picked always gets a seat.
+  const line=main.filter(p=>p.status==='waiting'||p.status==='failed').sort((a,b)=>(b.id===selected)-(a.id===selected)||(b.status==='waiting')-(a.status==='waiting')),outside=new Set(line.slice(3));
+  const everyone=main.filter(p=>!outside.has(p)).flatMap(p=>[p,...p.crew]);
   if(main.some(p=>p.floor===NO_PROJECT)||model.tasks.some(t=>!t.projectId&&t.status==='queued'))floors.push({id:NO_PROJECT,name:'Chat room',queued:model.tasks.filter(t=>!t.projectId&&t.status==='queued').length});
   building.desk=(model.chats||[]).some(c=>c.role==='secretary'&&c.status==='running');
   building.update(wings,everyone,!!you,model.look||{});const plan=building.signs();$('stage').style.aspectRatio=plan.ratio;$('stage').hidden=$('empty-note').hidden=false;$('empty-note').hidden=!!wings.length;
   for(const [k,s] of signs)if(!plan.signs.some(x=>x.key===k)){s.remove();signs.delete(k);}
-  for(const s of plan.signs){let x=signs.get(s.key);if(!x){const to={vault:'/vault',chat:'/chats'}[s.room];x=el(to&&!window.LiveSample?'a':'span','sign');if(x.tagName==='A')x.href=to;signs.set(s.key,x);$('stage').append(x);}x.textContent=s.text;x.classList.toggle('head',s.head);for(const k of ['left','top','width','height'])x.style[k]=s[k]+'%';}
+  for(const s of plan.signs){let x=signs.get(s.key);if(!x){const to={vault:'/vault',chat:'/chats'}[s.room];x=el(to&&!window.LiveSample?'a':'span','sign');if(x.tagName==='A')x.href=to;signs.set(s.key,x);$('stage').append(x);}x.textContent=s.key==='wait'&&outside.size?s.text+' · +'+outside.size+' more':s.text;x.classList.toggle('head',s.head);for(const k of ['left','top','width','height'])x.style[k]=s[k]+'%';}
   $('building').setAttribute('aria-label','Building with shared rooms in the middle and a wing for each project. '+(you?'You are at your desk. ':'Your desk is empty. ')+(everyone.map(p=>p.name+': '+doing(p)).join('; ')||'Nobody is working.'));
   for(const [id,tag] of tags)if(!STAFF[id]&&!everyone.some(p=>p.id===id)){tag.remove();tags.delete(id);}
   for(const p of everyone){let tag=tags.get(p.id);if(!tag){tag=el('button','tag'+(p.parent?' sub':'')+(p.id===selected?' on':''));tag.dataset.agent=p.id;tag.onclick=()=>select(p.id);tag.append(el('span','',p.name));tags.set(p.id,tag);$('stage').append(tag);}tag.title=p.name+': '+doing(p);tag.classList.toggle('out',p.status==='out');tag.firstChild.textContent=p.name+(p.status==='out'?' · '+backAt(outOf(p.provider)||{}):'');}
@@ -117,7 +120,7 @@ function render(){
   const n=s=>main.filter(p=>p.status===s).length,subs=main.reduce((k,p)=>k+p.crew.length,0),parts=[n('running')+' working'];
   if(subs)parts.push(subs+(subs===1?' subagent':' subagents'));parts.push(model.tasks.filter(t=>t.status==='queued').length+' queued');
   const need=n('waiting')+n('failed');if(need)parts.unshift(need+(need===1?' agent is':' agents are')+' waiting for you');
-  document.title=(need?'('+need+') ':'')+'Live agents';talk();
+  document.title=(need?'('+need+') ':'')+'Building';talk();
   $('summary').textContent=failure||parts.join(' · ');usage();times();
 }
 function plans(){
@@ -147,9 +150,16 @@ function usage(){
 function times(){for(const x of document.querySelectorAll('.time'))x.textContent=x.dataset.start?clock((x.dataset.end?Date.parse(x.dataset.end):Date.now())-Date.parse(x.dataset.start)):'';}
 const press=(on,off,fn)=>{$(on).onclick=()=>{$(on).setAttribute('aria-pressed','true');$(off).setAttribute('aria-pressed','false');fn();usage();};};
 press('by-provider','by-project',()=>group='provider');press('by-project','by-provider',()=>group='project');press('day','week',()=>days=1);press('week','day',()=>days=7);
+// Name tags move with their people, and one is lifted when two would cover each other.
+function spread(){
+  const box=$('stage'),w=box.clientWidth,h=box.clientHeight,put=[];
+  for(const [id,tag] of tags){const at=building.at(id);if(!at)continue;const text=tag.textContent;if(tag.sizeOf!==text){tag.sizeOf=text;tag.wide=tag.offsetWidth;}
+    const x=at.left*w/100;let y=at.top*h/100;if(!tag.classList.contains('sub')){if(put.some(o=>Math.abs(o.x-x)<(o.w+tag.wide)/2+3&&Math.abs(o.y-y)<21))y-=22;put.push({x,y,w:tag.wide});}
+    tag.style.left=at.left+'%';tag.style.top=y+'px';}
+}
 let last=performance.now();
 function frame(now){
-  const dt=Math.min(.1,(now-last)/1000);if(dt>=.03){last=now;building.draw(now/1000,dt,selected);for(const [id,tag] of tags){const at=building.at(id);if(at){tag.style.left=at.left+'%';tag.style.top=at.top+'%';}}placeTalk();}
+  const dt=Math.min(.1,(now-last)/1000);if(dt>=.03){last=now;building.draw(now/1000,dt,selected);spread();placeTalk();}
   requestAnimationFrame(frame);
 }
 async function boot(){

@@ -30,7 +30,7 @@ The window shows only BlockDevStudio's own pages. Other https links open in your
 3. Ensure Ollama is running and has at least one downloaded local model if you want local chat. For Codex, install the native or official npm Codex CLI, authenticate with your normal account and check the configured provider/account before launching a task.
 4. Double-click `Start BlockDevStudio.cmd` or run `npm start` from the extracted folder.
 5. Visit http://127.0.0.1:4317 if your browser did not open.
-6. Open Set up to add a project. Add an assignment, then explicitly click Run.
+6. Open Set up to add a project. On the home page, describe a task and click Start.
 
 Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local `.forge-data/state.json` file. Treat that file as potentially sensitive: it can contain prompts, code excerpts and agent responses. Do not commit or upload it.
 
@@ -45,6 +45,9 @@ Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local
 - Host exclusively on loopback with host/origin checks and a per-process request token.
 
 The launcher accepts native CLI executables or the official Codex npm JavaScript entrypoint, invoked through the current Node executable with a fixed argument array. Windows .cmd/.bat wrappers are never executed. Automatic Windows discovery checks the confirmed Claude, Antigravity and standalone Copilot locations plus the standard Codex installation and npm directories before or alongside PATH. It does not change PATH or sign-in settings. This release uses your actual existing Codex configuration, does **not** change it, and does not infer or enforce subscription billing versus API billing. Verify routing and account settings before every first run. Read-only is the requested Codex sandbox; verify its support on your platform. Existing Codex configuration and tools can have additional capabilities, so review those settings before using it on sensitive projects. Never enter secrets into prompts.
+
+## Home page
+Describe a task, pick a project and an agent, then choose **Start** or **Save for later**. A task started while another agent is busy waits its turn. After a restart, nothing starts by itself. Below are the tasks that need you, the ones running, and finished answers. Every page has the same menu at the top.
 
 ## Set up page
 

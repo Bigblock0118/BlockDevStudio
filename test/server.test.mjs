@@ -120,6 +120,11 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     assert.equal((await request('/api/tasks/'+codexAsk+'/answer','POST',{text:'Drop'})).status,409);
     const done=await until(codexAsk,'completed','failed');assert.equal(done.status,'completed',done.log);assert.equal(done.answer,'Codex kept them.');assert.deepEqual(done.usage,{input:150,cached:90,output:12});assert.equal(done.ask,undefined);assert.equal(done.talk[0].answer,'Keep');await until(busy,'completed');
     assert.equal((await request('/api/tasks/'+claudeAsk+'/answer','POST',{text:'My own words'})).status,200);assert.equal((await until(claudeAsk,'completed','failed')).answer,'Claude used your words.');
+    // Tasks started while an agent is busy run in turn. Taking one out of line, or a restart, keeps it saved but not started.
+    const one=await make('claude','Review repository'),two=await make('codex','next'),three=await make('codex','not now');assert.ok((await until(two,'queued')).go);
+    assert.equal((await request('/api/tasks/'+three+'/cancel','POST',{})).status,200);assert.equal((await until(three,'queued')).go,undefined);await until(one,'completed');assert.equal((await until(two,'completed','failed')).status,'completed');await until(three,'queued');
+    const hold=await make('claude','Review repository');await make('codex','after restart');await stop();await launch();({token}=await (await fetch(url+'/api/bootstrap')).json());await until(hold,'interrupted');
+    const left=(await (await request('/api/state')).json()).state.tasks.filter(t=>t.status==='queued');assert.equal(left.length,2);assert.ok(left.every(t=>!t.go));for(const t of left)await request('/api/tasks/'+t.id+'/delete','POST',{});await request('/api/tasks/'+hold+'/delete','POST',{});
     // A failed task can be tried again or dismissed.
     const broken=await make('claude','Unexpected');await until(broken,'failed');assert.equal((await request('/api/tasks/'+broken+'/retry','POST',{})).status,400);
     assert.equal((await request('/api/tasks/'+broken+'/retry','POST',{confirm:true})).status,200);await until(broken,'failed');assert.equal((await request('/api/tasks/'+broken+'/dismiss','POST',{})).status,200);

@@ -228,7 +228,8 @@ const Office=(()=>{
       const c=this.base.getContext('2d'),r=(x,y,w,h,f)=>{c.fillStyle=f;c.fillRect(x,y,w,h);};c.setTransform(SCALE,0,0,SCALE,0,0);
       const mood=skies[this.look.sky]?this.look.sky:'night',sky=skies[mood];r(0,0,W,this.H,sky.bg);
       sky.bands?.forEach((f,i,all)=>r(0,Math.floor(this.H*i/all.length),W,Math.ceil(this.H/all.length),f));
-      if(mood==='night'||mood==='snow'||sky.stars){for(let i=0;i<(mood==='snow'?170:90);i++)r((i*83)%W,(i*53)%Math.max(20,this.H-10),mood==='snow'&&i%3===0?2:1,mood==='snow'&&i%3===0?2:1,i%4?mood==='snow'?'#c9d8ee':'#8d97b8':'#fff');r(W-30,5,10,10,'#f4ecc8');r(W-27,3,9,9,sky.bg);}
+      if(mood==='night'||mood==='snow'||sky.stars){for(let i=0;i<(mood==='snow'?170:90);i++){let k=Math.imul(i+1,2654435761)>>>0;k=Math.imul(k^k>>>15,2246822519)>>>0;const m=Math.imul(k^k>>>13,3266489917)>>>0,d=mood==='snow'&&i%3===0?2:1;r(k%W,m%Math.max(20,this.H-10),d,d,i%4?mood==='snow'?'#c9d8ee':'#8d97b8':'#fff');}
+        const disc=(x,y,c)=>[[3,4],[1,8],[1,8],[0,10],[0,10],[0,10],[0,10],[1,8],[1,8],[3,4]].forEach(([a,n],q)=>r(x+a,y+q,n,1,c));disc(W-32,5,'#f4ecc8');disc(W-28,3,sky.bg);}
       else{r(W-34,4,13,13,mood==='day'?'#ffe58a':'#ffd08a');for(const [x,y,w] of [[18,7,26],[92,4,20],[W-90,13,30],[W-60,this.H*.35,24],[W-118,this.H*.22,22]]){r(x,y,w,4,mood==='day'?'#eef7fc':'#e9a07a');r(x+5,y-2,w-11,2,mood==='day'?'#ffffff':'#f0b890');}}
       const roof=(x,w,y)=>{r(x-1,y-4,w+2,4,'#4a5160');if(mood==='snow'){r(x-1,y-6,w+2,3,'#eef4fb');for(let i=3;i<w;i+=9)r(x+i,y-3,4,1+i%2,'#eef4fb');}};
       r(WING,ROOF,CORE,this.H-ROOF,'#23272e');roof(WING,CORE,ROOF);r(WING+20,ROOF-18,1,14,'#6f7b88');r(WING+18,ROOF-18,5,1,'#6f7b88');r(WING+20,ROOF-20,1,2,'#f0806c');r(WING+110,ROOF-12,26,8,'#3a414e');r(WING+114,ROOF-9,18,1,'#20242c');

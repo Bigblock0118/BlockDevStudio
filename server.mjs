@@ -46,7 +46,7 @@ async function initialize() {
   ownsLock=true;
   try {state=JSON.parse(await readFile(dataFile,'utf8'));} catch(e){if(e.code!=='ENOENT')throw e;}
   for(const task of state.tasks) if(['running','cancelling'].includes(task.status)){task.status='interrupted';task.finishedAt=new Date().toISOString();}
-    else if(task.status==='answered')task.status='waiting'; // Never start work on its own after a restart.
+    else{delete task.go;if(task.status==='answered')task.status='waiting';} // Never start work on its own after a restart.
   for(const c of state.chats||[]){if(['running','queued'].includes(c.status)){c.status='failed';c.error='BlockDevStudio was closed before this was answered.';}for(const m of c.messages)for(const x of m.cards||[])if(x.status==='busy')x.status='open';}
   await save();
 }
@@ -182,7 +182,7 @@ async function startTask(task){
   if(active||task.status!==from||!state.tasks.includes(task))throw error('Task state changed; try again.',409);
   const controller=new AbortController();
   active={id:task.id,controller,activity:{kind:'think',detail:''},crew:new Map()};
-  task.status='running';task.answer='';task.finishedAt=null;
+  delete task.go;task.status='running';task.answer='';task.finishedAt=null;
   if(resume)append(task,'Continuing with your answer.\n');else{task.startedAt=now();task.log='';task.usageBefore=task.usage;}
   try {await save();}
   catch(e){active=null;task.status='failed';task.finishedAt=now();append(task,'Task was not started because it could not be saved: '+e.message+'\n');throw e;}
@@ -258,9 +258,15 @@ async function executeTask(task,project,exe,controller,resume){
 // An answer given while another agent was busy starts as soon as that one ends.
 async function startAnswered(){
   if(active)return;const chat=(state.chats||[]).filter(c=>c.status==='queued').sort((a,b)=>Date.parse(a.updatedAt)-Date.parse(b.updatedAt))[0];if(chat)return startChat(chat);
-  const task=state.tasks.filter(t=>t.status==='answered').sort((a,b)=>Date.parse(a.answeredAt)-Date.parse(b.answeredAt))[0];if(!task)return;
+  const task=state.tasks.filter(t=>t.status==='answered').sort((a,b)=>Date.parse(a.answeredAt)-Date.parse(b.answeredAt))[0];if(!task)return startNext();
   try{await startTask(task);}catch(e){if(task.status==='answered'&&!active){task.status='waiting';append(task,'Could not continue: '+e.message+'\n');await save().catch(()=>{});}}
 }
+// A task the person started while another agent was busy. It keeps its place in line.
+async function startNext(){
+  const task=state.tasks.filter(t=>t.status==='queued'&&t.go).sort((a,b)=>a.go-b.go)[0];if(!task||active)return;
+  try{await startTask(task);}catch(e){if(task.status==='queued'&&!active){delete task.go;task.status='failed';task.finishedAt=now();append(task,'Could not start: '+e.message+'\n');await save().catch(()=>{});return startNext();}}
+}
+async function startOrLine(task){if(active){task.go=Date.now();await save();return false;}await startTask(task);return true;}
 // ---- Conversations: the secretary, the janitor and plain chats.
 const placeOf=chat=>chat.place?(chat.place.vault?state.vaults?.find(v=>v.id===chat.place.vault):state.projects.find(p=>p.id===chat.place.project)):null;
 const say=(chat,from,text,more={})=>{chat.messages.push({from,text,at:now(),...more});chat.messages=chat.messages.slice(-300);chat.updatedAt=now();};
@@ -295,10 +301,9 @@ async function doStep(chat,card){
     if(card.do==='new_task'){
       if(!state.projects.some(p=>p.id===card.projectId))throw error('That project is no longer listed.',409);
       const t={id:randomUUID(),title:card.title,prompt:card.prompt,projectId:card.projectId,provider:card.provider,model:null,status:'queued',createdAt:now(),log:'',answer:''};state.tasks.unshift(t);
-      if(active)return 'Added to the queue. Another agent is working, so run it when that one is done.';
-      try{await startTask(t);return 'Started.';}catch(e){return 'Added to the queue, but it did not start: '+e.message;}
+      try{return await startOrLine(t)?'Started.':'Added. It starts when the current agent is done.';}catch(e){return 'Added to the queue, but it did not start: '+e.message;}
     }
-    if(card.do==='run_task'){need('queued');await startTask(task);return 'Started.';}
+    if(card.do==='run_task'){need('queued');return await startOrLine(task)?'Started.':'It starts when the current agent is done.';}
     if(card.do==='retry_task'){need('failed');await startTask(task);return 'Started again.';}
     if(card.do==='dismiss_task'){need('failed');task.dismissed=true;return 'Dismissed.';}
     if(card.do==='stop_task'){need('running','waiting','answered');if(active?.id===task.id){task.status='cancelling';active.controller.abort();}else{task.status='cancelled';task.finishedAt=now();}return 'Stopped.';}
@@ -320,7 +325,7 @@ async function undoStep(chat,card){
   else throw error('This step cannot be undone here.',409);
   delete card.undo;return 'Put back.';
 }
-const staticRoutes={'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
+const staticRoutes={'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('X-Frame-Options','DENY');
@@ -474,7 +479,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='POST'&&/^\/api\/tasks\/[^/]+\/(run|cancel|delete|answer|retry|dismiss|keep)$/.test(route)){
       const [, , , id, action]=route.split('/'),task=state.tasks.find(t=>t.id===id);if(!task)throw error('Task not found',404);
-      if(action==='run'){const b=await body(req);if(b.confirm!==true)throw error('Confirm execution first.');if(task.status!=='queued')throw error('Only queued tasks can run',409);await startTask(task);}
+      if(action==='run'){const b=await body(req);if(b.confirm!==true)throw error('Confirm execution first.');if(task.status!=='queued')throw error('Only queued tasks can run',409);await startOrLine(task);}
       if(action==='keep'){
         const {everyone}=await body(req),v=hub(),p=state.projects.find(p=>p.id===task.projectId);if(!v)throw error('Make the studio vault first.',409);if(task.status!=='completed'||!task.answer)throw error('Only a finished answer can be kept.',409);if(everyone!==true&&!p?.notes)throw error('This project does not share notes.',409);
         task.kept=await keepNote(v.path,everyone===true?null:p.notes,task.title,'# '+task.title+'\n\n'+(p?p.name+', ':'')+task.provider+', '+(task.finishedAt||now()).slice(0,10)+'\n\n'+task.answer+'\n');await save();return json(res,200,{ok:true,path:task.kept});
@@ -487,7 +492,8 @@ const server=http.createServer(async(req,res)=>{
       if(action==='retry'){const b=await body(req);if(b.confirm!==true)throw error('Confirm execution first.');if(task.status!=='failed')throw error('Only failed tasks can be tried again',409);await startTask(task);}
       if(action==='dismiss'){if(task.status!=='failed')throw error('Only failed tasks can be dismissed',409);task.dismissed=true;await save();}
       if(action==='cancel'){
-        if(['waiting','answered'].includes(task.status)){task.status='cancelled';task.finishedAt=now();await save();}
+        if(task.status==='queued'&&task.go){delete task.go;await save();}
+        else if(['waiting','answered'].includes(task.status)){task.status='cancelled';task.finishedAt=now();await save();}
         else{if(active?.id!==id)throw error('Task is not running',409);task.status='cancelling';active.controller.abort();await save();}
       }
       if(action==='delete'){if(active?.id===id)throw error('Cancel the active task first.',409);state.tasks=state.tasks.filter(t=>t.id!==id);await save();}
