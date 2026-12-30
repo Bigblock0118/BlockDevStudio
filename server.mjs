@@ -22,6 +22,8 @@ import {holdsKey,levelOf,needsFiles,parsePosts,post,postRules,POSTS} from './pos
 import {readToolbox} from './toolbox.mjs';
 import {claudeSwitches,codexSwitches,flip} from './switches.mjs';
 import os from 'node:os';
+import {createSearch,KINDS} from './search.mjs';
+import {chatNotice,flowNotice,NOTICES,noticesOn,stepNotice,taskNotice} from './notices.mjs';
 import {findVaults,listVault,readNote,sendFile,vaultFile} from './vaults.mjs';
 import {listHistory,readHistory} from './history.mjs';
 import {tidy,untidy} from './cleanup.mjs';
@@ -102,8 +104,12 @@ const running=new Map(),newRun=(id,more)=>({id,copy:null,activity:{kind:'think',
 const full=()=>running.size>=settings().together,inUse=id=>[...running.values()].some(r=>r.copy===id);
 const later=message=>Object.assign(error(message,409),{later:true}); // Not now, but it can start when another agent is done.
 const showBusy=()=>desktop?.postMessage({type:'busy',busy:running.size>0});
-const settings=()=>({together:Number.isInteger(state.settings?.together)?Math.min(6,Math.max(1,state.settings.together)):3,theme:['light','dark'].includes(state.settings?.theme)?state.settings.theme:'system',notify:state.settings?.notify!==false,next:state.settings?.next!==false,outside:state.settings?.outside!==false});
-function tell(message){if(settings().notify)desktop?.postMessage(message);}
+const settings=()=>({together:Number.isInteger(state.settings?.together)?Math.min(6,Math.max(1,state.settings.together)):3,theme:['light','dark'].includes(state.settings?.theme)?state.settings.theme:'system',notify:state.settings?.notify!==false,notices:noticesOn(state.settings?.notices),next:state.settings?.next!==false,outside:state.settings?.outside!==false});
+function tell(notice){const s=settings();if(notice&&s.notify&&s.notices[notice.kind])desktop?.postMessage({type:'notice',...notice});}
+// A step in the middle of a handoff is not told: flowTell speaks when the handoff ends or needs you.
+const midway=task=>task.status==='review'&&moving(task)||task.status==='completed'&&state.tasks.some(t=>t.id===task.checkOf&&moving(t)&&t.flow.checkId===task.id);
+const tellTask=task=>midway(task)||tell(taskNotice(task,NAMES[task.provider]||'Your local model',openPosts(task)));
+const search=createSearch({skip:path.resolve(dataDir)});
 // ---- The person's settings for each agent.
 const control=id=>state.settings?.agents?.[id]||{};
 const allowed=(id,what,projectId)=>may(state.settings?.agents,id,what,projectId);
@@ -372,7 +378,7 @@ function askStep(task,step,signal){
       done:r=>{run.asks=run.asks.filter(x=>x!==a);append(task,(r.ok?'You allowed: ':'Not allowed: ')+step.what+(step.text?': '+step.text.replace(/\s+/g,' ').slice(0,300):'')+'\n');resolve(r);}};
     if(!run||signal.aborted)return resolve({ok:false});
     run.asks.push(a);signal.addEventListener('abort',()=>{if(run.asks.includes(a))a.done({ok:false});},{once:true});
-    tell({type:'waiting',id:task.id,title:NAMES[task.provider]+' wants to '+step.what,question:(step.text||task.title).slice(0,200)});
+    tell(stepNotice(task,NAMES[task.provider],step));
   });
 }
 const carryOn=task=>task.ask.by?passOn(task.ask,task.reply):replyPrompt(task.ask.question,task.reply);
@@ -492,9 +498,7 @@ async function executeTask(task,project,exe,controller,resume){
     if(['completed','review'].includes(ended)&&!task.checkOf)await readPosts(task).catch(e=>append(task,'The request to post could not be handled: '+e.message+'\n'));
     task.status=ended;task.finishedAt=ended==='waiting'?null:now();running.delete(task.id);if(task.provider==='codex')limits.codex.checkedAt=null; // Usage changed: ask again.
     showBusy();
-    if(task.status==='review'&&!moving(task))tell({type:'waiting',id:task.id,title:NAMES[task.provider]+' has a change for you to look at',question:task.title});
-    if(task.status==='completed'&&openPosts(task))tell({type:'waiting',id:task.id,title:NAMES[task.provider]+' wants to post on GitHub',question:task.title});
-    if(task.status==='waiting')tell({type:'waiting',id:task.id,title:NAMES[task.provider]+' needs your answer',question:task.ask.question});
+    tellTask(task);
     await save().catch(e=>console.error('Failed to save task',e));await stepEnded(task).catch(e=>console.error('Handoff failed:',e.message));void startWaiting();}
 }
 // ---- Handing a change on by itself: check, fix, check again, tests. flow.mjs decides, this part does it.
@@ -503,7 +507,7 @@ function unsend(task){if(task.ask?.by){task.status='review';delete task.ask;dele
 function stopFlow(task,why,state='stopped'){const f=task.flow;f.state=state;f.why=why;delete f.checkId;if(state!=='off')note(f,'',why);}
 // Takes a check that has not started out of the line.
 function dropCheck(task){const id=task.flow?.checkId;if(id)state.tasks=state.tasks.filter(t=>t.id!==id||t.status!=='queued');}
-const flowTell=task=>tell({type:'waiting',id:task.id,title:task.flow.state==='done'?NAMES[task.provider]+'’s change is checked and ready':NAMES[task.provider]+'’s change needs you',question:(task.title+(task.flow.why?': '+task.flow.why:'')).slice(0,240)});
+const flowTell=task=>tell(flowNotice(task,NAMES[task.provider]));
 // A step that was stopped, deleted or taken out of the line ends the handoff, so nothing waits forever.
 const starting=new Set(); // Checks between being made and getting a place or a turn in the line.
 function mendFlows(){
@@ -586,7 +590,7 @@ async function startWaiting(){
       const task=first(state.tasks.filter(t=>t.status==='answered'),t=>Date.parse(t.answeredAt))||first(state.tasks.filter(t=>t.status==='queued'&&t.go),t=>t.go);if(!task)break;
       const was=task.status;try{await startTask(task);}catch(e){
         passed.add(task.id);if(e.later||e.taken||task.status!==was)continue;
-        if(was==='answered'){unsend(task);append(task,'Could not continue: '+e.message+'\n');if(moving(task))stopFlow(task,e.message);}else{delete task.go;task.status='failed';task.finishedAt=now();append(task,'Could not start: '+e.message+'\n');}await save().catch(()=>{});
+        if(was==='answered'){unsend(task);append(task,'Could not continue: '+e.message+'\n');if(moving(task))stopFlow(task,e.message);}else{delete task.go;task.status='failed';task.finishedAt=now();append(task,'Could not start: '+e.message+'\n');}tellTask(task);await save().catch(()=>{});
       }
     }
   }while(again);}finally{filling=false;}
@@ -629,7 +633,7 @@ async function startChat(chat){
       const {text,cards,dropped}=parseSteps(chat.role,chat.answer,state,place);
       say(chat,'agent',text||(cards.length?'Here is what I suggest.':'I have nothing to add.'),{...(cards.length?{cards}:{}),...(dropped?{dropped}:{})});chat.status='idle';
     }catch(e){chat.status=controller.signal.aborted?'idle':'failed';chat.error=controller.signal.aborted?'':e.message;if(controller.signal.aborted)say(chat,'note','You stopped this reply.');}
-    finally{if(chat.provider==='gemini')await rm(geminiFiles(chat),{recursive:true,force:true}).catch(()=>{});running.delete(chat.id);chat.log=chat.answer='';if(chat.provider==='codex')limits.codex.checkedAt=null;showBusy();await save().catch(e=>console.error('Failed to save chat',e));void startWaiting();}
+    finally{if(chat.provider==='gemini')await rm(geminiFiles(chat),{recursive:true,force:true}).catch(()=>{});running.delete(chat.id);chat.log=chat.answer='';if(chat.provider==='codex')limits.codex.checkedAt=null;showBusy();if(!controller.signal.aborted)tell(chatNotice(chat,NAMES[chat.provider]||'Your local model'));await save().catch(e=>console.error('Failed to save chat',e));void startWaiting();}
   })();
 }
 async function sendChat(chat){chat.status='queued';await startChat(chat);if(!running.has(chat.id))await save();}
@@ -670,7 +674,7 @@ async function undoStep(chat,card){
   else throw error('This step cannot be undone here.',409);
   delete card.undo;return 'Put back.';
 }
-const staticRoutes={'/flow.js':['flow.js','text/javascript; charset=utf-8'],'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/attach.js':['attach.js','text/javascript; charset=utf-8'],'/steps.js':['steps.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
+const staticRoutes={'/search.js':['search.js','text/javascript; charset=utf-8'],'/search.css':['search.css','text/css; charset=utf-8'],'/flow.js':['flow.js','text/javascript; charset=utf-8'],'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/attach.js':['attach.js','text/javascript; charset=utf-8'],'/steps.js':['steps.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 for(const [name,type] of [['rooms.js','text/javascript'],['rooms.css','text/css']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -709,9 +713,15 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&route==='/api/setup')return json(res,200,{agents:await getAgents(),desktop:!!desktop,terminal:process.platform==='win32'});
     if(req.method==='GET'&&route==='/api/projects/find')return json(res,200,await findProjects(state.projects.map(p=>p.path)));
     if(req.method==='POST'&&route==='/api/projects/pick')return json(res,200,{path:await pickFolder()});
+    if(req.method==='GET'&&route==='/api/search'){
+      const q=url.searchParams.get('q')||'',kind=url.searchParams.get('kind')||'';if(q.length>200)throw error('Use fewer words.');if(kind&&!KINDS.includes(kind))throw error('Unknown choice');
+      return json(res,200,{...await search({q,kind,tasks:state.tasks,chats:state.chats,projects:state.projects,vaults:state.vaults,names:NAMES}),canShow:process.platform==='win32'});
+    }
+    if(req.method==='GET'&&route==='/api/search/note'){const [,kind,id]=String(url.searchParams.get('from')).match(/^(project|vault)\/([\w-]+)$/)||[],at=(kind==='project'?state.projects:kind==='vault'?state.vaults:null)?.find(v=>v.id===id),found=at&&await vaultFile(at.path,url.searchParams.get('path'));if(found?.kind!=='note')throw error('Note not found',404);return json(res,200,{text:await readNote(found)});}
+    if(req.method==='POST'&&route==='/api/settings/try-notice'){if(!desktop)throw error('Only the desktop app can send notifications.',409);desktop.postMessage({type:'notice',kind:'try',title:'Notifications work',question:'This is what one looks like. Press it to open the app.',to:'/settings#general',seen:[]});return json(res,200,{ok:true});}
     if(req.method==='GET'&&route==='/api/settings'){const found=findCommand(['godot','godot4']);return json(res,200,{...settings(),godot:state.godot||'',godotFound:!!(state.godot||found),dataDir,version,desktop:!!desktop});}
     if(req.method==='POST'&&route==='/api/settings'){
-      const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);for(const k of ['notify','next','outside'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}if(b.together!==undefined){if(!Number.isInteger(b.together)||b.together<1||b.together>6)throw error('Choose 1 to 6 agents.');next.together=b.together;}
+      const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);for(const k of ['notify','next','outside'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}if(b.notices!==undefined){const list=Object.entries(b.notices||{});if(!list.every(([k,v])=>NOTICES.includes(k)&&typeof v==='boolean'))throw error('Choose on or off.');next.notices={...next.notices,...Object.fromEntries(list)};}if(b.together!==undefined){if(!Number.isInteger(b.together)||b.together<1||b.together>6)throw error('Choose 1 to 6 agents.');next.together=b.together;}
       state.settings=next;await save();desktop?.postMessage({type:'theme',theme:settings().theme});void startWaiting();return json(res,200,settings());
     }
     if(req.method==='GET'&&route==='/api/update')return json(res,200,updateView(url.searchParams.get('look')==='no'?fresh.found:await lookForUpdate(url.searchParams.get('look')==='now')));

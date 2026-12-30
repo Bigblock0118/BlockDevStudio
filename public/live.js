@@ -223,6 +223,7 @@ async function boot(){
   if(location.hash==='#arrange')arrange.open(true);
   if(location.hash==='#usage'){const at=$('usage'),stay=new ResizeObserver(()=>at.scrollIntoView()),stop=()=>stay.disconnect();stay.observe(document.body);at.scrollIntoView();for(const e of ['wheel','pointerdown','keydown'])addEventListener(e,stop,{once:true,passive:true});setTimeout(stop,20000);}
   if(location.hash.length>1&&(chatOf(location.hash.slice(1))||model.tasks.some(t=>t.id===location.hash.slice(1))))select(location.hash.slice(1));
+  addEventListener('hashchange',()=>{const id=location.hash.slice(1);if(id&&id!==open&&id!==selected&&(chatOf(id)||model.tasks.some(t=>t.id===id)))select(id);});
   setInterval(times,1000);requestAnimationFrame(frame);
 }
 boot();
