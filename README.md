@@ -10,7 +10,7 @@ A standalone local-first dashboard for development agents, separate from Stone a
 
 1. Extract the ZIP to a folder you control (for example, `C:\Dev\BlockDevStudio`).
 2. Install Node.js 22+ from https://nodejs.org/ if it is not already installed. Install Git if using repository reviews.
-3. Ensure Ollama is running and has at least one downloaded local model if you want local chat. For Codex, install the native Codex CLI, authenticate with your normal account and check the configured provider/account before launching a task.
+3. Ensure Ollama is running and has at least one downloaded local model if you want local chat. For Codex, install the native or official npm Codex CLI, authenticate with your normal account and check the configured provider/account before launching a task.
 4. Double-click `Start BlockDevStudio.cmd` or run `npm start` from the extracted folder.
 5. Visit http://127.0.0.1:4317 if your browser did not open.
 6. Register a local project using its full directory path. Add an assignment, then explicitly click Run.
@@ -26,21 +26,21 @@ Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local
 - Queue, cancel, delete and persist tasks. One active task total to limit contention.
 - Host exclusively on loopback with host/origin checks and a per-process request token.
 
-The launcher accepts native CLI executables; Windows .cmd/.bat wrappers are detected but deliberately not launched. A native executable on PATH is needed. This release uses your actual existing Codex configuration, does **not** change it, and does not infer or enforce subscription billing versus API billing. Verify routing and account settings before every first run. Read-only is the requested Codex sandbox; verify its support on your platform. Existing Codex configuration and tools can have additional capabilities, so review those settings before using it on sensitive projects. Never enter secrets into prompts.
+The launcher accepts native CLI executables or the official Codex npm JavaScript entrypoint, invoked through the current Node executable with a fixed argument array. Windows .cmd/.bat wrappers are never executed. Automatic Windows discovery checks the confirmed Claude, Antigravity and standalone Copilot locations plus the standard Codex installation and npm directories before or alongside PATH. It does not change PATH or sign-in settings. This release uses your actual existing Codex configuration, does **not** change it, and does not infer or enforce subscription billing versus API billing. Verify routing and account settings before every first run. Read-only is the requested Codex sandbox; verify its support on your platform. Existing Codex configuration and tools can have additional capabilities, so review those settings before using it on sensitive projects. Never enter secrets into prompts.
 
 ## Not implemented yet
 
-Claude Team and separate Claude/Ollama execution, Antigravity, GitHub Copilot, Cursor and Grok execution adapters; approval prompts beyond the initial task launch; Git worktree creation, PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
+Claude personal/Team and separate Claude/Ollama execution, Antigravity, GitHub Copilot, Cursor and Grok execution adapters; approval prompts beyond the initial task launch; Git worktree creation, PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
 
 ## Priority connections (Windows)
 
-Open **Connections → Connection setup** for installation links and version commands. The preferred order is Claude Code (existing Team), Codex (ChatGPT account), Antigravity (Gemini), then GitHub Copilot. Install only the CLI if it is not already available. Use the normal provider sign-in and preserve managed settings; do not paste account tokens into the dashboard. Copilot requires eligible account access and may require organization CLI permission.
+Open **Connections → Connection setup** for installation links and version commands. The preferred order is Claude Code (existing personal subscription or future Team account), Codex (ChatGPT account), Antigravity (Gemini), then GitHub Copilot. Install only the CLI if it is not already available. Use the normal provider sign-in and preserve managed settings; do not paste account tokens into the dashboard. Copilot requires eligible account access and may require organization CLI permission.
 
 For a script-policy-friendly detection check, run `node check-providers.mjs` from this folder. This only checks command discovery and local Ollama availability, never launches cloud agents. Restart the dashboard after installing CLIs so it inherits the current PATH. A CLI found status does not mean authenticated or subscription-backed. Claude, Gemini and Copilot remain detection/setup-only until their execution adapters are tested.
 
 ## Next development steps
 
-1. Verify provider binaries, flags, login and entitlement on the actual Windows PC. Keep separate Claude Team/local profiles and team restrictions.
+1. Verify provider binaries, flags, login and entitlement on the actual Windows PC. Keep separate Claude personal or Team and local profiles; honor existing account policies.
 2. Implement and test structured stream adapters for each provider, with explicit provider and account controls.
 3. Add isolated worktrees and a proper approval flow before allowing code edits.
 4. Integrate GitHub read-only task/PR discovery, followed by explicitly approved changes.

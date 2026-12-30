@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { detect, findCommand, nativeExecutable, getModels, OLLAMA } from './providers.mjs';
+import { detect, findCommand, nativeExecutable, getModels, OLLAMA, resolveCodexLaunch } from './providers.mjs';
 const exec=promisify(execFile);
 const base=path.dirname(fileURLToPath(import.meta.url));
 const dataDir=process.env.FORGE_DATA_DIR||path.join(base,'.forge-data');
@@ -67,7 +67,7 @@ async function startTask(task){
   let exe=null;
   if(task.provider==='codex'){
     if(!project)throw error('Choose a repository for Codex.');
-    if(!nativeExecutable(exe=findCommand(['codex'])))throw error('Native Codex CLI not found. Install it or open BlockDevStudio from a terminal where it is on PATH.');
+    if(!(exe=resolveCodexLaunch()))throw error('Supported Codex CLI not found. Install the official native or npm CLI and check Connections.');
     if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
   } else {
     const models=await getModels().catch(()=>{throw error('Ollama is not responding at localhost:11434');});
@@ -84,7 +84,7 @@ async function executeTask(task,project,exe,controller){
   try {
     if(task.provider==='codex'){
       const instruction='Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.\n\n'+task.prompt;
-      const child=spawn(exe,['--ask-for-approval','never','exec','--sandbox','read-only','--json','-'],{cwd:project.path,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
+      const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox','read-only','--json','-'],{cwd:project.path,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
       active.child=child;
       child.stdin.on('error',()=>{});child.stdin.end(instruction);
       let buffer='';

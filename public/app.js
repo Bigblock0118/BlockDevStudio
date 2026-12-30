@@ -14,7 +14,7 @@ function renderProviders(){
   for(const p of connections){
     const card=el('article'),head=el('div','provider-top');
     head.append(el('span','provider-icon',p.name.slice(0,1)),el('strong','',p.name),badge(p.status));
-    card.append(head,el('p','',p.description),el('div','provider-mode',p.wrapper?'Wrapper detected; native executable needed':p.mode+(p.models?.length?' · '+p.models.length+' local models':'')));
+    card.append(head,el('p','',p.description),el('div','provider-mode',p.wrapper?'Wrapper detected; native executable needed':p.mode+(p.launcher==='npm'?' · npm launcher':'')+(p.models?.length?' · '+p.models.length+' local models':'')));
     if(p.setup){
       const details=el('details','provider-setup');details.dataset.provider=p.id;details.open=expanded.has(p.id);
       details.append(el('summary','','Connection setup'),el('p','',p.detected?'CLI found. Account and billing route are not verified.':'Install the CLI, then restart BlockDevStudio to refresh PATH.'),el('code','setup-command',p.setup.install),el('code','setup-command',p.setup.verify),el('p','',p.setup.signIn));

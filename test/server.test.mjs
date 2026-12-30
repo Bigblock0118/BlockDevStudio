@@ -5,7 +5,7 @@ import {mkdtemp,rm,writeFile,mkdir,readFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
-import {findCommand,nativeExecutable,findProviderExecutable,providers} from '../providers.mjs';
+import {findCommand,nativeExecutable,findProviderExecutable,providers,resolveCodexLaunch} from '../providers.mjs';
 test('provider executable detection',()=>{assert.ok(findCommand(['node']));assert.equal(findCommand(['definitely-not-installed-forge-test']),null);assert.equal(nativeExecutable('example.cmd'),false);assert.equal(nativeExecutable('example.exe'),true);});
 test('local server rejects cross-origin requests, queues and executes a mocked read-only Codex task, persists tasks',async t=>{
   const tmp=await mkdtemp(path.join(os.tmpdir(),'forge-test-'));
@@ -133,4 +133,41 @@ test('priority provider setup instructions and Copilot discovery',async()=>{
     await writeFile(file,'mock',{mode:0o755});
     assert.equal(findProviderExecutable(copilot,{PATH:dir}),file);
   }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('Windows fixed locations work without PATH and prefer standalone Copilot',async()=>{
+  const tmp=await mkdtemp(path.join(os.tmpdir(),'forge-win-paths-'));
+  try{
+    const env={USERPROFILE:path.join(tmp,'profile'),LOCALAPPDATA:path.join(tmp,'local'),PATH:path.join(tmp,'shim')};
+    const fixtures={
+      claude:path.join(env.USERPROFILE,'.local','bin','claude.exe'),
+      gemini:path.join(env.LOCALAPPDATA,'agy','bin','agy.exe'),
+      copilot:path.join(env.LOCALAPPDATA,'GitHubCopilotCLI','copilot.exe')
+    };
+    for(const file of [...Object.values(fixtures),path.join(env.PATH,'copilot.exe')]){
+      await mkdir(path.dirname(file),{recursive:true});
+      await writeFile(file,'mock',{mode:0o755});
+    }
+    for(const [id,file] of Object.entries(fixtures)){
+      assert.equal(findProviderExecutable(providers.find(p=>p.id===id),env,true),file);
+    }
+  }finally{await rm(tmp,{recursive:true,force:true});}
+});
+
+test('Windows npm Codex resolves only the fixed official JS entrypoint; never the cmd shim',async()=>{
+  const tmp=await mkdtemp(path.join(os.tmpdir(),'forge-npm-codex-'));
+  try{
+    const env={APPDATA:tmp,PATH:''};
+    const npm=path.join(tmp,'npm'),pkg=path.join(npm,'node_modules','@openai','codex'),entry=path.join(pkg,'bin','codex.js');
+    await mkdir(path.dirname(entry),{recursive:true});
+    await writeFile(path.join(npm,'codex.cmd'),'do not execute',{mode:0o755});
+    assert.equal(resolveCodexLaunch(env,true),null);
+    await writeFile(entry,'console.log(JSON.stringify(process.argv.slice(2)));');
+    await writeFile(path.join(pkg,'package.json'),JSON.stringify({name:'@openai/codex',bin:{codex:'bin/codex.js'}}));
+    const launch=resolveCodexLaunch(env,true);
+    assert.deepEqual(launch,{command:process.execPath,prefix:[entry],kind:'npm'});
+    assert.deepEqual(JSON.parse(execFileSync(launch.command,[...launch.prefix,'exec','--sandbox','read-only'],{encoding:'utf8',shell:false})),['exec','--sandbox','read-only']);
+    await writeFile(path.join(pkg,'package.json'),JSON.stringify({name:'@openai/codex',bin:{codex:'other.js'}}));
+    assert.equal(resolveCodexLaunch(env,true),null);
+  }finally{await rm(tmp,{recursive:true,force:true});}
 });

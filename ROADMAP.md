@@ -11,9 +11,10 @@
 - [x] Avoid misidentifying Grok agent as Cursor; guard duplicate startup and shared data directory.
 
 ## Milestone 1 — verified provider profiles
-- [ ] Detect native Windows binaries and supported trusted launcher wrappers.
+- [x] Resolve confirmed Windows installation locations and the official Codex npm launcher without shell execution.
+- [ ] Validate launcher discovery and execution on the owner’s Windows PC.
 - [ ] Verify Codex account/provider and Ollama locally; test with small harmless tasks.
-- [ ] Implement separate Claude Team and Claude/Ollama profiles, honoring managed settings.
+- [ ] Implement separate Claude subscription (personal or Team) and Claude/Ollama profiles, honoring managed settings.
 - [x] Prioritize setup guidance and CLI detection for Claude Code, Codex, Antigravity and GitHub Copilot.
 - [ ] Antigravity (verify available Gemini model IDs) and GitHub Copilot integrations using supported official CLI flags.
 - [ ] Cursor and Grok Build integrations after the priority providers.
