@@ -17,7 +17,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
 | Test builds | Builds from the shared `playtest` branch: checks, play, save to a synced folder, one pull request when a build works |
 | Vaults | Pictures, videos, sounds and notes from Obsidian vaults, read-only |
-| Studio | View and compare 3D models, images, audio and video. Make models with Meshy, with the cost shown first |
+| Studio | View and compare 3D models, images, audio and video. Review library files: approval, license, source and import checks. Make models with Meshy, with the cost shown first |
 | Toolbox | Installed add-ons, where they are used, and switches for many of them |
 | Get more | Places to find add-ons, agents, models and game tools |
 | Settings | Projects, agents, roles, permissions, looks, labels, updates |
@@ -34,6 +34,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - The janitor only cleans up and organizes. It gets no other abilities.
 - Every page has light and dark mode and clear settings, and every feature has short steps in the Guide.
 - Files that agents or tools make are saved in the organized library, where other agents can find them.
+- Agents put only approved library files into a game, unless that is turned off in Settings. An approval counts for one exact file.
 - A person chooses per agent what may be posted on GitHub: never, ask first, or by itself. Merging and the main branch stay with people.
 - This should become the place where nearly all of the studio's work happens, so agents need their full abilities here, within limits a person sets.
 - Nothing pays for usage by itself. Paid routes and credits need a person's yes each time.
@@ -51,6 +52,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Making a brand new `playtest` branch from the app on the real GitHub.
 - Saving a build with the button on the page, and syncing it to a second computer.
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
+- File reviews with real art in a real Godot project, and reviews synced between two computers. If two people review the same file at once, the sync tool keeps both notes and the app reads only the first.
 - Opening Godot from the app, and making a real Meshy model.
 
 ## What agents cannot do from the app yet
@@ -70,6 +72,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 
 - Claude Code runs a step without asking when a saved rule allows it. `abilities.mjs` adds its own ask rules on top and never loads a project's settings, because those can hold hooks.
 - Page scripts and styles must be separate files: the content policy blocks inline ones.
+- Godot’s WAV import takes only PCM or float, mono or stereo. Draco and Meshopt compressed models do not import.
 - GitHub answers 415 if a build artifact is downloaded with the header that release files need.
 - Claude Code reports its limits only while it works.
 - Windows keeps an old modified date on a file while a program holds it open and writes to it, as Codex does with its sessions. Use the times inside the file.

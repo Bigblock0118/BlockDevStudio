@@ -28,6 +28,7 @@ import {bringFiles,libraryFor,openLibrary,readLibrary,saveToLibrary} from './lib
 import {chooseTool,findTools,launch,openTool,shownFile,TOOLS} from './tools.mjs';
 import {backUp,checkUpdate,fetchUpdate} from './updates.mjs';
 import {createMeshy} from './meshy.mjs';
+import {decide,inspect,LICENSES,STATUSES} from './assets.mjs';
 import {badName,keepNote,layOut,logBuild,notesFor,shareProject} from './hub.mjs';
 import {checkFolder,saveBuild,saved} from './testfolder.mjs';
 import {draftPr,gameFile,ghApi,makeBranch,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
@@ -100,7 +101,7 @@ const running=new Map(),newRun=(id,more)=>({id,copy:null,activity:{kind:'think',
 const full=()=>running.size>=settings().together,inUse=id=>[...running.values()].some(r=>r.copy===id);
 const later=message=>Object.assign(error(message,409),{later:true}); // Not now, but it can start when another agent is done.
 const showBusy=()=>desktop?.postMessage({type:'busy',busy:running.size>0});
-const settings=()=>({together:Number.isInteger(state.settings?.together)?Math.min(6,Math.max(1,state.settings.together)):3,theme:['light','dark'].includes(state.settings?.theme)?state.settings.theme:'system',notify:state.settings?.notify!==false,next:state.settings?.next!==false,outside:state.settings?.outside!==false});
+const settings=()=>({together:Number.isInteger(state.settings?.together)?Math.min(6,Math.max(1,state.settings.together)):3,theme:['light','dark'].includes(state.settings?.theme)?state.settings.theme:'system',notify:state.settings?.notify!==false,next:state.settings?.next!==false,outside:state.settings?.outside!==false,approved:state.settings?.approved!==false});
 function tell(message){if(settings().notify)desktop?.postMessage(message);}
 // ---- The person's settings for each agent.
 const control=id=>state.settings?.agents?.[id]||{};
@@ -125,7 +126,7 @@ const hub=()=>state.vaults?.find(v=>v.id===state.hub)||null;
 // Notes for an agent: the Everyone folder plus this project's own folder. Solo projects get none.
 async function sharedNotes(project,about,edit=false){
   const vault=hub();if(!vault||!project?.notes)return null;
-  try{const notes=await notesFor(vault.path,project.notes,about),lib=await libraryFor(vault.path,project.notes,about,{edit});return {...notes,text:notes.text+lib.text,files:lib.count,dirs:lib.dirs};}catch{return {text:'',given:[],left:[],files:0,dirs:[],problem:true};}
+  try{const notes=await notesFor(vault.path,project.notes,about),lib=await libraryFor(vault.path,project.notes,about,{edit,onlyApproved:settings().approved});return {...notes,text:notes.text+lib.text,files:lib.count,dirs:lib.dirs};}catch{return {text:'',given:[],left:[],files:0,dirs:[],problem:true};}
 }
 // The folder behind "project/ID", "vault/ID" or "library/ID".
 async function shownFolder(from){
@@ -466,7 +467,7 @@ async function executeTask(task,project,exe,controller,resume){
   finally{
     if(task.spare)try{await dropSpare(await copyGit(),task);}catch{append(task,'The temporary copy could not be removed yet. It is removed the next time BlockDevStudio starts.\n');}
     if(task.edit&&openWork(task)&&ended!=='waiting')try{
-      const vault=hub(),got=vault&&project?.notes&&allowed(task.provider,'notes')?await bringFiles(vault.path,project.notes,workDir(task)):null;
+      const vault=hub(),got=vault&&project?.notes&&allowed(task.provider,'notes')?await bringFiles(vault.path,project.notes,workDir(task),{onlyApproved:settings().approved}):null;
       if(got){append(task,'From the library: '+got.done.length+(got.done.length===1?' file':' files')+' copied in.\n'+got.refused.map(r=>'Not copied: '+r+'\n').join(''));if(got.done.length)task.answer=(task.answer+'\n\nCopied in from the library:\n'+got.done.map(d=>'- '+d).join('\n')).slice(-MAX_LOG);if(got.refused.length)task.answer=(task.answer+'\n\nNot copied from the library:\n'+got.refused.map(r=>'- '+r).join('\n')).slice(-MAX_LOG);}
       const git=await copyGit();await recordWork(git,task);
       if(!task.work.files){await closeWork(git,task,'none');append(task,'No files were changed.\n');}
@@ -575,7 +576,7 @@ async function undoStep(chat,card){
   else throw error('This step cannot be undone here.',409);
   delete card.undo;return 'Put back.';
 }
-const staticRoutes={'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/attach.js':['attach.js','text/javascript; charset=utf-8'],'/steps.js':['steps.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
+const staticRoutes={'/studio':['studio.html','text/html; charset=utf-8'],'/review.js':['review.js','text/javascript; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/attach.js':['attach.js','text/javascript; charset=utf-8'],'/steps.js':['steps.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('X-Frame-Options','DENY');
@@ -610,7 +611,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&route==='/api/projects/pick')return json(res,200,{path:await pickFolder()});
     if(req.method==='GET'&&route==='/api/settings'){const found=findCommand(['godot','godot4']);return json(res,200,{...settings(),godot:state.godot||'',godotFound:!!(state.godot||found),dataDir,version,desktop:!!desktop});}
     if(req.method==='POST'&&route==='/api/settings'){
-      const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);for(const k of ['notify','next','outside'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}if(b.together!==undefined){if(!Number.isInteger(b.together)||b.together<1||b.together>6)throw error('Choose 1 to 6 agents.');next.together=b.together;}
+      const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);for(const k of ['notify','next','outside','approved'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}if(b.together!==undefined){if(!Number.isInteger(b.together)||b.together<1||b.together>6)throw error('Choose 1 to 6 agents.');next.together=b.together;}
       state.settings=next;await save();desktop?.postMessage({type:'theme',theme:settings().theme});void startWaiting();return json(res,200,settings());
     }
     if(req.method==='GET'&&route==='/api/update')return json(res,200,updateView(url.searchParams.get('look')==='no'?fresh.found:await lookForUpdate(url.searchParams.get('look')==='now')));
@@ -683,9 +684,15 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&route==='/api/meshy/price')return json(res,200,await meshy.price(textField((await body(req)).prompt,800)));
     if(req.method==='POST'&&route==='/api/meshy/make'){const b=await body(req);if(b.confirm!==true)throw error('Agree to the cost first.');const name=textField(b.name,80);await openLibrary(...libraryPlace(b.to));return json(res,201,await meshy.start({quote:b.quote,credits:b.credits,name,to:b.to}));}
     const made=req.method==='POST'&&route.match(/^\/api\/meshy\/([\w-]+)\/(again|forget)$/);if(made){await meshy[made[2]](made[1]);return json(res,200,{ok:true});}
+    // One library file: what is known about it, and what a person decides.
+    const asset=req.method==='POST'&&route.match(/^\/api\/asset\/([\w-]+)(\/decide)?$/);
+    if(asset){
+      const b=await body(req),dir=await openLibrary(...libraryPlace(asset[1])),users=state.projects.filter(p=>asset[1]==='everyone'?p.notes:p.id===asset[1]),godot=(await Promise.all(users.map(p=>tryKind(p.path)))).includes('godot');
+      if(asset[2])await decide(dir,b.path,b,{godot});return json(res,200,{...await inspect(dir,b.path,users,{godot}),statuses:STATUSES,licenses:LICENSES});
+    }
     const lib=route.match(/^\/api\/library\/([\w-]+)$/);
     if(lib&&req.method==='POST'){const dir=await openLibrary(...libraryPlace(lib[1]));return json(res,200,{dir,...await readLibrary(dir)});}
-    if(lib&&req.method==='PUT'){const [root,project]=libraryPlace(lib[1]),q=k=>String(url.searchParams.get(k)||'').slice(0,2000);return json(res,201,await saveToLibrary(root,project,{name:q('name').slice(0,240),from:req,madeWith:q('with'),about:q('about')}));}
+    if(lib&&req.method==='PUT'){const [root,project]=libraryPlace(lib[1]),q=k=>String(url.searchParams.get(k)||'').slice(0,2000);return json(res,201,await saveToLibrary(root,project,{name:q('name').slice(0,240),from:req,madeWith:q('with'),about:q('about'),license:q('license'),source:q('source')}));}
     if(req.method==='GET'&&route==='/api/studio/items'){const [,kind,id]=String(url.searchParams.get('from')).match(/^(project|vault)\/([\w-]+)$/)||[],v=(kind==='project'?state.projects:kind==='vault'?state.vaults:null)?.find(v=>v.id===id);if(!v)throw error('Project or vault not found',404);return json(res,200,await listVault(v.path,{kinds:['model','picture','video','sound']}));}
     const vaultRoute=route.match(/^\/api\/vaults\/([\w-]+)\/(items|note|remove)$/);
     if(vaultRoute){
@@ -883,7 +890,7 @@ server.on('error',e=>{
   if(server.listening)server.close();
 });
 server.listen(port,host,async()=>{
-  try {await initialize();meshy=createMeshy({dir:path.join(dataDir,'meshy'),jobs:state.makes||=[],save,keep:(job,from)=>{const [root,project]=libraryPlace(job.to);return saveToLibrary(root,project,{name:job.name+'.glb',from,madeWith:'Meshy, for '+job.credits+' credits',about:'Asked for: '+job.prompt});}});if(state.makes.length)await meshy.resume();ready=true;}
+  try {await initialize();meshy=createMeshy({dir:path.join(dataDir,'meshy'),jobs:state.makes||=[],save,keep:(job,from)=>{const [root,project]=libraryPlace(job.to);return saveToLibrary(root,project,{name:job.name+'.glb',from,madeWith:'Meshy, for '+job.credits+' credits',source:'Meshy',about:'Asked for: '+job.prompt});}});if(state.makes.length)await meshy.resume();ready=true;}
   catch(e){console.error('BlockDevStudio could not start: '+e.message);process.exitCode=1;server.close();return;}
   desktop?.postMessage({type:'ready',theme:settings().theme});
   console.log('BlockDevStudio: '+origin+'\nKeep this terminal open. Press Ctrl+C to stop.');

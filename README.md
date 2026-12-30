@@ -171,6 +171,10 @@ For a build that passed its checks and was marked as working, **Open one pull re
 
 Every project that shares notes has a `Library` folder in the studio vault, and `Everyone` has one for all of them. Each holds `Models`, `Pictures`, `Sounds`, `Videos`, `Documents` and `Other`. Add files on the Studio page, or save there from any program. An added file gets a note beside it (`barrel.glb.md`) with what it is, what made it and when. Nothing is ever replaced.
 
+Each file also has a review under its preview: its license, where it came from, who to credit, and a result (needs a look, approved, works in the game, needs changes, do not use). It is kept in the properties of the note beside the file, with a `## Reviews` history, so it syncs with the vault and shows in Obsidian. An approval needs a license and counts for that exact file: if the file changes, it has to be approved again. The checks only read the file. They cover whether Godot can import the type, damaged or wrongly named files, model compression and missing parts, triangles, texture size, WAV and OGG kinds, duplicates, and where a project already has the same file. A problem never blocks a person, but the button then says **Approve anyway**.
+
+By default an agent can bring only approved files into a project. **Settings**, **Shared notes** turns that off. Files marked as not to be used are never listed or copied.
+
 Agents with the shared notes permission get a list of their own project's library and the one for everyone, best matches first. Claude and Copilot are given those folders to read while they cannot edit, and Codex can read them from its sandbox. A task that may change files asks for a library file in `library-files.txt`; the app checks the request, copies the file into the agent's copy of the project and shows it with the other changes for review.
 
 ## Game tools

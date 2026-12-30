@@ -61,6 +61,7 @@
 - [x] List of coding agents that could be added, with setup steps and plan links.
 - [x] Studio page: view and compare 3D models, images, audio and video.
 - [x] File library in the studio vault, listed for agents and able to supply files to their changes.
+- [x] Reviews for library files: approval, license, source, credits, and checks before a game uses them.
 - [x] Studio page: make 3D models with Meshy, with the cost shown first.
 - [x] Open installed game tools from projects, Studio files and Settings.
 - [ ] Studio page: make images, audio and video with connected tools, with the cost shown first.
