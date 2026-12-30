@@ -71,7 +71,7 @@ window.Panel=(()=>{
   }
   // [name, address, icon, color]
   const GROUPS=[
-    ['Work',[['New task','/','task','#c8743a'],['Board','/board','board','#4f7fc4'],['Team','/team','people','#8a6bbf'],['Chat','/chats','chat','#3f8f86']]],
+    ['Work',[['Tasks','/','task','#c8743a'],['Board','/board','board','#4f7fc4'],['Team','/team','people','#8a6bbf'],['Chat','/chats','chat','#3f8f86']]],
     ['Make',[['3D models','/studio#kind=model','cube','#c9853f'],['Pictures','/studio#kind=picture','picture','#b0567c'],['Sounds','/studio#kind=sound','sound','#4d9a6c'],['Videos','/studio#kind=video','film','#8a5fc0']]],
     ['Play',[['Run and test','/godot','pad','#3f86b8'],['Test builds','/builds','box','#b08a45'],['Pull requests','/pulls','merge','#5a8fb5']]],
     ['Find',[['Search','','lens','#5b7f9c'],['Vaults','/vault','book','#9a6a44'],['Research','/research','chart','#4b8f5c']]],

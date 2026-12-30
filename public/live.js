@@ -64,7 +64,7 @@ function select(id){
 }
 // The chat bubble over an agent that is waiting for you.
 let everybody=[],reload=async()=>render();
-const roomDesk=Rooms.workspace({dialog:$('room'),pick:id=>{if(selected!==id||!open)select(id);},arrange:()=>arrange.open(true),data:()=>({projects:model.projects,look:model.look,tasks:model.tasks,chats:model.chats,main:everybody,doing,names})});
+const roomDesk=Rooms.workspace({dialog:$('room'),pick:id=>{if(selected!==id||!open)select(id);},give:id=>Give.open(id),arrange:()=>arrange.open(true),data:()=>({projects:model.projects,look:model.look,tasks:model.tasks,chats:model.chats,main:everybody,doing,names})});
 const arrange=Rooms.arranger({building,stage:$('stage'),bar:$('rooms-bar'),list:$('rooms-list'),toggle:$('arrange'),call:(...a)=>chatCall(...a),changed:()=>reload(),data:()=>model});
 let act=async()=>{},chatCall=async()=>{},chatBox=null;
 function talk(){
@@ -74,7 +74,7 @@ function talk(){
       shown='chat'+open;box.hidden=false;box.classList.add('chatting');const who=el('div','who'),face=el('canvas'),words=el('div'),name=el('b','',STAFF[open]?staffName(open):names[model.chats.find(x=>x.id===c.id)?.provider]||'Chat'),x=el('button','x','×'),inner=el('div');
       if(STAFF[open])Office.personPortrait(face,open);else Office.portrait(face,model.chats.find(x=>x.id===c.id).provider);face.setAttribute('aria-hidden','true');name.id='talk-name';x.type='button';x.setAttribute('aria-label','Close');x.onclick=()=>select(open);
       words.append(name,el('small','',open==='secretary'?'Helps you manage everything here':open==='janitor'?'Cleans and organizes, nothing else':model.chats.find(x=>x.id===c.id).title));who.append(face,words,x);box.replaceChildren(who,inner);
-      chatBox=Chat.create(inner,{call:chatCall,resized:placeTalk,data:()=>({chats:model.chats||[],projects:model.projects,vaults:model.vaults||[],agents:chatAgents,running:model.running})});chatBox.open(c.role,c.id);
+      chatBox=Chat.create(inner,{call:chatCall,resized:placeTalk,data:()=>({chats:model.chats||[],projects:model.projects,vaults:model.vaults||[],agents:chatAgents,running:model.running,passOn:model.passOn})});chatBox.open(c.role,c.id);
     }else chatBox.show();
     return;
   }
@@ -143,6 +143,7 @@ function render(){
   // The three screens in the Research room each open their own part of the page.
   for(const [k,x] of screens)if(!plan.spots.some(s=>s.key===k)){x.remove();screens.delete(k);}
   if(!window.LiveSample)for(const s of plan.spots){let x=screens.get(s.key);if(!x){x=el('a','door screen');x.href='/research#'+s.part;x.title='Open '+({steam:'Steam',youtube:'YouTube',tiktok:'TikTok'})[s.part];x.setAttribute('aria-label',x.title);screens.set(s.key,x);}for(const k of ['left','top','width','height'])x.style[k]=s[k]+'%';if(!x.isConnected)$('stage').append(x);}
+  if(!window.LiveSample)Give.show(model.projects,model.auto);
   if(arrange.on)arrange.show();everybody=main;roomDesk.show();
   $('building').setAttribute('aria-label','Building with shared rooms and the rooms of each project. '+(you?'You are at your desk. ':'Your desk is empty. ')+(everyone.map(p=>p.name+': '+doing(p)).join('; ')||'Nobody is working.'));
   for(const [id,tag] of tags)if(!STAFF[id]&&!everyone.some(p=>p.id===id)){tag.remove();tags.delete(id);}
@@ -216,7 +217,7 @@ async function boot(){
     const load=async()=>{
       if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;
       const data=await get('/api/state'),now=JSON.stringify(data)+Math.floor(Date.now()/60e3);
-      if(now!==was||failure){was=now;failure='';model={projects:data.state.projects,chats:data.state.chats||[],vaults:data.state.vaults||[],running:data.running||{},look:data.state.look,tasks:data.state.tasks.map(t=>data.running?.[t.id]?{...t,...data.running[t.id],asks:(data.asks||[]).filter(a=>a.task===t.id)}:t)};render();}
+      if(now!==was||failure){was=now;failure='';model={projects:data.state.projects,chats:data.state.chats||[],vaults:data.state.vaults||[],running:data.running||{},look:data.state.look,auto:!!data.state.team?.auto,passOn:data.state.settings?.passOn===true,tasks:data.state.tasks.map(t=>data.running?.[t.id]?{...t,...data.running[t.id],asks:(data.asks||[]).filter(a=>a.task===t.id)}:t)};render();}
     };
     reload=load;const poll=async()=>{try{await load();}catch{failure='BlockDevStudio is not responding. Check that it is still running.';render();}setTimeout(poll,1000);};await poll();
     // On Windows the app reports whether the keyboard or mouse was used lately. Elsewhere, use of this page counts.

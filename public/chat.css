@@ -11,3 +11,5 @@
 
 .chat .go{border-color:var(--go)}
 .c-note summary{cursor:pointer;min-height:36px;display:flex;align-items:center;justify-content:center;text-decoration:underline}.c-note[open] p{margin:0;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere}
+.c-row .c-pass{cursor:pointer;min-height:44px}.c-pass input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
+#talk .c-start button{border:2px solid var(--paper-edge);padding:6px 14px}
