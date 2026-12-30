@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFile, writeFile, mkdir, rename, realpath, stat, open } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { unlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +7,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {runClaudeReview} from './claude.mjs';
+import {killTree} from './processes.mjs';
+import {acquireLock,replaceFile} from './storage.mjs';
 import { detect, findCommand, nativeExecutable, getModels, OLLAMA, resolveCodexLaunch,findProviderExecutable,providers } from './providers.mjs';
 const exec=promisify(execFile);
 const base=path.dirname(fileURLToPath(import.meta.url));
@@ -22,19 +24,13 @@ const MAX_LOG=180000;
 let state={projects:[],tasks:[]}, active=null, writeQueue=Promise.resolve(), ready=false, ownsLock=false;
 function save(){
   const snapshot=JSON.stringify(state,null,2);
-  writeQueue=writeQueue.catch(()=>{}).then(async()=>{const tmp=dataFile+'.tmp';await writeFile(tmp,snapshot,{mode:0o600});await rename(tmp,dataFile);});
+  writeQueue=writeQueue.catch(()=>{}).then(async()=>{const tmp=dataFile+'.tmp';await writeFile(tmp,snapshot,{mode:0o600});await replaceFile(tmp,dataFile);});
   return writeQueue;
 }
 async function initialize() {
   await mkdir(dataDir,{recursive:true});
-  let handle;
-  try {handle=await open(lockFile,'wx',0o600);}
-  catch(e) {
-    if(e.code==='EEXIST')throw Error('Data directory is already locked. Close the other BlockDevStudio instance. If it crashed, verify it is no longer running before removing '+lockFile+'.');
-    throw e;
-  }
+  await acquireLock(lockFile,port);
   ownsLock=true;
-  try {await handle.writeFile(JSON.stringify({pid:process.pid,port}));} finally {await handle.close();}
   try {state=JSON.parse(await readFile(dataFile,'utf8'));} catch(e){if(e.code!=='ENOENT')throw e;}
   for(const task of state.tasks) if(['running','cancelling'].includes(task.status)){task.status='interrupted';task.finishedAt=new Date().toISOString();}
   await save();
@@ -80,9 +76,10 @@ async function startTask(task){
   }
   if(active||task.status!=='queued'||!state.tasks.includes(task))throw error('Task state changed; try again.',409);
   const controller=new AbortController();
-  active={id:task.id,controller,child:null};
+  active={id:task.id,controller};
   task.status='running';task.startedAt=now();task.log='';task.answer='';task.finishedAt=null;
-  await save();
+  try {await save();}
+  catch(e){active=null;task.status='failed';task.finishedAt=now();append(task,'Task was not started because it could not be saved: '+e.message+'\n');throw e;}
   void executeTask(task,project,exe,controller);
 }
 async function executeTask(task,project,exe,controller){
@@ -90,7 +87,6 @@ async function executeTask(task,project,exe,controller){
     if(task.provider==='codex'){
       const instruction='Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.\n\n'+task.prompt;
       const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox','read-only','--json','-'],{cwd:project.path,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
-      active.child=child;
       child.stdin.on('error',()=>{});child.stdin.end(instruction);
       let buffer='';
       child.stdout.setEncoding('utf8');
@@ -105,11 +101,12 @@ async function executeTask(task,project,exe,controller){
         }
       });
       child.stderr.setEncoding('utf8');child.stderr.on('data',s=>append(task,s));
-      controller.signal.addEventListener('abort',()=>child.kill(),{once:true});
-      if(controller.signal.aborted)child.kill();
+      controller.signal.addEventListener('abort',()=>killTree(child),{once:true});
+      if(controller.signal.aborted)killTree(child);
       const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
       if(buffer.trim())append(task,buffer+'\n');
       if(code!==0&&!controller.signal.aborted)throw Error('Codex exited with code '+code);
+      if(!task.answer&&!controller.signal.aborted)throw Error('Codex finished without a response. Check its sign-in and the events above.');
     } else if(task.provider==='claude'){
       await runClaudeReview(exe,project.path,task.prompt,controller.signal,{
         progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);}
@@ -180,4 +177,4 @@ server.listen(port,host,async()=>{
   console.log('BlockDevStudio: '+origin+'\nKeep this terminal open. Press Ctrl+C to stop.');
   if(process.platform==='win32'&&process.argv.includes('--open')){const browser=spawn('explorer.exe',[origin],{detached:true,stdio:'ignore',windowsHide:true});browser.on('error',()=>{});browser.unref();}
 });
-for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{active?.controller.abort();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();});
+for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.on(sig,()=>{active?.controller.abort();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();});

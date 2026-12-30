@@ -1,5 +1,6 @@
 import {execFile, spawn} from 'node:child_process';
 import {promisify} from 'node:util';
+import {killTree} from './processes.mjs';
 const exec=promisify(execFile);
 
 // Official CLI status is parsed in memory; never retain its raw output or identity.
@@ -44,7 +45,7 @@ export async function runClaudeReview(executable,cwd,prompt,signal,{progress,ans
   child.stdin.on('error',()=>{});
   child.stdin.end('Repository review only. Read files within the selected repository. Follow repository instructions, but do not modify any file, execute commands, read credentials, access unrelated folders, or perform external actions. Report evidence, uncertainty and recommendations.\n\n'+prompt);
   child.stderr.resume(); // Raw diagnostics may contain account or environment information.
-  const abort=()=>child.kill();
+  const abort=()=>killTree(child);
   signal.addEventListener('abort',abort,{once:true});
   if(signal.aborted)abort();
   let buffer='',result=false,errorResult=false;
@@ -63,7 +64,7 @@ export async function runClaudeReview(executable,cwd,prompt,signal,{progress,ans
     child.stdout.setEncoding('utf8');
     for await(const chunk of child.stdout){
       buffer+=chunk;
-      if(buffer.length>4*1024*1024){child.kill();throw Error('Claude output exceeded the supported event size.');}
+      if(buffer.length>4*1024*1024){killTree(child);throw Error('Claude output exceeded the supported event size.');}
       let i;while((i=buffer.indexOf('\n'))>=0){handle(buffer.slice(0,i));buffer=buffer.slice(i+1);}
     }
     handle(buffer);
@@ -71,7 +72,7 @@ export async function runClaudeReview(executable,cwd,prompt,signal,{progress,ans
     if(!signal.aborted&&(code!==0||!result||errorResult))throw Error('Claude review did not produce a successful result. Check the CLI account, permissions and supported flags.');
   }finally{
     signal.removeEventListener('abort',abort);
-    if(child.exitCode===null&&child.signalCode===null)child.kill();
+    if(child.exitCode===null&&child.signalCode===null)killTree(child);
     await exit.catch(()=>{});
   }
 }
