@@ -17,7 +17,7 @@ function picker(label,options,value,fn){const l=el('label','',label),s=el('selec
 function projects(){
   const at=document.activeElement?.dataset?.key;
   $('mine').replaceChildren(...state.projects.map((p,i)=>{
-    const card=el('article','project'),box=el('div','in'),name=el('input'),pair=el('div','pair'),tools=el('div','tools'),change=b=>go('/api/projects/'+p.id+'/update',b);
+    const card=el('article','project'),box=el('div','in'),name=el('input'),pair=el('div','pair'),tools=el('div','tools'),change=async b=>{const r=await go('/api/projects/'+p.id+'/update',b);if(r&&b.path){gitless.delete(p.id);await gitCheck();}return r;};
     name.value=p.name;name.maxLength=120;name.dataset.key='n'+p.id;name.setAttribute('aria-label','Project name');name.onchange=()=>name.value.trim()?change({name:name.value}):name.value=p.name;
     pair.append(picker('Room style',Office.styles.map(s=>[s.id,s.name]),p.style||'classic',style=>change({style})),picker('Layout',layouts,p.layout||'work-top',layout=>change({layout})));
     pair.querySelectorAll('select').forEach((s,k)=>s.dataset.key=k+p.id);

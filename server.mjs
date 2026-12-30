@@ -388,9 +388,15 @@ async function doStep(chat,card){
   }
   throw error('That step is not allowed here.',403);
 }
+// Suggested file steps belong to the old folder: open ones are withdrawn, and Undo keeps pointing at the old one.
+// Agents keep a conversation per folder, so chats about this project carry on from the saved words instead.
+function moveFolder(p,dir){
+  for(const c of state.chats||[])if(c.place?.project===p.id){c.session=null;for(const k of c.messages.flatMap(m=>m.cards||[])){if(k.status==='open'&&['move_files','bin_files'].includes(k.do))k.status='skipped';if(k.undo?.moves)k.undo.at||=p.path;}}
+  p.path=dir;buildReads.delete(p.id);
+}
 async function undoStep(chat,card){
   if(card.undo?.tasks){const back=(state.cleared||[]).filter(t=>card.undo.tasks.includes(t.id));state.cleared=state.cleared.filter(t=>!back.includes(t));state.tasks=[...state.tasks,...back].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt));}
-  else if(card.undo?.moves){const place=placeOf(chat);if(!place)throw error('That project or vault is no longer listed.',409);await untidy(place.path,card.undo.moves);}
+  else if(card.undo?.moves){const place=placeOf(chat);if(!place)throw error('That project or vault is no longer listed.',409);await untidy(card.undo.at||place.path,card.undo.moves);}
   else throw error('This step cannot be undone here.',409);
   delete card.undo;return 'Put back.';
 }
@@ -516,14 +522,14 @@ const server=http.createServer(async(req,res)=>{
     }
     const change=req.method==='POST'&&route.match(/^\/api\/projects\/([\w-]+)\/(update|move|remove)$/);
     if(change){
-      const b=await body(req),i=state.projects.findIndex(p=>p.id===change[1]),p=state.projects[i];if(!p)throw error('Project not found',404);
+      const b=await body(req),i=state.projects.findIndex(p=>p.id===change[1]),p=state.projects[i];let moved=null;if(!p)throw error('Project not found',404);
       if(change[2]==='update'&&b.path!==undefined){
         const raw=textField(b.path,2000);if(!path.isAbsolute(raw))throw error('Use a full folder path.');let dir;try{dir=await realpath(raw);if(!(await stat(dir)).isDirectory())throw Error();}catch{throw error('That folder was not found on this computer.');}
         if(state.projects.some(x=>x!==p&&x.path===dir))throw error('Another project already uses that folder.',409);
-        if(state.tasks.some(t=>t.projectId===p.id&&(openWork(t)||['running','cancelling','waiting','answered'].includes(t.status)))||(state.chats||[]).some(c=>c.place?.project===p.id&&['running','queued'].includes(c.status)))throw error('An agent’s work on this project is still open. Finish it first, then change the folder.',409);
-        p.path=dir;buildReads.delete(p.id);
+        if(state.tasks.some(t=>t.projectId===p.id&&(openWork(t)||['running','cancelling','waiting','answered'].includes(t.status)||t.status==='queued'&&t.go))||(state.chats||[]).some(c=>c.place?.project===p.id&&['running','queued'].includes(c.status)))throw error('An agent’s work on this project is still open. Finish it first, then change the folder.',409);
+        moved=dir;
       }
-      if(change[2]==='update'){const next={...(b.name!==undefined?{name:textField(b.name,120)}:{}),...(b.style!==undefined?{style:oneOf(b.style,looksNow('styles'))}:{}),...(b.layout!==undefined?{layout:oneOf(b.layout,LOOKS.layouts)}:{})};Object.assign(p,next);}
+      if(change[2]==='update'){const next={...(b.name!==undefined?{name:textField(b.name,120)}:{}),...(b.style!==undefined?{style:oneOf(b.style,looksNow('styles'))}:{}),...(b.layout!==undefined?{layout:oneOf(b.layout,LOOKS.layouts)}:{})};Object.assign(p,next);if(moved&&moved!==p.path)moveFolder(p,moved);}
       if(change[2]==='move'){const to=i+(b.by===-1?-1:1);if(to>=0&&to<state.projects.length){state.projects.splice(i,1);state.projects.splice(to,0,p);}}
       if(change[2]==='remove'){
         if(state.tasks.some(t=>t.projectId===p.id&&openWork(t)))throw error('This project still has an agent’s change that you have not added or thrown away.',409);
