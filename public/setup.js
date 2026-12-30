@@ -96,7 +96,7 @@ function controlsFor(a){
   if(about)box.append(el('small','',about));return box;
 }
 // ---- Who may do what: one row for each permission or project, one column for each agent.
-const jobs=[['What it may do',[['task','Take tasks and read the project'],['edit','Change files, in its own copy'],['check','Check another agent’s changes'],['notes','Get your shared notes']]],['Who it may be',[['chat','Talk in the chat room'],['secretary','The secretary'],['designer','The building designer'],['janitor','The janitor, cleanup only']]]];
+const jobs=[['What it may do',[['task','Take tasks and read the project'],['edit','Change files, in its own copy'],['check','Check another agent’s changes'],['notes','Get your shared notes']]],['Who it may be',[['chat','Talk in the chat room'],['supervisor','The supervisor'],['secretary','The secretary'],['designer','The building designer'],['janitor','The janitor, cleanup only']]]];
 function roles(){
   if(!setup||!controls)return;const at=document.activeElement?.dataset?.key,list=setup.agents.filter(a=>a.runs&&a.state!=='missing'),box=$('role-table'),scroll=box.scrollLeft;
   if(!list.length){box.replaceChildren(el('p','note','Connect an agent first. Then you can choose what it may do.'));return;}

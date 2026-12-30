@@ -20,7 +20,7 @@ const KINDS={
 // What each agent may do. Everything it is able to do is on until the person switches it off.
 // An agent missing from a list cannot be given that here, whatever is saved.
 const ALL=['claude','codex','gemini','copilot','ollama'],SAFE_EDIT=['claude','codex','gemini','copilot'],EDIT=[...SAFE_EDIT,'ollama'],CHECK=['claude','codex','copilot']; // Gemini reads a copy of the saved version, so it would not see the change it checks.
-export const PERMISSIONS=Object.freeze({task:ALL,edit:EDIT,check:CHECK,notes:ALL,chat:ALL,secretary:ALL,designer:ALL,janitor:ALL});
+export const PERMISSIONS=Object.freeze({task:ALL,edit:EDIT,check:CHECK,notes:ALL,chat:ALL,secretary:ALL,supervisor:ALL,designer:ALL,janitor:ALL});
 export const may=(agents,id,what,projectId=null)=>!!PERMISSIONS[what]?.includes(id)&&!agents?.[id]?.off&&!agents?.[id]?.deny?.includes(what)&&!(projectId&&agents?.[id]?.keepOut?.includes(projectId));
 // Agents that cannot change files have no change to post, and a local model gets no GitHub at all.
 export const canPost=(id,what)=>id!=='ollama'&&ALL.includes(id)&&(!needsFiles(what)||SAFE_EDIT.includes(id));

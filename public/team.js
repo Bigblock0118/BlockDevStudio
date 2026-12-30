@@ -1,0 +1,88 @@
+// The employment chart, the supervisor and its plans, and the rules for work that starts by itself.
+{
+const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
+const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
+const names={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',grok:'Grok',ollama:'Local model'},paid=['claude','codex','gemini','copilot','grok','cursor'];
+const levels={none:'None',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',persistent:'Persistent',max:'Maximum',ultra:'Ultra'};
+let token='',data=null,agents=[],now={chats:[],projects:[],vaults:[],running:{}},box=null,shown={},editing=null,bossWas='';
+const say=t=>{$('notice').textContent=t||'';$('notice').hidden=!t;if(t)$('notice').scrollIntoView({block:'nearest'});};
+async function api(url,b){if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;const res=await fetch(url,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,...(b?{'Content-Type':'application/json'}:{})},body:b?JSON.stringify(b):undefined});if(res.status===403)token='';const d=await res.json();if(!res.ok)throw Error(d.error||'That did not work.');return d;}
+const change=async(url,b)=>{say('');try{data=await api(url,b);render();return true;}catch(e){say(e.message);shown={};render();return false;}};
+const rules=r=>change('/api/team',{do:'rules',rules:r}),plan=b=>change('/api/team/plan',b);
+const at=id=>data.team.positions.find(p=>p.id===id),filled=p=>p.agent==='ollama'?p.model:(names[p.agent]||p.agent)+(p.model?' '+(agents.find(a=>a.provider===p.agent)?.offered?.models.find(m=>m.id===p.model)?.name||p.model):'');
+const count=(n,w)=>n+' '+w+(n===1?'':'s'),job=id=>data.jobs.find(j=>j[0]===id)?.[1]||id;
+// Draws a part again only when something in it changed, so focus and scrolling stay where they are.
+const part=(id,key,draw)=>{const k=JSON.stringify(key);if(shown[id]===k)return;const box=$(id),had=box.contains(document.activeElement)&&document.activeElement.dataset.key;if(box.querySelector('select')&&document.activeElement?.tagName==='SELECT'&&box.contains(document.activeElement))return;shown[id]=k;draw();if(had)box.querySelector('[data-key="'+CSS.escape(had)+'"]')?.focus({preventScroll:true});};
+const pick=(select,options,value)=>{if(document.activeElement===select)return;select.replaceChildren(...options.map(([v,t])=>new Option(t,v)));select.value=value;if(select.selectedIndex<0)select.selectedIndex=0;};
+
+function post(p){
+  const b=button('',()=>edit(p),'post'+(p.id===data.team.supervisor?' top-post':'')),c=el('canvas'),by=el('span','by',filled(p)),wait=data.now[p.id];b.dataset.key=p.id;Office.portrait(c,p.agent,{off:false});c.setAttribute('aria-hidden','true');
+  by.append(el('span','cost'+(paid.includes(p.agent)?'':' free'),paid.includes(p.agent)?'Paid plan':'Free'));b.append(c,el('b','',p.title),by,el('span','jobs',p.id===data.team.supervisor?'Plans and hands out the work'+(p.jobs.filter(j=>j!=='plan').length?'. Also: '+p.jobs.filter(j=>j!=='plan').map(job).join(', '):''):p.jobs.map(job).join(', ')||'No kind of work chosen yet'));
+  if(p.projects.length)b.append(el('span','jobs','Only '+p.projects.map(id=>now.projects.find(x=>x.id===id)?.name||'a removed project').join(', ')));b.append(el('span','now'+(wait?'':' ok'),wait||'Can start now'));return b;
+}
+function tree(){
+  const below=boss=>{const list=data.team.positions.filter(p=>(at(p.boss)?p.boss:'')===boss);if(!list.length)return null;const u=el('ul');u.append(...list.map(p=>{const li=el('li');li.append(post(p));const more=below(p.id);if(more)li.append(more);return li;}));return u;};
+  const you=el('div','post you'),c=el('canvas'),top=el('ul'),li=el('li');Office.personPortrait(c,'manager');c.setAttribute('aria-hidden','true');you.append(c,el('b','',data.me||'You'),el('span','by','You decide'));li.append(you);const rest=below('');if(rest)li.append(rest);top.append(li);
+  if(!data.team.positions.length){const p=el('p','note','Nobody is on the chart yet. Start with a suggestion made from the agents you have connected, then change it as you like.');$('tree').replaceChildren(p,button('Suggest a chart',suggest,'go'));return;}
+  $('tree').replaceChildren(top);const missing=agents.filter(a=>!data.team.positions.some(p=>p.agent===a.provider&&(a.provider!=='ollama'||p.model===a.model)));
+  if(missing.length){const n=el('p','note','Not on the chart: '+missing.map(a=>a.provider==='ollama'?a.model:names[a.provider]).join(', ')+'.');$('tree').append(n);}
+}
+async function suggest(){if(data.team.positions.length&&!confirm('Replace the chart with a new suggestion? Your own positions are removed.'))return;await change('/api/team',{do:'suggest',confirm:true});}
+
+// ---- One position.
+function edit(p){
+  editing=p||{};const others=data.team.positions.filter(x=>x!==p),under=id=>{for(let b=at(id)?.boss,n=0;b&&n<40;b=at(b)?.boss,n++)if(b===p?.id)return true;return false;};
+  $('e-head').textContent=p?p.title:'Add a position';$('e-title').value=p?.title||'';$('e-note').value=p?.note||'';$('e-gone').hidden=!p;$('e-error').hidden=true;
+  const list=agents.map(a=>[a.provider+'|'+(a.model||''),a.provider==='ollama'?a.model+' (free, on this PC)':names[a.provider]||a.name]),mine=p?p.agent+'|'+(p.agent==='ollama'?p.model:''):'';if(p&&!list.some(o=>o[0]===mine))list.unshift([mine,filled(p)+' (not found now)']);
+  pick($('e-agent'),list,mine||list[0]?.[0]);pick($('e-boss'),[['','You'],...others.filter(x=>!p||!under(x.id)).map(x=>[x.id,x.title])],p?p.boss:data.team.supervisor);pick($('e-backup'),[['','Nobody, it waits'],...others.map(x=>[x.id,x.title])],p?.backup||'');
+  const tick=(value,text,on)=>{const l=el('label','tick'),i=el('input');i.type='checkbox';i.value=value;i.checked=on;l.append(i,el('span','',text));return l;};
+  $('e-jobs').replaceChildren(...data.jobs.map(([id,t])=>tick(id,t,!!p?.jobs.includes(id))));$('e-projects').replaceChildren(...now.projects.map(x=>tick(x.id,x.name,!!p?.projects.includes(x.id))));models(p?.model||'',p?.effort||'');$('edit').showModal();
+}
+function models(model='',effort=''){
+  const [who]=$('e-agent').value.split('|'),k=agents.find(a=>a.provider===who)?.offered;$('e-model-row').hidden=!k||!k.models.length&&!k.typed;$('e-model').hidden=!!k?.typed;$('e-model-name').hidden=!k?.typed;$('e-model-name').value=k?.typed?model:'';
+  pick($('e-model'),[['','As in Settings'],...(k?.models||[]).map(m=>[m.id,m.name])],model);const list=k?k.effortNeedsModel&&!model?[]:k.models.find(m=>m.id===model)?.efforts||k.efforts:[];$('e-effort-row').hidden=!list.length;pick($('e-effort'),[['','As in Settings'],...list.map(e=>[e,levels[e]||e])],effort);
+}
+const model=()=>$('e-model-name').hidden?$('e-model').value:$('e-model-name').value.trim();
+$('e-agent').onchange=()=>models();$('e-model').onchange=$('e-model-name').onchange=()=>models(model(),$('e-effort').value);$('e-close').onclick=()=>$('edit').close();$('edit').onclick=e=>{if(e.target===$('edit'))$('edit').close();};
+const send=async b=>{try{data=await api('/api/team',b);$('edit').close();render();}catch(e){$('e-error').textContent=e.message;$('e-error').hidden=false;}};
+$('e-form').onsubmit=e=>{e.preventDefault();const [agent,local]=$('e-agent').value.split(/\|(.*)/s),ticked=id=>[...$(id).querySelectorAll('input:checked')].map(i=>i.value);void send({do:'position',position:{...(editing.id?{id:editing.id}:{}),title:$('e-title').value,agent,model:agent==='ollama'?local:$('e-model-row').hidden?'':model(),effort:$('e-effort-row').hidden?'':$('e-effort').value,boss:$('e-boss').value,backup:$('e-backup').value,jobs:ticked('e-jobs'),projects:ticked('e-projects'),note:$('e-note').value}});};
+$('e-gone').onclick=()=>{if(confirm('Remove '+editing.title+' from the chart? The agent itself stays connected.'))void send({do:'remove',id:editing.id});};
+
+// ---- Plans.
+const states={waiting:'Waits',working:'Working',asks:'Has a question for you',review:'Has a change for you to look at',done:'Finished',stuck:'Stopped',dropped:'Left out'};
+function planBox(p){
+  const b=el('div','work-plan'),top=el('div','top'),row=el('div','acts'),list=el('ol'),key=(x,k)=>{x.dataset.key=k;return x;};top.append(el('b','',p.name),row);
+  if(p.closed)row.append(key(button('Remove',()=>plan({do:'remove',plan:p.id}),'plain'),'x'+p.id));else row.append(key(p.paused?button('Carry on',()=>plan({do:'resume',plan:p.id}),'go'):button('Pause',()=>plan({do:'pause',plan:p.id})),'p'+p.id),key(button('Stop',()=>{if(confirm('Stop “'+p.name+'”? Jobs that have not started are left out. Agents at work now finish.'))void plan({do:'stop',plan:p.id,confirm:true});},'plain'),'s'+p.id));
+  const left=p.jobs.filter(j=>j.state==='done').length;b.append(top,el('small','',(p.closed?'Finished':p.restarted?'On hold, because the app was closed':p.paused?'Paused':left+' of '+count(p.jobs.length,'job')+' finished')+(p.reporting?' · '+(p.waits?'The supervisor looks at it later. '+p.waits:'The supervisor is going to look at it'):'')+(p.by==='auto'?' · Started by the supervisor':'')),list);
+  for(const j of p.jobs){
+    const li=el('li',j.state),r=el('div','acts'),who=at(j.position)?.title||'Removed position';li.append(el('b','',j.title),el('small','',[who,now.projects.find(x=>x.id===j.projectId)?.name||'Removed project',j.edit?'may change files':'only reads',states[j.state]].join(' · ')));if(j.why)li.append(el('small','',j.why));
+    if(j.taskId){const a=el('a','',({asks:'Answer',review:'Look at the change'})[j.state]||'Open the task');a.href=(j.state==='asks'?'/live#':'/#')+j.taskId;r.append(a);}
+    if(j.asks)r.append(key(button('Allow it',()=>{if(confirm('Let '+who+' change your real files for “'+j.title+'”? There is no separate copy.'))void plan({do:'allow',plan:p.id,job:j.id,confirm:true});},'go'),'a'+j.id));
+    if(j.state==='waiting'&&j.when!=='now')r.append(key(button('Start as soon as possible',()=>plan({do:'now',plan:p.id,job:j.id})),'n'+j.id));if(j.state==='stuck')r.append(key(button('Try again',()=>plan({do:'retry',plan:p.id,job:j.id})),'r'+j.id));
+    if(['waiting','stuck'].includes(j.state)){if(j.state==='waiting'){const s=el('select');s.setAttribute('aria-label','Who does “'+j.title+'”');for(const x of data.team.positions)s.append(new Option(x.title,x.id));s.value=j.position;s.onchange=()=>{const to=s.value;s.blur();void plan({do:'give',plan:p.id,job:j.id,position:to});};r.append(key(s,'g'+j.id));}r.append(key(button('Leave out',()=>plan({do:'drop',plan:p.id,job:j.id}),'plain'),'d'+j.id));}
+    if(r.children.length)li.append(r);const d=el('details');d.dataset.k=j.id;d.append(el('summary','','What it was asked'),el('pre','',j.prompt));li.append(d);list.append(li);
+  }
+  return b;
+}
+function render(){
+  if(!data)return;const t=data.team,boss=at(t.supervisor),l=t.local;$('status').hidden=true;$('team').hidden=false;
+  $('auto').checked=t.auto;$('start').className=t.auto?'on':'';$('auto-says').textContent=t.auto?'On. Posted tasks and the supervisor’s plans start as soon as their agent is free, and agents ask each other before they ask you. Your permissions, stop points and usage limits still count, and changes still wait for you.'+(data.posted?' '+count(data.posted,'task')+(data.posted===1?' is':' are')+' waiting for an agent.':''):'Off. Saved tasks and plans wait until you press start.'+(data.posted?' You have '+count(data.posted,'saved task')+'.':'');
+  part('tree',[t.positions,t.supervisor,data.now,data.me,agents.map(a=>[a.provider,a.model]),now.projects.map(p=>[p.id,p.name])],tree);$('again').hidden=!t.positions.length;
+  pick($('who'),[['','Nobody'],...t.positions.map(p=>[p.id,p.title+', '+filled(p)])],t.supervisor);
+  const key=boss?boss.agent+'/'+(boss.agent==='ollama'?boss.model:''):'';now.agents=boss?[{provider:boss.agent,model:boss.agent==='ollama'?boss.model:null,name:filled(boss),roles:['supervisor']}]:[];
+  if(box&&key!==bossWas){bossWas=key;box.open('supervisor',boss?now.chats.find(c=>c.role==='supervisor'&&c.provider===boss.agent&&(c.model||'')===(boss.agent==='ollama'?boss.model:''))?.id||'':'');}else if(box&&boss){const c=now.chats.find(c=>c.role==='supervisor');if(!box.id&&c&&['running','queued'].includes(c.status))box.open('supervisor',c.id);else box.show();}
+  part('plan-list',[data.plans,t.positions,now.projects.map(p=>[p.id,p.name])],()=>{const open=new Set([...$('plan-list').querySelectorAll('details[open]')].map(d=>d.dataset.k));$('plan-list').replaceChildren(...(data.plans.length?data.plans.map(planBox):[el('p','note','No plans yet. Tell the supervisor what you want done, and it splits the work up here.')]));for(const d of $('plan-list').querySelectorAll('details'))d.open=open.has(d.dataset.k);});
+  if(document.activeElement!==$('when'))$('when').value=l.when;$('hours').hidden=!['hours','either'].includes(l.when);for(const k of ['from','to'])if(document.activeElement!==$(k))$(k).value=l[k];$('games').checked=l.games;$('follow').checked=t.follow;$('cards').checked=t.cards;
+  const g=data.local.gpu;$('local-now').textContent=[l.games?g?'Other programs use '+(g.other/1024).toFixed(1)+' of '+(g.total/1024).toFixed(0)+' GB on the graphics card now. Above a third, local models wait.':'The graphics card could not be read, so this rule has no effect. It works with NVIDIA cards.':'',['away','either'].includes(l.when)&&data.local.away===null?'Whether you are away is not known yet.':''].filter(Boolean).join(' ');
+  part('talk-list',data.talk,()=>$('talk-list').replaceChildren(...(data.talk.length?data.talk.map(q=>{const d=el('div','talk'),s={completed:'Answered',failed:'Could not answer',running:'Looking into it',queued:'Waits for a free place'}[q.status]||'Stopped';d.append(el('small','','For '+q.to+', from “'+q.from+'” · '+s),el('p','',q.question));if(q.answer){const m=el('details');m.append(el('summary','','The answer'),el('p','',q.answer));d.append(m);}return d;}):[el('p','note',t.auto?'No questions yet.':'Agents can ask each other when work starts by itself.')])));
+}
+$('auto').onchange=()=>{const on=$('auto').checked;if(on&&!confirm('Let work start by itself?\n\n'+(data.posted?count(data.posted,'saved task')+' will start as agents become free. ':'')+'Agents then use your plans without asking you first, up to the limits and stop points in Settings. Changes to projects still wait for you.')){$('auto').checked=false;return;}void rules({auto:on});};
+for(const k of ['follow','cards'])$(k).onchange=()=>rules({[k]:$(k).checked});$('when').onchange=()=>{const v=$('when').value;$('when').blur();void rules({local:{when:v}});};$('games').onchange=()=>rules({local:{games:$('games').checked}});for(const k of ['from','to'])$(k).onchange=()=>$(k).value&&rules({local:{[k]:$(k).value}});
+$('who').onchange=()=>{const v=$('who').value;$('who').blur();void rules({supervisor:v});};$('add').onclick=()=>agents.length?edit(null):say('No agent is ready here. Connect one under Settings, Agents.');$('again').onclick=suggest;
+async function load(){const [d,s]=await Promise.all([api('/api/team'),api('/api/state')]);data=d;now={...now,chats:s.state.chats||[],projects:s.state.projects,running:s.running||{}};Office.setCast(s.state.look?.people);render();}
+(async()=>{
+  box=Chat.create($('chat'),{call:async(u,b)=>{const r=await api(u,b);await load();return r;},data:()=>now});
+  const who=async()=>{agents=await api('/api/task-agents').catch(()=>agents);};await who();setInterval(who,60e3);
+  let lost=false;const poll=async()=>{try{await load();if(lost){lost=false;say('');}}catch{lost=true;say('BlockDevStudio is not responding. Check that it is still running.');}setTimeout(poll,2000);};void poll();
+})();
+}

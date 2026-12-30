@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Team</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="live.css"><link rel="stylesheet" href="nav.css"><link rel="stylesheet" href="chat.css"><link rel="stylesheet" href="team.css"></head>
+<body><nav id="back" class="top-nav"></nav><header><h1>Team</h1></header>
+<p id="notice" role="alert" hidden></p><p id="status" class="note" role="status">Opening the team.</p>
+<main id="team" hidden>
+<section id="start"><label class="switch-line"><input id="auto" type="checkbox"><span><b>Work starts by itself</b><small id="auto-says"></small></span></label></section>
+<section id="chart"><div class="top"><h2>Who does what</h2><div class="acts"><button id="again" type="button" class="plain">Suggest a chart</button><button id="add" type="button" class="go">Add a position</button></div></div><div id="tree"></div></section>
+<div id="desk"><section id="boss"><div class="top"><h2>Supervisor</h2><label class="inline">Filled by<select id="who"></select></label></div><div id="chat"></div></section>
+<section id="planned"><h2>Plans</h2><div id="plan-list"></div></section></div>
+<div id="rules"><section id="local"><h2>Local models on this PC</h2><p class="note">These rules count for work that starts by itself. When you start a local model yourself, it starts at once.</p>
+<label>When they may work<select id="when"><option value="away">When I am away from the PC</option><option value="hours">Between two times</option><option value="either">Between two times, and when I am away</option><option value="always">Any time</option><option value="never">Only when I start them</option></select></label>
+<div id="hours"><label>From<input id="from" type="time"></label><label>Until<input id="to" type="time"></label></div>
+<label class="line"><input id="games" type="checkbox"> <span>Wait while a game or another program uses the graphics card</span></label><p id="local-now" class="note"></p></section>
+<section id="follow-box"><h2>Following up</h2><label class="line"><input id="follow" type="checkbox"> <span>The supervisor reads the results when a plan ends or a job stops, and says what comes next. This uses that agent’s plan.</span></label><label class="line"><input id="cards" type="checkbox"> <span>The supervisor also plans cards you put in the Backlog on the board. Cards that someone else wrote on are left alone.</span></label></section>
+<section id="talks"><h2>Agents asking each other</h2><div id="talk-list"></div></section></div>
+</main>
+<dialog id="edit" aria-labelledby="e-head"><form id="e-form"><div class="top"><h2 id="e-head"></h2><button id="e-close" type="button" aria-label="Close">×</button></div>
+<div class="pair"><label>Position<input id="e-title" required maxlength="60" placeholder="Such as Level designer"></label><label>Filled by<select id="e-agent"></select></label><label id="e-model-row">Model<select id="e-model"></select><input id="e-model-name" maxlength="80" placeholder="As in Settings" hidden></label><label id="e-effort-row">Effort<select id="e-effort"></select></label><label>Reports to<select id="e-boss"></select></label><label>Stand-in when it cannot start<select id="e-backup"></select></label></div>
+<fieldset><legend>Work it is for</legend><div id="e-jobs"></div></fieldset><fieldset><legend>Projects. None ticked means every project.</legend><div id="e-projects"></div></fieldset>
+<label>Anything the supervisor should know<textarea id="e-note" rows="2" maxlength="600" placeholder="Such as: knows our shaders well"></textarea></label><p id="e-error" role="alert" hidden></p>
+<div class="do"><button id="e-gone" type="button" class="plain">Remove position</button><button class="go" type="submit">Save</button></div></form></dialog>
+<script src="nav.js"></script><script src="office.js"></script><script src="markdown.js"></script><script src="attach.js"></script><script src="chat.js"></script><script src="team.js"></script></body></html>

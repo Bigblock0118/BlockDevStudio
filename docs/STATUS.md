@@ -15,6 +15,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Home | Give an agent a task, have its change checked, fixed and tested by itself, answer its questions, look through its changes, see usage left |
 | Board | Cards for you, your team and your agents, who is online, and a warning when work overlaps. Shared through the studio vault |
 | Building | Everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Every other page opens on top of it in tabs, from its room or from the shelf of tools above the building, which also opens programs on this computer. The Research room has a screen each for Steam, YouTube and TikTok. Includes Claude Code, Codex, Copilot, Gemini, Grok Build and Cursor running outside the app |
+| Team | An employment chart of the agents: who reports to whom, what work and which projects each is for. A supervisor splits goals into jobs, hands them out, sets the order and time, follows up, and advises who should do what with the least paid usage. A switch lets posted tasks and plans start by themselves, and agents ask each other. Rules say when local models may use this PC |
 | Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
 | Run and test | Play a Godot project from this computer, run its own tests or some of them, export it, and hand an error to an agent |
 | Test builds | Builds from the shared `playtest` branch: checks, a playtest report per person, save to a synced folder, take an update out or go back to an earlier build, one pull request when a build works |
@@ -37,6 +38,10 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Every project linked to GitHub gets a `playtest` branch.
 - Playtest reports are one file per person per build in the studio vault, so synced computers never write the same file. `state.me` (`id`, `name`) says who uses this computer.
 - Going back never rewrites the test branch: it adds a version on top, and keeps what came from `main`.
+- Work starts by itself only after the person switches it on once, on the Team page. It then follows the same permissions, stop points and limits as a click. Changes to a project, and changes to the chart, still wait for a person.
+- The supervisor puts quality first, then saves paid usage by giving short, clear work to free local models.
+- Local models that start by themselves follow the person's rules for this PC. One the person starts runs at once.
+- Only board cards that nobody else wrote on reach the supervisor by themselves, because text from others could steer an agent.
 - The building is the main hub: the desktop app starts there once there is a project (a setting can change that), and most tools and resources are reachable without leaving it.
 - Rooms in the building can be switched off and arranged freely. The manager's office stays on, because questions from agents arrive there.
 - Playable builds are shared through a synced folder with a section per game.
@@ -69,6 +74,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
 - File reviews with real art in a real Godot project, and reviews synced between two computers. If two people review the same file at once, the sync tool keeps both notes and the app reads only the first.
 - **Fix this error** on the Run and test page with a real agent. Play, tests, a found error and an export work with Godot 4.8 on Windows.
+- The supervisor with a real model, pausing a real local model when a person comes back to the PC, and reading a real graphics card. Stand-ins were used.
 - The board between two real computers through Syncthing, and its pull request check on the real GitHub. Two copies sharing one folder on one computer work.
 - The website tools themselves (Blockbench and the others) inside the window, installs through winget, and the file window for choosing a program. The window was tried on Linux with a stand-in website.
 - Connecting an agent to Graphify and signing in. The lines were tried with the real Claude Code and Copilot programs, without a sign-in; Gemini’s follows its documentation.
@@ -123,6 +129,9 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Only one instance may use a data folder. `storage.mjs` takes over a leftover `instance.lock` only when its process is gone or its port refuses connections. A blocked connection (a firewall, a sandbox) does not count as closed.
 - Godot prints errors on a separate stream from normal text, so in the console an error can appear a moment away from the line before it.
 - A Windows program started hidden keeps its first window hidden too, so `godot.mjs` starts the game itself without that option.
+- Work that starts by itself goes through `dispatch.mjs`. A task it starts has `auto`, and only those pause for the person. `hold` keeps a queued task back, and `wait` says why it has not started.
+- A task whose question went to a colleague has the status `waiting` with `ask.helper`. It does not need the person, so check for that wherever `waiting` means “needs you”.
+- Only games that take over a third of the graphics card's memory are noticed, and only on NVIDIA cards.
 - A new page needs a name in `NAMES` in `public/panel.js`, or its links leave the building; a test compares it with the menu. Use `goTo(address)` from `nav.js` instead of `location.href`, listen for `hashchange` when the address can name something, and for `panelshow` when the page picks up something left for it (it stays loaded behind the building).
 - Pages may be framed only by the app itself (`frame-ancestors 'self'`). Everything else stays `'none'`.
 - A new room in the building needs an entry in `office.js` (drawing, seats, what replaces it when it is off) and in `ROOMS` in `setup.mjs`. A test fails when the two lists differ. Saved arrangements pick up new rooms by themselves.

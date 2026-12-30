@@ -5,10 +5,12 @@ const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className
 const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
 const names={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Local model'};
 const starters={
+  supervisor:['Which model should do what in each project?','How can I use less of my paid plans?','Plan this for me: '],
   secretary:['What needs me right now?','What should we work on next?','Which agent has usage left?'],
   designer:['A mossy stone dungeon','A cozy bakery with a warm oven','A warehouse with dusty shelves','A stormy purple sky'],
   janitor:['Put away old finished tasks','Find loose or duplicate files','Suggest a tidier folder layout'],chat:[]};
 const about={
+  supervisor:'Tell it what you want done, or ask who should do what. It gets the chart, your project names, task titles, results and usage. It splits the work up, and gives each part to the agent that fits.',
   secretary:'Asks go to the AI you pick, with your project names, task titles, questions and usage. It suggests steps, and nothing happens until you click.',
   janitor:'Only cleans and organizes. It suggests steps, and nothing moves until you click. Nothing is deleted, and each step can be undone.',
   designer:'Describe a room style or a sky, and the agent draws it. You see each design before you keep it.',
@@ -24,17 +26,18 @@ function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
   const placeName=p=>p?.vault?data().vaults.find(v=>v.id===p.vault)?.name:p?.project?data().projects.find(v=>v.id===p.project)?.name:'';
   function cardBox(m,k){
     const b=el('div','c-card '+k.status),row=el('div','c-do');b.append(el('b','',k.label));if(k.design&&preview)b.append(preview(k));if(k.detail)b.append(el('p','',k.detail));
-    if(k.more){const d=el('details');d.append(el('summary','',k.do==='new_task'?'Read the instructions':'See the list'),el('pre','',k.more));d.ontoggle=resized;b.append(d);}
-    const act=choice=>button(({do:({new_task:'Start it',stop_task:'Stop it',clear_tasks:'Put away',move_files:'Move them',bin_files:'Put in the bin',add_style:'Keep it',add_sky:'Keep it'})[k.do]||'Do it',skip:'No thanks',undo:'Undo'})[choice],async e=>{for(const x of row.children)x.disabled=true;await tell('/api/chats/'+id+'/card',{at:m.at,card:k.id,choice});logKey='';show();},choice==='do'?'go':'quiet');
+    if(k.more){const d=el('details');d.append(el('summary','',['new_task','plan'].includes(k.do)?'Read the instructions':'See the list'),el('pre','',k.more));d.ontoggle=resized;b.append(d);}
+    const act=choice=>button(({do:({plan:'Start this plan',set_position:'Change the chart',new_task:'Start it',stop_task:'Stop it',clear_tasks:'Put away',move_files:'Move them',bin_files:'Put in the bin',add_style:'Keep it',add_sky:'Keep it'})[k.do]||'Do it',skip:'No thanks',undo:'Undo'})[choice],async e=>{for(const x of row.children)x.disabled=true;await tell('/api/chats/'+id+'/card',{at:m.at,card:k.id,choice});logKey='';show();},choice==='do'?'go':'quiet');
     if(k.status==='open')row.append(act('do'),act('skip'));else{row.append(el('span','',k.status==='skipped'?'Skipped':k.status==='busy'?'Working on it':k.result||'Done'));if(k.status==='done'&&k.undo)row.append(act('undo'));}
     b.append(row);return b;
   }
   function drawLog(c){
     const busy=c&&['running','queued'].includes(c.status),now=JSON.stringify([id,c?.messages,c?.status,c?.error,busy&&data().running?.[id]?.activity]);if(now===logKey)return;logKey=now;
     const open=new Set([...log.querySelectorAll('details[open]')].map(d=>d.dataset.k)),stay=log.scrollHeight-log.scrollTop-log.clientHeight>60&&log.childElementCount;
-    log.replaceChildren();if(!c){log.append(el('p','c-about',about[role]));const s=el('div','c-start');for(const t of starters[role])s.append(button(t,()=>send(t)));if(s.children.length)log.append(s);}
+    log.replaceChildren();if(!c){log.append(el('p','c-about',about[role]));const s=el('div','c-start');for(const t of starters[role])s.append(button(t.trim().replace(/:$/,''),()=>{if(!t.endsWith(' '))return send(t);const a=foot.querySelector('textarea');a.value=t;a.focus();}));if(s.children.length)log.append(s);}
     for(const m of c?.messages||[]){
       if(m.from==='note'){log.append(el('p','c-note',m.text));continue;}
+      if(m.from==='app'){const d=el('details','c-note');d.dataset.k=m.at;d.open=open.has(m.at);d.append(el('summary','','The app told the supervisor what happened'),el('p','',m.text));log.append(d);continue;}
       const b=el('div','c-msg '+m.from);if(m.from==='you'){b.textContent=m.text;if(m.files?.length){const keep=log.scrollHeight-log.scrollTop-log.clientHeight<60;b.append(Attach.show(c.id,m.files,()=>{if(keep)log.scrollTop=log.scrollHeight;}));}}else b.append(Markdown(m.text,plain));log.append(b);
       for(const k of m.cards||[]){const x=cardBox(m,k),d=x.querySelector('details');if(d){d.dataset.k=m.at+k.id;d.open=open.has(d.dataset.k);}log.append(x);}
       if(m.dropped)log.append(el('p','c-note',m.dropped===1?'One suggestion was left out because it is not allowed here or no longer fits.':m.dropped+' suggestions were left out because they are not allowed here or no longer fit.'));
@@ -53,13 +56,13 @@ function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
   function drawFoot(c){
     const now=JSON.stringify([id,role,!!c,c?0:data().agents,c?0:[data().vaults,data().projects.map(p=>p.id)]]);if(now===key)return;key=now;
     const had=document.activeElement===foot.querySelector('textarea'),form=el('form'),input=el('textarea'),go=el('button','go','Send'),spot=role+(c?id:'');
-    input.placeholder=role==='secretary'?'Ask the secretary':role==='janitor'?'What should be cleaned up?':role==='designer'?'Describe your style':'Write a message';input.setAttribute('aria-label','Message');input.maxLength=24000;input.value=drafts.get(spot)||'';input.oninput=()=>drafts.set(spot,input.value);
+    input.placeholder=role==='supervisor'?'What should get done?':role==='secretary'?'Ask the secretary':role==='janitor'?'What should be cleaned up?':role==='designer'?'Describe your style':'Write a message';input.setAttribute('aria-label','Message');input.maxLength=24000;input.value=drafts.get(spot)||'';input.oninput=()=>drafts.set(spot,input.value);
     input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit();}};form.onsubmit=e=>{e.preventDefault();send(input.value);};form.append(input,go);const tray=el('div');form.append(tray);files=Attach.create(tray,{area:input,fail,changed:resized,store:trays.get(spot)||(trays.set(spot,{list:[]}),trays.get(spot))});
     const row=el('div','c-row');
     if(c){row.append(el('span','',(c.provider==='ollama'?c.model:names[c.provider])+(c.place?' · '+(placeName(c.place)||'removed place'):'')));if(role!=='chat')row.append(button('New conversation',()=>{id='';key=logKey='';fail('');opened('');show();},'quiet'));}
     else{
       const l=el('label','','Agent '),s=el('select','c-agent');const can=agentsFor();can.forEach((a,i)=>s.append(new Option(a.name,String(i))));let last='';try{last=localStorage.getItem('chat-agent-'+role)||'';}catch{}const at=can.findIndex(a=>a.provider+'/'+(a.model||'')===last);if(at>0)s.value=String(at);l.append(s);if(can.length)row.append(l);else row.append(el('span','',data().agents.length?'No agent is allowed to do this. Change it in Settings, Roles and permissions.':'No agent is connected yet.'));
-      if(!['secretary','designer'].includes(role)){const p=el('label','',role==='janitor'?'Clean up ':'About '),o=el('select','c-place');o.append(new Option(role==='janitor'?'Tasks in this app':'Nothing in particular',''));for(const v of data().projects)o.append(new Option(v.name,'project:'+v.id));for(const v of data().vaults)o.append(new Option(v.name+' (vault)','vault:'+v.id));o.value=place;if(o.selectedIndex<0)o.selectedIndex=0;o.onchange=()=>place=o.value;p.append(o);row.append(p);}
+      if(!['secretary','designer','supervisor'].includes(role)){const p=el('label','',role==='janitor'?'Clean up ':'About '),o=el('select','c-place');o.append(new Option(role==='janitor'?'Tasks in this app':'Nothing in particular',''));for(const v of data().projects)o.append(new Option(v.name,'project:'+v.id));for(const v of data().vaults)o.append(new Option(v.name+' (vault)','vault:'+v.id));o.value=place;if(o.selectedIndex<0)o.selectedIndex=0;o.onchange=()=>place=o.value;p.append(o);row.append(p);}
     }
     foot.replaceChildren(form,row);if(had)input.focus({preventScroll:true});
   }
