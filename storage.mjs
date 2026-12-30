@@ -17,7 +17,9 @@ function listening(port) {
     const socket=net.connect({port,host:'127.0.0.1'});
     const done=value=>{socket.destroy();resolve(value);};
     socket.setTimeout(1000,()=>done(true)); // Unclear: treat as in use.
-    socket.once('connect',()=>done(true));socket.once('error',()=>done(false));
+    socket.once('connect',()=>done(true));
+    // Only a refused connection confirms that nothing is listening.
+    socket.once('error',e=>done(e.code!=='ECONNREFUSED'));
   });
 }
 // An instance listens on its port before it takes the lock. A lock is therefore
