@@ -100,7 +100,7 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 - **Copilot** can use your skills, and the connectors you added yourself. Its built-in GitHub and computer control ones stay off, and so do the ones a project brings along.
 - **Gemini** asks before each connector step. That part follows its documentation and has not run with the real program.
 - **Local models** get your skills only. The app hands them the instructions; they have no plugins or connectors.
-- The chat room uses no add-ons.
+- Plain chats use no add-ons.
 
 For the rest:
 - **Codex** keeps its own sandbox: commands can write only in its copy and have no internet. *By itself* is its standard for commands, and it asks you before one leaves the sandbox. With *Ask me* it asks before every command that does more than look. It cannot ask before each web search, so its web access starts as *Never*, and *Ask at the start* asks once per task.
@@ -149,7 +149,7 @@ Every page has a light and a dark mode. It follows your computer until you choos
 - **New project**: give a name and a place. It makes the folder with a README and starts Git, without a commit.
 - **Projects**: pick a folder (desktop app), paste a path, or add one of the projects found on this computer: Git folders, and Godot, Unity, Unreal and GameMaker folders that are not in Git yet. Agents need Git, so those get a **Start using Git** button, which changes no files. It looks next to the folders Claude Code and Codex already use and in common places such as Documents. Several copies of one repository are grouped, newest first. **Change folder** points a project at another copy and keeps its tasks. Removing a project never touches its folder.
 - **Agents**: each card shows whether the agent is connected. **Install** and **Sign in** open a visible terminal with the official command, and the card updates by itself. Sign-in status comes from the official CLIs; account details are not kept. An agent that uses an API key is marked as not using your subscription.
-- **Bring in your chats**: lists conversations saved by Claude Code and Codex in your home folder and copies one to the chat room. The original is only read. When you carry on, the copied words are sent to the agent as a new conversation.
+- **Bring in your chats**: lists conversations saved by Claude Code and Codex in your home folder and copies one to Chat. The original is only read. When you carry on, the copied words are sent to the agent as a new conversation.
 - **Characters**: change the manager (name, skin, hair, beard, glasses, hat, outfit, colors, desk and chair), the secretary, the janitor, and each agent's color and head.
 - **Your own designs**: describe a room style or a sky, and Claude, Codex or a local model draws it. A design is only a name, colors and rectangles. You see it before you keep it.
 - **Room labels**: every room has a standard name until you type your own, for the whole building or for one project. Clear the box to go back.
@@ -178,7 +178,7 @@ Goose, OpenCode, Qwen Code and Aider are open coding agents. Here they work with
 
 ## Gemini and Copilot
 
-Both can take tasks that read a project and report back. They cannot change files here or answer in the chat room yet.
+Both can take tasks that read a project and report back. They cannot change files here or answer in plain chats yet.
 
 - **Copilot** gets three tools: view, grep and glob. Writing, commands, web addresses and connectors are off.
 - **Gemini** runs in Antigravity's plan mode with its sandbox. Plan mode is not a hard lock, so the app also gives it a temporary copy of your last saved version, and removes the copy when the task ends. Unsaved changes are not in it. It cannot list files itself, so its instructions include the file names. Rules in your own Antigravity settings still apply, so do not set it to always proceed.
@@ -211,11 +211,21 @@ Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is 
 
 One task runs at a time, so for now at most one main agent is working. Current activity is kept in memory only.
 
-## Chat room, secretary and janitor
+## Chat
+
+One window for every agent (http://127.0.0.1:4317/chats). It uses the same tasks, permissions, stop points and limits as the rest of the app.
+
+- **Left**: every agent with its projects and its own conversations, and the office people. A number says how many things need you, a green dot that something is running.
+- **Center**: what you asked, what agents answered, and what they need: a yes or no to a step, an answer to a question, a look at a change, or a post for GitHub. The box below gives an agent new work in a project, or just talks.
+- **Right**: threads, one for each piece of work, and the files and results that came out of them. In a thread, your message goes on with that work, in the same session of the agent.
+
+Limits: you cannot write to an agent while it works. A thread is closed for new messages once its change was added, thrown away or sent. Agents running in their own windows are not in it. It was tested with a stand-in for Claude, not with real agents or on Windows.
+
+## Plain chats, secretary and janitor
 
 All three are conversations with Claude, Codex or a local model, and they share the one-at-a-time queue with tasks.
 
-- **Chat room** (http://127.0.0.1:4317/chats): plain chats without a project. They run in an empty folder. Claude gets no tools; Codex keeps its read-only sandbox, which can still read files on this computer. You can also start a chat about one project or vault, which the agent can read.
+- **Plain chats** (**+ New conversation** in Chat): no project. They run in an empty folder. Claude gets no tools; Codex keeps its read-only sandbox, which can still read files on this computer. You can also start a chat about one project or vault, which the agent can read.
 - **Secretary**: gets project and vault names, task titles, statuses, questions and usage with each message, not prompts, answers or paths. It also gets the list of agents and models that may take tasks. It passes your prompt on to any of them, also for work that changes files in a copy, and your answer to an agent that waits for one. It can suggest running, retrying, stopping or dismissing a task too. **Start right away when I name the agent** (off at first) sends what you told it to pass on without a click, but only if your last message names that agent. The same permission, stop point and limit checks apply. Work that changes your real files at once always waits for a click.
 - **Janitor**: can only suggest putting away finished tasks, moving files to another folder, or moving files to a bin folder. In a project it refuses files that Git tracks. It refuses moves that would break links in a vault. It never deletes or overwrites, and each step has **Undo**.
 

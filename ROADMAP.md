@@ -55,7 +55,9 @@
 - [x] The building as the hub: a shelf of tools, every page in a tab on top of it, and rooms for the board, testing and add-ons.
 - [x] Vaults page: pictures, videos, notes and sounds, read-only.
 - [x] Give tasks from the building, and have the secretary pass prompts and answers on to any agent.
-- [x] Chat room, a secretary that suggests task steps, and a janitor limited to cleanup.
+- [x] One chat for every agent: prompts, replies, approvals, threads and results in one window. Tested with a stand-in only.
+- [ ] Write to an agent while it is working.
+- [x] Plain chats, a secretary that suggests task steps, and a janitor limited to cleanup.
 - [x] Widescreen layouts for every page, and a desktop window that remembers its size and place.
 - [x] Character options, new projects, and copying in saved Claude Code and Codex chats.
 - [x] Ask an agent to design a room style or sky.
@@ -86,7 +88,7 @@
 - [ ] Studio page: make images, audio and video with connected tools, with the cost shown first.
 - [x] Add-ons in tasks: skills and connectors for Codex, Copilot and Gemini, skills for local models.
 - [x] Ollama models on other computers of yours, with the setup steps in the app.
-- [ ] Connectors for local models, and add-ons in the chat room.
+- [ ] Connectors for local models, and add-ons in plain chats.
 - [x] Game tools page: website tools inside the window that save into the library, one-press installs, your own programs and websites.
 - [x] Connect agents to Graphify, a map of the code.
 - [ ] Shared vault plus a vault per project, with read access per agent; talk between projects.

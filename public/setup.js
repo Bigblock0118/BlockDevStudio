@@ -47,7 +47,7 @@ let pastShown=12;
 function pastList(){
   if(!past)return;const q=$('h-filter').value.trim().toLowerCase(),list=past.filter(h=>!q||(h.title+' '+h.cwd+' '+h.project).toLowerCase().includes(q));
   $('h-list').replaceChildren(...list.slice(0,pastShown).map(h=>{const r=el('div','hit past'),face=el('canvas'),w=el('div');Office.portrait(face,h.provider);face.setAttribute('aria-hidden','true');w.append(el('b','',h.title),el('small','',[h.project||baseName(h.cwd||''),new Date(h.updated).toLocaleDateString([],{month:'short',day:'numeric',year:'numeric'})].filter(Boolean).join(' · ')));
-    let end;if(h.here)end=el('span','note','In the chat room');else end=button('Bring in',async()=>{end.disabled=true;const x=await go('/api/history/bring',{id:h.id});if(x?.id){if(!window.SetupSample)goTo('/chats#'+x.id);else{h.here=true;pastList();}}else end.disabled=false;});r.append(face,w,end);return r;}));
+    let end;if(h.here)end=el('span','note','In Chat');else end=button('Bring in',async()=>{end.disabled=true;const x=await go('/api/history/bring',{id:h.id});if(x?.id){if(!window.SetupSample)goTo('/chats#'+x.id);else{h.here=true;pastList();}}else end.disabled=false;});r.append(face,w,end);return r;}));
   if(!list.length)$('h-list').append(el('p','note',q?'Nothing matches.':'No saved chats found.'));if(list.length>pastShown)$('h-list').append(button('Show more',()=>{pastShown+=30;pastList();},'more'));
 }
 $('h-filter').oninput=pastList;
@@ -96,7 +96,7 @@ $('m-form').onsubmit=async e=>{
   e.preventDefault();const name=$('m-name').value.trim(),address=$('m-address').value.trim(),b=e.submitter||$('m-form').querySelector('button');
   if(!confirm('Connect to '+name+' at '+address+'? When you pick one of its models, your words and what it reads in the project go to that computer over your network, without encryption. Use only a computer you trust.'))return;
   b.disabled=true;$('m-said').textContent='Looking for Ollama there.';
-  try{const m=await api('/api/machines',{name,address,confirm:true});$('m-form').reset();$('m-said').textContent=m.name+' is connected. '+(m.models.length?'Pick its models under Agent on the home page or in the chat room.':'It has no models yet. Download one for it under Toolbox, Get more, Models.');}catch(x){$('m-said').textContent=x.message;}
+  try{const m=await api('/api/machines',{name,address,confirm:true});$('m-form').reset();$('m-said').textContent=m.name+' is connected. '+(m.models.length?'Pick its models under Agent on the home page or in Chat.':'It has no models yet. Download one for it under Toolbox, Get more, Models.');}catch(x){$('m-said').textContent=x.message;}
   b.disabled=false;othersWas='';await seeOthers();await check();
 };
 // ---- The person's own settings for each agent.
@@ -118,7 +118,7 @@ function controlsFor(a){
   if(about)box.append(el('small','',about));return box;
 }
 // ---- Who may do what: one row for each permission or project, one column for each agent.
-const jobs=[['What it may do',[['task','Take tasks and read the project'],['edit','Change files, in its own copy'],['check','Check another agent’s changes'],['notes','Get your shared notes']]],['Who it may be',[['chat','Talk in the chat room'],['supervisor','The supervisor'],['secretary','The secretary'],['designer','The building designer'],['janitor','The janitor, cleanup only']]]];
+const jobs=[['What it may do',[['task','Take tasks and read the project'],['edit','Change files, in its own copy'],['check','Check another agent’s changes'],['notes','Get your shared notes']]],['Who it may be',[['chat','Talk in plain chats'],['supervisor','The supervisor'],['secretary','The secretary'],['designer','The building designer'],['janitor','The janitor, cleanup only']]]];
 function roles(){
   if(!setup||!controls)return;const at=document.activeElement?.dataset?.key,list=setup.agents.filter(a=>a.runs&&a.state!=='missing'),box=$('role-table'),scroll=box.scrollLeft;
   if(!list.length){box.replaceChildren(el('p','note','Connect an agent first. Then you can choose what it may do.'));return;}

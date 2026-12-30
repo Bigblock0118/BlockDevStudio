@@ -339,7 +339,7 @@ const merging=new Map();
 function inTurn(root,fn){const mine=(merging.get(root)||Promise.resolve()).catch(()=>{}).then(fn);merging.set(root,mine);return mine.finally(()=>{if(merging.get(root)===mine)merging.delete(root);});}
 const choices=()=>offers(undefined,localModels);
 const NAMES={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',grok:'Grok',...LOCALS},nameFor=id=>NAMES[id]||'Your local model',reviewer=id=>['gemini','copilot','grok'].includes(id);
-const recordWork=(git,task)=>record(git,task.work,{who:nameFor(task.provider),title:task.title});
+async function recordWork(git,task){const w=task.work;await record(git,w,{who:nameFor(task.provider),title:task.title});w.names=w.files?(await changedFiles(git,w).catch(()=>[])).slice(0,60).map(f=>f.path):[];}
 // A copy left behind by a stopped task: keep it when it holds changes, tidy it away when it does not.
 async function settle(task){await withCopy(task,async git=>{await recordWork(git,task);if(!task.work.files)await closeWork(git,task,'none');});await save();}
 async function closeWork(git,task,state){await dropCopy(git,task.work);if(state!=='added')await dropBranch(git,task.work);task.work.state=state;}
@@ -684,7 +684,7 @@ async function executeTask(task,project,exe,controller,resume){
     if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:(online?rules+'\n\n':'')+(dispatch.team().auto&&!task.checkOf&&!task.pull&&!task.colleague?colleagueRules(dispatch.team(),task.position)+'\n\n':'')+(shared?.text||'')+(facts?facts+'\n\n':''),dirs:shared?.dirs||[]});
     if(controller.signal.aborted)ended='cancelled';
     else{
-      if(resume)(task.talk||=[]).push({question:task.ask.question,answer:task.reply,at:now(),...(task.replyFiles?.length?{files:task.replyFiles}:{}),...(task.ask.by||task.ask.helper?{by:task.ask.by||task.ask.who}:{})});
+      if(resume)(task.talk||=[]).push({...exchange(task),...(task.replyFiles?.length?{files:task.replyFiles}:{}),...(task.ask.by||task.ask.helper?{by:task.ask.by||task.ask.who}:{})});
       delete task.reply;delete task.replyFiles;delete task.ask;
       const ask=isSession(task.session)?parseAsk(task.answer):null;
       if(ask){task.ask={...ask,at:now()};ended='waiting';append(task,await dispatch.askColleague(task,task.ask)?'Asked '+task.ask.who+'.\n':'Waiting for your answer.\n');}else ended='completed';
@@ -710,7 +710,11 @@ async function executeTask(task,project,exe,controller,resume){
 }
 // ---- Handing a change on by itself: check, fix, check again, tests. flow.mjs decides, this part does it.
 // Without its report, a change that was sent back is simply one to look at again.
-function unsend(task){if(task.ask?.by){task.status='review';delete task.ask;delete task.reply;}else task.status='waiting';}
+function unsend(task){
+  if(task.ask?.by){task.status='review';delete task.ask;delete task.reply;}
+  else if(task.ask?.after){task.status='failed';task.finishedAt=now();append(task,'Your last message was not sent yet. Try again sends it.\n');} // Your words stay with the task.
+  else task.status='waiting';
+}
 function stopFlow(task,why,state='stopped'){const f=task.flow;f.state=state;f.why=why;delete f.checkId;if(state!=='off')note(f,'',why);}
 // Takes a check that has not started out of the line.
 function dropCheck(task){const id=task.flow?.checkId;if(id)state.tasks=state.tasks.filter(t=>t.id!==id||t.status!=='queued');}
@@ -859,6 +863,37 @@ async function makeTask(b){
   if(b.card!==undefined){const p=boardProject(b.projectId);if(!(await readBoard(boardOf(p),state.me?.id,boardCopy(p))).cards.some(c=>c.id===b.card))throw error('That card is no longer on the board.',404);task.card=b.card;}
   const bar=taskBar(task);if(bar)throw error(bar,403);const files=await claim(filesDir,b.files,task.id);if(files.length)task.files=files;state.tasks.unshift(task);await save();dispatch.kick(8500);return task;
 }
+// One exchange for the record: what the agent had said before, what it asked and what it was told.
+const exchange=t=>({question:t.ask.question,answer:t.reply,at:now(),asked:t.ask.done||t.ask.at,answered:t.answeredAt,...(t.ask.context?{before:t.ask.context.slice(0,20000)}:{}),...(t.ask.more?{more:true}:{})});
+// The person writes to an agent about a task it was given: an answer, a wish for its change, or a next message.
+const ENDED=['review','completed','cancelled','failed','interrupted'];
+async function sayTo(task,b){
+  if(task.status==='waiting')return answerTask(task,b);
+  if(['running','cancelling','answered','queued'].includes(task.status))throw error(task.status==='queued'?'This has not started yet. Start it first.':'The agent is still working on this. Write when it is done, or stop it.',409);
+  if(task.work?.state==='review')return askMore(task,b);return follow(task,b);
+}
+// A change that waits for a look goes back to its agent with the person's words.
+async function askMore(task,b){
+  const w=task.work,text=textField(b.text,8000);if(!isSession(task.session))throw error('This conversation cannot be continued.',409);if(holding.has(task.id)||inUse(task.id))throw error('Another step on this change is still running.',409);if(!ENDED.includes(task.status))throw error('The agent is not done yet.',409);
+  const files=await claim(filesDir,b.files,task.id,allFiles(task));if(w.state!=='review'||holding.has(task.id)||!ENDED.includes(task.status))throw error('That change is no longer waiting.',409);
+  const was=task.status,f=task.flow,flowWas=f&&{...f};task.replyFiles=files;task.ask={question:'The person looked at your change and wants something different.',options:[],context:String(task.answer||'').slice(0,20000),at:now(),done:task.finishedAt,more:true};task.reply=text;task.answeredAt=now();task.status='answered';
+  if(f&&f.state!=='off'){f.state='fix';f.round=0;delete f.why;delete f.sentHead;note(f,'You','Asked for something different');}
+  await sendOn(task,()=>{task.status=was;delete task.ask;delete task.reply;if(flowWas)task.flow=flowWas;});
+}
+// Goes on with a finished task in the same conversation. It starts through the same door as a click, so every permission and limit is checked again.
+async function follow(task,b){
+  const text=textField(b.text,8000),can=()=>{
+    if(!ENDED.includes(task.status))throw error('The agent is not done yet.',409);
+    if(task.checkOf||task.colleague||task.pull)throw error('This was a step of the app’s own. Give the agent a new task instead.',409);
+    if(task.edit&&task.work&&task.work.state!=='none')throw error('This change is already decided on. Give the agent a new task for what comes next.',409);
+    if(!isSession(task.session))throw error('This conversation cannot be continued. Give the agent a new task instead.',409);};can();
+  const files=await claim(filesDir,b.files,task.id,allFiles(task));can();
+  const was={status:task.status,ask:task.ask,reply:task.reply,replyFiles:task.replyFiles,talk:task.talk,answeredAt:task.answeredAt,auto:task.auto,dismissed:task.dismissed};
+  if(task.ask?.more&&task.reply)task.talk=[...(task.talk||[]),{...exchange(task),...(task.replyFiles?.length?{files:task.replyFiles}:{})}]; // An earlier message that was cut off stays in the record.
+  task.ask={question:'The person read what you said last and goes on.',options:[],context:String(task.answer||(was.ask?.more?'':was.ask?.context)||'').slice(0,20000),at:now(),done:task.finishedAt,more:true,after:true};
+  task.reply=text;task.replyFiles=files;task.answeredAt=now();delete task.dismissed;delete task.auto;task.status='answered';
+  await sendOn(task,()=>{for(const [k,v] of Object.entries(was))if(v===undefined)delete task[k];else task[k]=v;});
+}
 // Gives a waiting agent its answer, and lets it go on.
 async function answerTask(task,b){
   const text=textField(b.text,8000),need=()=>{if(task.status!=='waiting'||!task.ask)throw error('This agent is not waiting for an answer',409);};need();
@@ -912,7 +947,7 @@ async function doStep(chat,card){
     if(card.do==='new_task'){
       if(!state.projects.some(p=>p.id===card.projectId))throw error('That project is no longer listed.',409);
       const real=card.edit&&card.provider==='ollama'&&everyFile(card.model);if(!!real!==!!card.real)throw error('What that model may change was switched since, so nothing was started. Ask the secretary again.',409);
-      const t=await makeTask({title:card.title,prompt:card.prompt,projectId:card.projectId,provider:card.provider,model:card.model,edit:card.edit});
+      const t=await makeTask({title:card.title,prompt:card.prompt,projectId:card.projectId,provider:card.provider,model:card.model,edit:card.edit});t.via='secretary';
       try{return await startOrLine(t)?'Started.':'Added. It starts when the current agent is done.';}catch(e){return 'Added to the queue, but it did not start: '+e.message;}
     }
     if(card.do==='answer_task'){need('waiting');if(task.ask?.at!==card.askedAt||task.ask.helper)throw error('That agent has another question now, so nothing was sent.',409);await answerTask(task,{text:card.text});return 'Passed on.';}
@@ -945,7 +980,7 @@ async function undoStep(chat,card){
   delete card.undo;return 'Put back.';
 }
 const TOOLS_PAGE={'/tools':['tools.html','text/html; charset=utf-8'],'/tools.css':['tools.css','text/css; charset=utf-8'],'/tools.js':['tools.js','text/javascript; charset=utf-8']};
-const staticRoutes={'/pulls':['pulls.html','text/html; charset=utf-8'],'/pulls.css':['pulls.css','text/css; charset=utf-8'],'/pulls.js':['pulls.js','text/javascript; charset=utf-8'],'/search.js':['search.js','text/javascript; charset=utf-8'],'/search.css':['search.css','text/css; charset=utf-8'],'/flow.js':['flow.js','text/javascript; charset=utf-8'],'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/attach.js':['attach.js','text/javascript; charset=utf-8'],'/steps.js':['steps.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
+const staticRoutes={'/pulls':['pulls.html','text/html; charset=utf-8'],'/pulls.css':['pulls.css','text/css; charset=utf-8'],'/pulls.js':['pulls.js','text/javascript; charset=utf-8'],'/search.js':['search.js','text/javascript; charset=utf-8'],'/search.css':['search.css','text/css; charset=utf-8'],'/stream.js':['stream.js','text/javascript; charset=utf-8'],'/changes.css':['changes.css','text/css; charset=utf-8'],'/flow.js':['flow.js','text/javascript; charset=utf-8'],'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/attach.js':['attach.js','text/javascript; charset=utf-8'],'/steps.js':['steps.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 Object.assign(staticRoutes,TOOLS_PAGE);
 Object.assign(staticRoutes,{'/godot':['godot.html','text/html; charset=utf-8'],'/godot.css':['godot.css','text/css; charset=utf-8'],'/godot.js':['godot.js','text/javascript; charset=utf-8']});
 for(const [name,type] of [['team.js','text/javascript'],['team.css','text/css']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];Object.assign(staticRoutes,{'/team':['team.html','text/html; charset=utf-8']});
@@ -1299,11 +1334,7 @@ const server=http.createServer(async(req,res)=>{
       if(req.method==='POST'&&what){
         const b=await body(req);if(what==='stop'){trials.get(task.id)?.abort();return json(res,200,{ok:true});}
         if(what==='more'){
-          need('review');const text=textField(b.text,8000);if(!isSession(task.session))throw error('This conversation cannot be continued.',409);if(holding.has(task.id)||inUse(task.id))throw error('Another step on this change is still running.',409);if(!['review','completed','cancelled','failed','interrupted'].includes(task.status))throw error('The agent is not done yet.',409);
-          const files=await claim(filesDir,b.files,task.id,allFiles(task));if(w.state!=='review'||holding.has(task.id)||!['review','completed','cancelled','failed','interrupted'].includes(task.status))throw error('That change is no longer waiting.',409);
-          const was=task.status,f=task.flow,flowWas=f&&{...f};task.replyFiles=files;task.ask={question:'The person looked at your change and wants something different.',options:[],context:'',at:now()};task.reply=text;task.answeredAt=now();task.status='answered';
-          if(f&&f.state!=='off'){f.state='fix';f.round=0;delete f.why;delete f.sentHead;note(f,'You','Asked for something different');}
-          await sendOn(task,()=>{task.status=was;delete task.ask;delete task.reply;if(flowWas)task.flow=flowWas;});
+          need('review');await askMore(task,b);
           return json(res,200,{ok:true});
         }
         // Stops the handoff, or starts it again from a new check. A check that is at work now still finishes.
@@ -1399,7 +1430,7 @@ const server=http.createServer(async(req,res)=>{
       const raw=textField((await body(req)).path,2000).replace(/^"|"$/g,'');let file;try{file=await realpath(raw);if(!path.isAbsolute(raw)||!(await stat(file)).isFile())throw Error();}catch{throw error('That file was not found on this computer.');}
       if(!/^godot/i.test(path.basename(file))||!nativeExecutable(file))throw error('Choose the Godot program itself.');state.godot=file;await save();return json(res,200,{ok:true});
     }
-    if(req.method==='POST'&&/^\/api\/tasks\/[^/]+\/(run|cancel|delete|answer|retry|dismiss|keep)$/.test(route)){
+    if(req.method==='POST'&&/^\/api\/tasks\/[^/]+\/(run|cancel|delete|answer|say|retry|dismiss|keep)$/.test(route)){
       const [, , , id, action]=route.split('/'),task=state.tasks.find(t=>t.id===id);if(!task)throw error('Task not found',404);
       if(action==='run'){const b=await body(req);if(b.confirm!==true)throw error('Confirm execution first.');if(task.status!=='queued')throw error('Only queued tasks can run',409);delete task.auto;await startOrLine(task);}
       if(action==='keep'){
@@ -1409,6 +1440,7 @@ const server=http.createServer(async(req,res)=>{
       if(action==='answer'){
         await answerTask(task,await body(req));
       }
+      if(action==='say')await sayTo(task,await body(req));
       if(action==='retry'){const b=await body(req);if(b.confirm!==true)throw error('Confirm execution first.');if(task.status!=='failed')throw error('Only failed tasks can be tried again',409);delete task.auto;await startTask(task);}
       if(action==='dismiss'){if(task.status!=='failed')throw error('Only failed tasks can be dismissed',409);task.dismissed=true;await save();}
       if(action==='cancel'){

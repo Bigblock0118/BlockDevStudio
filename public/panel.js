@@ -3,7 +3,7 @@
 window.Panel=(()=>{
   const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
   const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
-  const NAMES={'/':'Tasks','/board':'Board','/team':'Team','/chats':'Chat room','/godot':'Run and test','/builds':'Test builds','/pulls':'Pull requests','/vault':'Vaults','/studio':'Studio','/research':'Research','/tools':'Toolbox','/toolbox':'Add-ons','/more':'Get more','/settings':'Settings','/guide':'Guide'};
+  const NAMES={'/':'Tasks','/board':'Board','/team':'Team','/chats':'Chat','/godot':'Run and test','/builds':'Test builds','/pulls':'Pull requests','/vault':'Vaults','/studio':'Studio','/research':'Research','/tools':'Toolbox','/toolbox':'Add-ons','/more':'Get more','/settings':'Settings','/guide':'Guide'};
   const pathOf=url=>{const p=new URL(url,location.href).pathname;return p==='/setup'?'/settings':p;},isBuilding=url=>pathOf(url)==='/live';
   const box=document.getElementById('panel'),bar=el('div','p-bar'),list=el('div','p-tabs'),hold=el('div','p-pages'),tabs=new Map();let now='';
   const full=el('a','p-full','Open full page'),shut=button('×',()=>box.close(),'p-shut');shut.setAttribute('aria-label','Back to the building');shut.title='Back to the building';list.setAttribute('role','group');list.setAttribute('aria-label','Open pages');bar.append(list,full,shut);box.append(bar,hold);

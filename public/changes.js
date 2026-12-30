@@ -8,7 +8,7 @@ function fileBox(t,f){
   const key=t.id+f.path,fill=()=>{if(d.children.length>1)return;const p=el('div','diff');p.tabIndex=0;for(const l of f.diff.replace(/\n$/,'').split('\n'))p.append(el('span',l[0]==='+'?'in':l[0]==='-'?'gone':l[0]==='@'||l[0]==='\\'?'at':'',l||' '));if(!f.diff)p.append(el('span','at',f.added===null?'A picture or other file. Open it in the copy to see it.':f.cut?'Too long to show here.':'Nothing to show, only the file itself or its settings changed.'));else if(f.cut)p.append(el('span','at','The rest is too long to show here.'));d.append(p);};
   d.ontoggle=()=>{opened.set(key,d.open);if(d.open)fill();};if(opened.get(key)){fill();d.open=true;}return d;
 }
-function show(t,{api,load,say,checks,names,open,md,project,confirm}){
+function show(t,{api,load,say,checks,names,open,md,project,confirm,typed}){
   const box=el('div','changes'),url='/api/tasks/'+t.id+'/changes',w=t.work;if(w.state==='sent'){box.append(el('p','note','Its repair is on GitHub, in pull request '+t.pull?.number+'.'));return box;}
   if(['none','discarded'].includes(w.state)){box.append(el('p','note',w.state==='none'?'It changed no files.':'You threw its changes away. Your project was not touched.'));return box;}
   const place=project?.name||'your project',err=el('p','flag');err.setAttribute('role','alert');err.hidden=true;box.append(el('h3','',w.state==='added'?'Added to '+place:'What it changed'));
@@ -36,7 +36,7 @@ function show(t,{api,load,say,checks,names,open,md,project,confirm}){
     }
     parts.push(row);
     if(d.trial==='godot'&&!d.trialReady){const f=el('form'),l=el('label','note','To check that the game starts, tell BlockDevStudio where Godot is'),i=el('input'),b=el('button','','Save');i.placeholder='C:\\Godot\\Godot_v4_console.exe';i.required=true;l.append(i);f.append(l,b);f.onsubmit=async e=>{e.preventDefault();try{await api('/api/godot',{path:i.value.trim()});await get();}catch(x){err.textContent=x.message;err.hidden=false;}};parts.push(f);}
-    if(!d.trying&&!busy&&t.session){const f=el('form'),l=el('label','note','Want something different?'),i=el('textarea'),b=el('button','','Send back to '+names[t.provider]);i.rows=2;i.maxLength=8000;i.value=drafts.get(t.id)||'';i.oninput=()=>drafts.set(t.id,i.value);l.append(i);const tray=el('div');f.append(l,tray,b);const fail=m=>{err.textContent=m||'';err.hidden=!m;},add=Attach.create(tray,{area:i,fail,store:trays.get(t.id)||(trays.set(t.id,{list:[]}),trays.get(t.id))});f.onsubmit=e=>{e.preventDefault();if(add.busy)return fail('A file is still being added. Try again in a moment.');if(i.value.trim())act('more',{text:i.value.trim(),files:add.ids});};parts.push(f);}
+    if(!d.trying&&!busy&&t.session&&!typed){const f=el('form'),l=el('label','note','Want something different?'),i=el('textarea'),b=el('button','','Send back to '+names[t.provider]);i.rows=2;i.maxLength=8000;i.value=drafts.get(t.id)||'';i.oninput=()=>drafts.set(t.id,i.value);l.append(i);const tray=el('div');f.append(l,tray,b);const fail=m=>{err.textContent=m||'';err.hidden=!m;},add=Attach.create(tray,{area:i,fail,store:trays.get(t.id)||(trays.set(t.id,{list:[]}),trays.get(t.id))});f.onsubmit=e=>{e.preventDefault();if(add.busy)return fail('A file is still being added. Try again in a moment.');if(i.value.trim())act('more',{text:i.value.trim(),files:add.ids});};parts.push(f);}
     body.replaceChildren(...parts);
   };
   const get=async()=>{try{const d=await api(url);seen={key:t.id+w.head+w.state,data:d};draw(d);}catch(e){body.replaceChildren(el('p','note',e.message));}};
