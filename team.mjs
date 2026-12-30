@@ -37,9 +37,10 @@ export function dropPosition(team,id){
   return {...team,supervisor:team.supervisor===id?'':team.supervisor,positions:team.positions.filter(p=>p!==gone).map(p=>({...p,boss:p.boss===id?gone.boss:p.boss,backup:p.backup===id?'':p.backup}))};
 }
 // A first chart from the agents that are connected. The person changes it from there.
-export function suggestTeam(agents,newId){
+// Which local model to use is theirs to pick, so one is on it only when it was on the chart before (`kept`).
+export function suggestTeam(agents,newId,kept=''){
   const have=id=>agents.find(a=>a.provider===id),out=[],put=(title,a,jobs,boss,note='')=>{const p={id:newId(),title,agent:a.provider,model:a.model||'',effort:'',boss,jobs,projects:[],note,backup:''};out.push(p);return p;};
-  const local=agents.filter(a=>a.provider==='ollama'&&a.tools)[0]||have('ollama'),head=have('claude')||have('codex')||have('copilot')||have('gemini')||local;if(!head)return blankTeam();
+  const local=kept?agents.find(a=>a.provider==='ollama'&&a.model===kept):undefined,head=have('claude')||have('codex')||have('copilot')||have('gemini')||local;if(!head)return blankTeam();
   const top=put('Supervisor',head,['plan'],'','Splits up goals, hands out the work and follows up.');let lead=null,second=null;
   if(have('claude'))lead=put('Lead programmer',have('claude'),['build','fix'],top.id);
   if(have('codex'))second=put(lead?'Programmer and checker':'Lead programmer',have('codex'),lead?['fix','test','check']:['build','fix','test'],lead?.id||top.id);

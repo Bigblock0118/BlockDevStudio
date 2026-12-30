@@ -6,6 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {APP_SERVER} from './codex-app.mjs';
+import {claude} from './stand-in-claude.mjs';
 import {parseSteps} from '../staff.mjs';
 import {addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryOut} from '../changes.mjs';
 import {editArgs,reviewArgs} from '../claude.mjs';
@@ -99,7 +100,7 @@ test('a try-out uses fixed commands and hands over no keys',async()=>{
 });
 async function startTestServer(t,tmp,bin){
     const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const url='http://127.0.0.1:'+port;
-    const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,LOCALAPPDATA:tmp,USERPROFILE:tmp,HOME:tmp,CODEX_HOME:tmp,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(tmp,'data'),PATH:bin+path.delimiter+process.env.PATH},stdio:['ignore','pipe','inherit']});t.after(async()=>{if(child&&child.exitCode===null){child.kill();await new Promise(r=>child.once('close',r));}});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
+    const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(CLAUDE|ANTHROPIC)/i.test(k))),LOCALAPPDATA:tmp,USERPROFILE:tmp,HOME:tmp,CODEX_HOME:tmp,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(tmp,'data'),PATH:bin+path.delimiter+process.env.PATH},stdio:['ignore','pipe','inherit']});t.after(async()=>{if(child&&child.exitCode===null){child.kill();await new Promise(r=>child.once('close',r));}});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
     const {token}=await (await fetch(url+'/api/bootstrap')).json(),call=async(route,b,headers={})=>{const r=await fetch(url+route,{method:b?'POST':'GET',headers:{...headers,'X-Forge-Token':token,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return {status:r.status,...await r.json()};};
     const find=async id=>(await call('/api/state')).state.tasks.find(t=>t.id===id),until=async(id,want)=>{let t;for(let i=0;i<80;i++){t=await find(id);if(t.status===want)return t;await new Promise(r=>setTimeout(r,100));}assert.fail(t.status+': '+t.log);};
     return {call,until,url};
@@ -167,6 +168,25 @@ let p='';process.stdin.on('data',c=>p+=c).on('end',async()=>{if(p.includes('stop
     assert.equal((await of('aaaa1111-1')).work.state,'review');assert.equal(g('rev-parse','HEAD'),start);
     assert.equal((await hand('bbbb2222-2',{on:true,confirm:true,set})).status,200);
     const done=await until('bbbb2222-2','completed');assert.equal(done.flow.state,'done');assert.equal(done.work.check.ok,true);assert.equal(done.autoAdds.length,1);assert.equal(await there(path.join(dir,'added.txt')),true);assert.equal(await there(path.join(dir,'stopped.txt')),false);
+  }finally{t.after(()=>rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200}));}
+});
+test('work that the Team page starts is added by itself only where that is on, and never when it changes what steers agents',{skip:process.platform==='win32',timeout:60000},async t=>{
+  const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-team-add-'))),bin=path.join(tmp,'bin'),data=path.join(tmp,'data');
+  try{
+    const {dir,g}=await repo(tmp),other=path.join(tmp,'other');execFileSync('git',['clone','-q',dir,other]);await mkdir(bin);await mkdir(data);const start=g('rev-parse','HEAD');
+    await writeFile(path.join(bin,'codex'),`#!${process.execPath}
+${APP_SERVER}let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{const f=p.includes('WRITERULES')?'AGENTS.md':'doors.txt';require('fs').writeFileSync(f,'x');
+console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-8333-444455556666'}));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Built'}}));});`,{mode:0o755});
+    await writeFile(path.join(bin,'claude'),claude(process.execPath).replaceAll('First answer.','Looks good'),{mode:0o755});
+    const place=(id,agent,jobs)=>({id,title:id,agent,model:'',effort:'',jobs,projects:[],reports:'',backup:''}),job=(n,projectId,prompt,after=[])=>({n,id:'job-'+n,title:'Job '+n,projectId,position:'maker',check:'checker',prompt,edit:true,after,when:'now',state:'waiting',why:''});
+    await writeFile(path.join(data,'state.json'),JSON.stringify({projects:[{id:'game',name:'Game',path:dir,autoAdd:true},{id:'other',name:'Other',path:other}],tasks:[],team:{auto:true,positions:[place('maker','codex',['edit']),place('checker','claude',['check'])]},
+      plans:[{id:'plan',name:'Doors',by:'you',createdAt:new Date().toISOString(),reports:0,jobs:[job(1,'game','WRITEDOORS'),job(2,'game','WRITERULES',[1]),job(3,'other','WRITEDOORS')]}]}));
+    const {call}=await startTestServer(t,tmp,bin);let s,jobs;const task=n=>s.tasks.find(t=>t.id===jobs[n-1].taskId);
+    for(let i=0;i<400;i++){s=(await call('/api/state')).state;jobs=s.plans[0].jobs;if(['done','ask','stopped'].includes(task(2)?.flow?.state)&&!/^(Waiting|$)/.test(task(2).work.autoReason||'')&&['done','ask','stopped'].includes(task(3)?.flow?.state))break;await new Promise(r=>setTimeout(r,100));}
+    const why=JSON.stringify(jobs.map((j,i)=>[j,task(i+1)?.flow,task(i+1)?.work,task(i+1)?.log?.slice(-300)]));
+    assert.equal(task(1)?.work?.state,'added',why);assert.equal(task(1).auto,true);assert.equal(task(1).autoAdds[0].checker,'claude');assert.equal(await there(path.join(dir,'doors.txt')),true);
+    assert.equal(task(2)?.status,'review',why);assert.match(task(2).work.autoReason,/steer agents/);assert.equal(await there(path.join(dir,'AGENTS.md')),false);assert.equal(g('rev-list','--count','--first-parent',start+'..HEAD'),'1');
+    assert.equal(task(3)?.status,'review',why);assert.equal(task(3).autoAdds,undefined);assert.equal(await there(path.join(other,'doors.txt')),false);
   }finally{t.after(()=>rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200}));}
 });
 test('the app runs an edit task in a copy, takes feedback, and adds or throws away',async t=>{

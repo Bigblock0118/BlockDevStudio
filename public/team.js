@@ -25,6 +25,8 @@ function tree(){
   const you=el('div','post you'),c=el('canvas'),top=el('ul'),li=el('li');Office.personPortrait(c,'manager');c.setAttribute('aria-hidden','true');you.append(c,el('b','',data.me||'You'),el('span','by','You decide'));li.append(you);const rest=below('');if(rest)li.append(rest);top.append(li);
   if(!data.team.positions.length){const p=el('p','note','Nobody is on the chart yet. Start with a suggestion made from the agents you have connected, then change it as you like.');$('tree').replaceChildren(p,button('Suggest a chart',suggest,'go'));return;}
   $('tree').replaceChildren(top);const missing=agents.filter(a=>!data.team.positions.some(p=>p.agent===a.provider&&(a.provider!=='ollama'||p.model===a.model)));
+  const gone=data.team.positions.filter(p=>/ is not (installed|in Ollama)/.test(data.now[p.id]||''));
+  if(gone.length){const n=el('p','note',(gone.length>1?'These positions have':gone[0].title+' has')+' an agent that is not on this PC'+(gone.length>1?': '+gone.map(p=>p.title).join(', '):'')+'. Choose the position to give it to another agent, or '),a=el('a','','add the agent in Settings');a.href='/settings#agents';n.append(a,'.');$('tree').append(n);}
   if(missing.length){const n=el('p','note','Not on the chart: '+missing.map(a=>a.provider==='ollama'?a.model:names[a.provider]||a.name||a.provider).join(', ')+'.');$('tree').append(n);}
 }
 async function suggest(){if(data.team.positions.length&&!confirm('Replace the chart with a new suggestion? Your own positions are removed.'))return;await change('/api/team',{do:'suggest',confirm:true});}
@@ -40,7 +42,7 @@ function edit(p){
 }
 function models(model='',effort=''){
   const [who]=$('e-agent').value.split('|'),k=agents.find(a=>a.provider===who)?.offered;$('e-model-row').hidden=!k||!k.models.length&&!k.typed;$('e-model').hidden=!!k?.typed;$('e-model-name').hidden=!k?.typed;$('e-model-name').value=k?.typed?model:'';
-  pick($('e-model'),[['','As in Settings'],...(k?.models||[]).map(m=>[m.id,m.name])],model);const list=k?k.effortNeedsModel&&!model?[]:k.models.find(m=>m.id===model)?.efforts||k.efforts:[];$('e-effort-row').hidden=!list.length;pick($('e-effort'),[['','As in Settings'],...list.map(e=>[e,levels[e]||e])],effort);
+  pick($('e-model'),[['',agents.find(a=>a.provider===who)?.free&&!agents.find(a=>a.provider===who).now?.model?'Choose a model':'As in Settings'],...(k?.models||[]).map(m=>[m.id,m.name])],model);const list=k?k.effortNeedsModel&&!model?[]:k.models.find(m=>m.id===model)?.efforts||k.efforts:[];$('e-effort-row').hidden=!list.length;pick($('e-effort'),[['','As in Settings'],...list.map(e=>[e,levels[e]||e])],effort);
 }
 const model=()=>$('e-model-name').hidden?$('e-model').value:$('e-model-name').value.trim();
 $('e-agent').onchange=()=>models();$('e-model').onchange=$('e-model-name').onchange=()=>models(model(),$('e-effort').value);$('e-close').onclick=()=>$('edit').close();$('edit').onclick=e=>{if(e.target===$('edit'))$('edit').close();};

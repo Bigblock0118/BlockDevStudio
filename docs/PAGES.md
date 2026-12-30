@@ -120,7 +120,7 @@ Turn on **Let it change files** on the home page before you start a Claude or Co
 - Claude can also run commands there, each with your yes unless you chose otherwise. Codex uses its `workspace-write` sandbox with network access off.
 - When it is done, look through each changed file. You can send it back with a note, have the other agent check it, try it, add it to your project, or throw it away.
 - **Then hand it on by itself** sends the change to another agent when it is made. If that agent says it needs work, its report goes back to the author, up to the number of times you chose. When the check is good, the project's tests run after your yes, by themselves, or not at all, as you chose. Tests run the changed code on your computer without a sandbox. Even when set to run by themselves they wait for you if the change holds a file that can run things or steer agents. The handoff stops and asks you when the report is unclear, when the author changes nothing more, or when a step fails. It never adds a change to your project, and after a restart it waits until you start it again.
-- **Add approved changes automatically** is a switch per project under **Settings, Projects**, off at first. With it on, a change by Claude or Codex goes into the project on this computer by itself once the other one checked that exact version and answered only "looks good". A project with Node tests or a Godot project also needs that check to pass. A handoff adds at its end. Unsaved work, a conflict, an unclear answer or a handoff you stopped leaves the change waiting, with the reason. Nothing is pushed, and **Take it back out** works while it is the newest change. Agents cannot turn the switch on.
+- **Add approved changes automatically** is a switch per project under **Settings, Projects**, off at first. With it on, a change by Claude or Codex goes into the project on this computer by itself once the other one checked that exact version and answered only "looks good". A project with Node tests or a Godot project also needs that check to pass. A handoff adds at its end. A file that can run things or steer agents (such as `AGENTS.md`, `package.json` or a script), something like a key, unsaved work, a conflict, an unclear answer or a handoff you stopped leaves the change waiting, with the reason. Nothing is pushed, and **Take it back out** works while it is the newest change. Work that the Team page starts follows the same rule. Agents cannot turn the switch on.
 - **Add** merges exactly the version you looked at into your current branch on this computer. Conflicts are found before any file is touched. Nothing is pushed.
 - Trying it runs the changed code on your computer with your normal rights, outside any sandbox, so look through the changes first.
 
@@ -148,9 +148,9 @@ A failed task says why in plain words when the agent gave a known reason: no usa
 
 Goose, OpenCode, Qwen Code and Aider are open coding agents. Here they work with the models in Ollama on this PC and cost nothing.
 
-1. Install Ollama and download a model that can use tools, such as `qwen3.5:9b`, under **Get more**, **Models**.
-2. Open **Settings**, **Agents** and choose **Install** on the agent's card.
-3. Pick a model on the card, or leave it on **Standard**, then pick the agent on the home page.
+1. Install Ollama and download a model that can use tools under **Get more**, **Models**.
+2. Open **Settings**, **Agents**, then **Add a free agent**, and choose **Install**. None is set up before that.
+3. Choose a model on the card, then pick the agent on the home page.
 
 - They read a temporary copy of your last saved version, or change files in a separate copy that you look through first.
 - **Goose, OpenCode and Qwen Code** ask before a command, unless you choose otherwise. Plain looks at files inside the project need no yes. OpenCode and Qwen Code can open web pages, which you can switch off.

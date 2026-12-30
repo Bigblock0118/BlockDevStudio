@@ -9,7 +9,7 @@ import {runLive} from '../acp.mjs';
 import {abilitiesFor} from '../abilities.mjs';
 import {isSession} from '../asks.mjs';
 import {canPost,choices,may} from '../controls.mjs';
-import {aiderAnswer,aiderArgs,aiderSaid,findLocal,isLocal,localEnv,localHooks,localKit,localModels,LOCALS,localSteps,onlyLooks,openCodeConfig,PACKAGES,roomy,runAider,sameStep} from '../locals.mjs';
+import {chosenModel,aiderAnswer,aiderArgs,aiderSaid,findLocal,isLocal,localEnv,localHooks,localKit,localModels,LOCALS,localSteps,onlyLooks,openCodeConfig,PACKAGES,roomy,runAider,sameStep} from '../locals.mjs';
 import {getModels,providers} from '../providers.mjs';
 import {terminalArgs} from '../setup.mjs';
 
@@ -28,12 +28,16 @@ test('the free agents may take tasks and change files in a copy, and nothing mor
   assert.equal(abilitiesFor({},'goose',{edit:false}),null,'no commands in a task that only reads');
 });
 test('only models that can use tools are offered, and the app’s own entries stay out of sight',async()=>{
-  const list=async()=>[{name:'big:20b'},{name:'plain:1b'},{name:'qwen3.5:9b'}];assert.deepEqual((await localModels({list,able:async m=>m!=='plain:1b'})).map(m=>m.id),['qwen3.5:9b','big:20b']);
+  const list=async()=>[{name:'big:20b'},{name:'plain:1b'},{name:'qwen3.5:9b'}];assert.deepEqual((await localModels({list,able:async m=>m!=='plain:1b'})).map(m=>m.id),['big:20b','qwen3.5:9b'],'no model comes first');
   assert.deepEqual(await localModels({list:async()=>{throw Error('off');}}),[]);
   let sent;const name=await roomy('maker/m:9b',{fetch:async(url,o)=>{sent=[url,JSON.parse(o.body)];return {ok:true,text:async()=>''};}});
   assert.deepEqual(sent,['http://127.0.0.1:11434/api/create',{model:'blockdevstudio-maker-m:9b',from:'maker/m:9b',parameters:{num_ctx:32768},stream:false}]);assert.equal(name,'blockdevstudio-maker-m:9b');
   await assert.rejects(roomy('m',{fetch:async()=>({ok:false})}),/could not get m ready/);await assert.rejects(roomy('m',{fetch:async()=>{throw Error('x');}}),/did not answer/);
   const was=globalThis.fetch;globalThis.fetch=async()=>({ok:true,json:async()=>({models:[{name:'m:9b'},{name},{name:'m:cloud'}]})});try{assert.deepEqual((await getModels()).map(m=>m.name),['m:9b']);}finally{globalThis.fetch=was;}
+});
+test('the app never picks among several local models by itself',()=>{
+  const two=[{id:'a'},{id:'b'}];assert.equal(chosenModel('goose',two,'',[]),'');assert.equal(chosenModel('goose',two,'b',[]),'b');assert.equal(chosenModel('goose',two.slice(0,1),'',[]),'a');assert.equal(chosenModel('goose',[],'',[]),'');
+  const ran=(provider,model,createdAt)=>({provider,ran:{model},createdAt});assert.equal(chosenModel('goose',two,'',[ran('goose','a','1'),ran('goose','b','2'),ran('goose','gone','3'),ran('qwen','a','4')]),'b');
 });
 test('no key, account or other address reaches a free agent',()=>temp(async dir=>{
   for(const id of ['goose','opencode','qwen']){
