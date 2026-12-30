@@ -36,7 +36,7 @@ async function inside(root,name,{write=false,all=false,closed=[]}={}){
     const near=(under(p,base)?path.relative(base,p):path.relative(path.parse(p).root,p)).split(path.sep);
     if((write||!all)&&near.some(x=>/^\.git(?:[ .]*|:.*)$/i.test(x)))no('Git’s own files cannot be used here.');
     if(process.platform==='win32'&&near.some(x=>/:|[ .]$/.test(x)))no('That path cannot be used.');
-    if(PRIVATE.test(path.basename(p))||SIGN_INS.test(p.split(path.sep).join('/')))no('That file may hold keys, passwords or a sign-in, so it stays closed.');
+    if(PRIVATE.test(path.basename(p))||SIGN_INS.test(p.split(path.sep).join('/')))no('That file may hold keys, passwords or a sign-in, so it stays closed. If it matters, say that this app keeps it closed, not that it is missing.');
     if(closed.some(c=>under(p,c)))no('This app’s own data stays closed.');
   };
   bad(full);
@@ -94,6 +94,9 @@ export function toolList(edit,commands){
 }
 // Windows can name one folder in two ways (RUNNER~1 and runneradmin), so a closed folder counts under both.
 const bothNames=async(list=[])=>[...new Set([...list,...await Promise.all(list.map(p=>realpath(p).catch(()=>p)))])];
+// read_file shows line numbers. Smaller models sometimes copy them into a change, which would spoil the file.
+const numbered=s=>/^\d+\t/m.test(s);
+const noNumbers=(was,...parts)=>{if(!numbered(was)&&parts.some(numbered))no('Nothing was changed. Leave out the line numbers and the tab after them. They are only shown by read_file and are not in the file.');};
 // Carries out one step. A step that cannot be done is told to the model, so it can try something else.
 export async function doStep(name,input,o){
   const {cwd,edit=false,all=false,before=async()=>{},after=async()=>{},signal={aborted:false}}=o,closed=await bothNames(o.closed),reach={all,closed},i=input&&typeof input==='object'?input:{};
@@ -114,10 +117,10 @@ export async function doStep(name,input,o){
   if(['replace_text','write_file','delete_file'].includes(name)){
     if(!edit)no('This task only reads.');const f=await inside(cwd,i.path,{...reach,write:true});if(f.name==='.')no('Name a file.');if(name!=='write_file'&&!await stat(f.full).catch(()=>null))no('There is no '+f.name+'. Use list_files to see what is there.');
     if(name==='delete_file'){if(!(await stat(f.full)).isFile())no('Only a file can be deleted.');await before(f.full);await rm(f.full);await after(f.full);return 'Deleted '+f.name+'.';}
-    if(name==='write_file'){if(typeof i.content!=='string')no('Give the file’s text as content.');if(i.content.length>BIG)no('That is too long for one file.');if((await stat(f.full).catch(()=>null))?.isDirectory())no('That is a folder.');await before(f.full);await mkdir(path.dirname(f.full),{recursive:true});await writeFile(f.full,i.content);await after(f.full);return 'Wrote '+f.name+'.';}
+    if(name==='write_file'){if(typeof i.content!=='string')no('Give the file’s text as content.');if(i.content.length>BIG)no('That is too long for one file.');if((await stat(f.full).catch(()=>null))?.isDirectory())no('That is a folder.');if(numbered(i.content))noNumbers(await readText(f.full).catch(()=>'1\t'),i.content);await before(f.full);await mkdir(path.dirname(f.full),{recursive:true});await writeFile(f.full,i.content);await after(f.full);return 'Wrote '+f.name+'.';}
     if(typeof i.old!=='string'||!i.old||typeof i.new!=='string')no('Give the old text and the new text.');
     // The file keeps its own kind of line ending.
-    const now=await readText(f.full),crlf=now.includes('\r\n'),fit=s=>crlf?s.replace(/\r?\n/g,'\r\n'):s,old=fit(i.old),first=now.indexOf(old);
+    const now=await readText(f.full),crlf=now.includes('\r\n'),fit=s=>crlf?s.replace(/\r?\n/g,'\r\n'):s,old=fit(i.old),first=now.indexOf(old);noNumbers(now,i.old,i.new);
     if(first<0)no('The old text is not in '+f.name+'. Read the file again and copy it exactly.');if(now.indexOf(old,first+1)>=0)no('The old text is in '+f.name+' more than once. Add more of the lines around it.');
     await before(f.full);await writeFile(f.full,now.slice(0,first)+fit(i.new)+now.slice(first+old.length));await after(f.full);return 'Changed '+f.name+'.';
   }
@@ -143,18 +146,22 @@ async function turn(model,messages,tools,{signal,get,write}){
 const DOING={list_files:['read','the list of files'],read_file:['read'],search:['search'],replace_text:['edit'],write_file:['edit'],delete_file:['edit'],run_command:['run']};
 // Works until the model answers without asking for another step. Changes `messages`, so the conversation can go on later.
 export async function runLocal({model,messages,cwd=null,edit=false,able={},all=false,closed=[],before,after,approve=async()=>({ok:false}),signal,progress=()=>{},answer=()=>{},activity=()=>{},usage=()=>{},godot=null},{fetch:get=fetch,find=findCommand,env=process.env,timeout}={}){
-  const tools=cwd?toolList(edit,edit&&!!able.commands&&able.commands!=='never'):null;let input=0,output=0,last='',same=0;
+  const tools=cwd?toolList(edit,edit&&!!able.commands&&able.commands!=='never'):null;let input=0,output=0,last='',same=0,did=0,nudged=false;
   for(let n=0;;n++){
     activity('write','a response');const last_=n>=MAX_STEPS,{content,calls,end}=await turn(model,fit(messages),last_?null:tools,{signal,get,write:answer});
     input+=end.prompt_eval_count||0;output+=end.eval_count||0;const asked=last_||!tools?[]:calls.filter(c=>c?.function?.name).slice(0,10);
     messages.push({role:'assistant',content,...(asked.length?{tool_calls:asked.map(c=>({function:{name:text(c.function.name,60),arguments:c.function.arguments&&typeof c.function.arguments==='object'?c.function.arguments:{}}}))}:{})});
-    if(!asked.length){usage({input,output});if(!content.trim())throw Error('The local model gave an empty answer. Try again, or choose another model.');progress('Model completed.\n');return content;}
+    if(!asked.length){
+      // Some models think and then say nothing. Asked once more, they usually answer.
+      if(!content.trim()&&!nudged){nudged=true;messages.push({role:'user',content:did?'Now say in one or two sentences what you did and what you found.':'Now give your answer in plain words.'});continue;}
+      usage({input,output});if(!content.trim()){if(!did)throw Error('The local model gave an empty answer. Try again, or choose another model.');const plain='The model finished its steps but did not say what it did. The technical log lists each step.';answer(plain);progress('Model completed without a summary.\n');return plain;}
+      progress('Model completed.\n');return content;}
     for(const {function:f} of messages.at(-1).tool_calls){
       const key=JSON.stringify(f);same=key===last?same+1:0;last=key;const what=f.name.replaceAll('_',' '),on=text(f.arguments.path||f.arguments.text||f.arguments.folder||f.arguments.program,120);
       const [kind,standard]=DOING[f.name]||['think'];activity(kind,on||standard);let result,bad=false;
       if(same>=2)result='You asked for exactly this before and have the result. Go on with the next step, or give your answer.';
       else try{result=await doStep(f.name,f.arguments,{cwd,edit,able,all,closed,...(before?{before,after}:{}),approve,signal,godot,find,env,...(timeout?{timeout}:{})});}catch(e){if(signal.aborted)throw e;bad=true;result='That did not work. '+(e.plain?e.message:'The file could not be used ('+(e.code||'unknown reason')+').');}
-      if(signal.aborted)throw Error('Stopped.');progress(what+(on?' · '+on:'')+(bad?' · did not work':'')+'\n');messages.push({role:'tool',tool_name:f.name,content:clip(String(result))});
+      if(!bad)did++;if(signal.aborted)throw Error('Stopped.');progress(what+(on?' · '+on:'')+(bad?' · did not work':'')+'\n');messages.push({role:'tool',tool_name:f.name,content:clip(String(result))});
     }
     if(n===MAX_STEPS-1)messages.push({role:'user',content:'You have used all your steps. Give your answer now, and say what is not done.'});
   }
