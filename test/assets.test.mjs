@@ -60,8 +60,10 @@ test('agents bring only approved files into a game, and never refused ones',asyn
     await act('Good.png',{status:'approved',license:'own'});await act('Edited.png',{status:'approved',license:'own'});await act('No.png',{status:'refused'});await writeFile(path.join(dir,'Pictures','Edited.png'),png(99,10));
     const told=(await libraryFor(root,'A','x',{edit:true,onlyApproved:true})).text;assert.match(told,/Good\.png .*\[approved\]/);assert.match(told,/New\.png .*\[not approved\]/);assert.match(told,/Edited\.png .*\[not approved\]/);assert.doesNotMatch(told,/No\.png/);assert.match(told,/Only files marked approved/);
     const ask=n=>'Projects/A/Library/Pictures/'+n+' -> '+n,all=['Good.png','New.png','No.png','Edited.png'].map(ask).join('\n'),list=path.join(work,'library-files.txt');
-    await writeFile(list,all);let r=await bringFiles(root,'A',work,{onlyApproved:true});assert.deepEqual(r.done,['Good.png']);assert.match(r.refused.join('\n'),/New\.png: a person has not approved it yet\nNo\.png: a person marked it as not to be used\nEdited\.png: it changed after/);
+    await writeFile(list,all);let r=await bringFiles(root,'A',work,null,{onlyApproved:true});assert.deepEqual(r.done,['Good.png']);assert.match(r.refused.join('\n'),/New\.png: a person has not approved it yet\nNo\.png: a person marked it as not to be used\nEdited\.png: it changed after/);
     await writeFile(list,all);r=await bringFiles(root,'A',work);assert.deepEqual(r.done,['New.png','Edited.png']);assert.equal(r.refused.length,2);
+    // What the person added to the task themselves needs no approval.
+    const added=path.join(work,'mine');await mkdir(added);await writeFile(path.join(added,'x.png'),png(5,5));await writeFile(list,'Added/x.png -> x.png\n'+ask('New.png').replace('-> New','-> New2'));r=await bringFiles(root,'A',work,added,{onlyApproved:true});assert.deepEqual(r.done,['x.png']);assert.equal(r.refused.length,1);
   }finally{await rm(root,{recursive:true,force:true});await rm(work,{recursive:true,force:true});}
 });
 test('the page reviews a file only with the token, and the approval rule is a setting',async()=>{

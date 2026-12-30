@@ -2,7 +2,7 @@
 const Changes=(()=>{
 const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
-const opened=new Map(),drafts=new Map();let seen={};
+const opened=new Map(),drafts=new Map(),trays=new Map();let seen={};
 function fileBox(t,f){
   const d=el('details'),s=el('summary');s.append(el('span','',f.path+'  '));if(f.added===null)s.append(el('span','','not text'));else s.append(el('span','plus','+'+f.added+' '),el('span','minus','−'+f.removed));if(f.acts)s.append(el('div','flag','Look closely: this file can run things or steer agents.'));d.append(s);
   const key=t.id+f.path,fill=()=>{if(d.children.length>1)return;const p=el('div','diff');p.tabIndex=0;for(const l of f.diff.replace(/\n$/,'').split('\n'))p.append(el('span',l[0]==='+'?'in':l[0]==='-'?'gone':l[0]==='@'||l[0]==='\\'?'at':'',l||' '));if(!f.diff)p.append(el('span','at',f.added===null?'A picture or other file. Open it in the copy to see it.':f.cut?'Too long to show here.':'Nothing to show, only the file itself or its settings changed.'));else if(f.cut)p.append(el('span','at','The rest is too long to show here.'));d.append(p);};
@@ -11,7 +11,7 @@ function fileBox(t,f){
 function show(t,{api,load,say,checks,names,open,md,project,confirm}){
   const box=el('div','changes'),url='/api/tasks/'+t.id+'/changes',w=t.work;if(['none','discarded'].includes(w.state)){box.append(el('p','note',w.state==='none'?'It changed no files.':'You threw its changes away. Your project was not touched.'));return box;}
   const place=project?.name||'your project',err=el('p','flag');err.setAttribute('role','alert');err.hidden=true;box.append(el('h3','',w.state==='added'?'Added to '+place:'What it changed'));
-  const act=async(what,body)=>{err.hidden=true;for(const b of box.querySelectorAll('button'))b.disabled=true;try{await api(url+'/'+what,body);if(what==='more')drafts.delete(t.id);seen={};await load();return true;}catch(e){err.textContent=e.message;err.hidden=false;for(const b of box.querySelectorAll('button'))b.disabled=false;return false;}};
+  const act=async(what,body)=>{err.hidden=true;for(const b of box.querySelectorAll('button'))b.disabled=true;try{await api(url+'/'+what,body);if(what==='more'){drafts.delete(t.id);trays.delete(t.id);}seen={};await load();return true;}catch(e){err.textContent=e.message;err.hidden=false;for(const b of box.querySelectorAll('button'))b.disabled=false;return false;}};
   const body=el('div','changes');body.append(el('p','note','Reading the changes.'));box.append(body,err);
   const draw=d=>{
     const files=el('div','files'),row=el('div','row'),parts=[];files.append(...d.files.map(f=>fileBox(t,f)));if(d.more)files.append(el('p','note',d.more+' more files are not shown.'));
@@ -33,7 +33,7 @@ function show(t,{api,load,say,checks,names,open,md,project,confirm}){
     }
     parts.push(row);
     if(d.trial==='godot'&&!d.trialReady){const f=el('form'),l=el('label','note','To check that the game starts, tell BlockDevStudio where Godot is'),i=el('input'),b=el('button','','Save');i.placeholder='C:\\Godot\\Godot_v4_console.exe';i.required=true;l.append(i);f.append(l,b);f.onsubmit=async e=>{e.preventDefault();try{await api('/api/godot',{path:i.value.trim()});await get();}catch(x){err.textContent=x.message;err.hidden=false;}};parts.push(f);}
-    if(!d.trying&&t.session){const f=el('form'),l=el('label','note','Want something different?'),i=el('textarea'),b=el('button','','Send back to '+names[t.provider]);i.rows=2;i.maxLength=8000;i.value=drafts.get(t.id)||'';i.oninput=()=>drafts.set(t.id,i.value);l.append(i);f.append(l,b);f.onsubmit=e=>{e.preventDefault();if(i.value.trim())act('more',{text:i.value.trim()});};parts.push(f);}
+    if(!d.trying&&t.session){const f=el('form'),l=el('label','note','Want something different?'),i=el('textarea'),b=el('button','','Send back to '+names[t.provider]);i.rows=2;i.maxLength=8000;i.value=drafts.get(t.id)||'';i.oninput=()=>drafts.set(t.id,i.value);l.append(i);const tray=el('div');f.append(l,tray,b);const fail=m=>{err.textContent=m||'';err.hidden=!m;},add=Attach.create(tray,{area:i,fail,store:trays.get(t.id)||(trays.set(t.id,{list:[]}),trays.get(t.id))});f.onsubmit=e=>{e.preventDefault();if(add.busy)return fail('A file is still being added. Try again in a moment.');if(i.value.trim())act('more',{text:i.value.trim(),files:add.ids});};parts.push(f);}
     body.replaceChildren(...parts);
   };
   const get=async()=>{try{const d=await api(url);seen={key:t.id+w.head+w.state,data:d};draw(d);}catch(e){body.replaceChildren(el('p','note',e.message));}};
