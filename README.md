@@ -6,6 +6,7 @@ BlockDevStudio is a local-first Windows app for game developers who work with AI
 
 - **Manage projects and tasks.** Add local folders, check Git status, and start a task or save it for later. Tasks and chats share one active slot. Home groups work that needs your attention, running tasks, saved requests, and finished answers.
 - **Follow work in the Building.** Each project has its own wing. Answer questions, retry failed tasks, and check usage when providers report it. The desktop app can notify you when an agent needs an answer.
+- **Use the Chat room.** Import saved Claude Code and Codex conversations from **Settings > Bring in chats**. Ask the secretary to suggest next steps or the janitor to suggest cleanup. You choose which suggestions to run.
 - **Control access.** Choose each agent's roles, permissions, and projects in Settings. Set model, effort, and usage limits where supported. A stop point can only be checked when the provider reports usage.
 - **Explore tools.** Toolbox lists installed Claude Code and Codex add-ons. Get more helps you find game tools, connectors, and local models.
 - **Share project context.** Browse folders and Obsidian vaults, save answers as notes, and share selected projects' notes and library files with agents. A studio vault combines an `Everyone` folder with project-specific notes. Notes under `Reference` stay out of automatic sharing.
@@ -17,10 +18,14 @@ BlockDevStudio is a local-first Windows app for game developers who work with AI
 | Agent | Available now |
 | --- | --- |
 | Claude Code and Codex | Chat, read-only reviews, and optional edits in a separate Git worktree |
-| Gemini through Antigravity | Read-only reviews and chat without a linked project or vault |
+| Gemini through Antigravity | Project reviews in a temporary copy. Chats cannot link to a project or vault. |
 | GitHub Copilot | Read-only reviews and chat. Plain chats have no tools. |
 | Ollama | Local prompts and chat using a downloaded model, without file-reading tools |
 | Grok Build | Detection and setup only |
+
+**Gemini safety.** Antigravity's plan mode does not prevent writes. For project reviews, Gemini gets a temporary copy of the latest Git commit, excluding uncommitted changes. Your Antigravity settings still apply. Do not configure it to always proceed.
+
+Gemini and Copilot reviews and chats have been tested with stand-ins only. The app blocks tasks when it detects certain API key or provider overrides that could trigger per-use billing. Check your plan's extra usage settings too.
 
 **Edits are off by default.** With **Let it change files** enabled, Claude or Codex works from the project's latest Git commit. Uncommitted changes stay in your working folder. Inspect the diff, request a second review, discard the changes, or add them locally without pushing. Review the code before running a proposed test or launching a game, since these run with your normal computer permissions.
 
@@ -35,7 +40,7 @@ BlockDevStudio is a local-first Windows app for game developers who work with AI
 ### Requirements
 
 - Windows with Node.js 22 or newer and npm for running from source.
-- Git for repository tasks. Use a project with at least one commit to try editing.
+- Git for repository tasks. Editing and Gemini project reviews require at least one commit.
 - For AI tasks, the official command-line tool for your chosen provider and an eligible account, or Ollama running locally with a downloaded model.
 
 ### Install and run from source
@@ -55,12 +60,13 @@ The window starts its own local server. Closing it stops the server and any runn
 
 ### Windows installer and browser options
 
-- **Installer.** After `npm ci`, run `npm run dist` on Windows. Run `dist/BlockDevStudio-Setup-<version>.exe` to install. The installer is unsigned, so Windows may show a warning. On first launch you can import projects and tasks from an older source folder. Installed updates use `gh` to download a release, check its checksum, and back up local state before installation.
+- **Installer.** After `npm ci`, run `npm run dist` on Windows. Run `dist/BlockDevStudio-Setup-<version>.exe` to install. The installer is unsigned, so Windows may show a warning. On first launch you can import projects and tasks from an older source folder.
+- **Updates.** When a push to `main` passes tests and the version in `package.json` has no release yet, GitHub Actions builds and publishes the installer. In-app updates require `gh` signed in to an account with access to the private repository. The app verifies the download checksum and backs up local state before installation.
 - **Browser.** Run `npm start` from the repository root and open <http://127.0.0.1:4317>, or double-click `Start BlockDevStudio.cmd`. This mode needs no npm dependencies. Set `FORGE_PORT` to change the browser server port. Press Ctrl+C in the terminal to stop it. Keep the server on loopback.
 
 ## Android companion
 
-The [Android prototype](android/README.md) shows four bundled sample tasks in a read-only list. It works offline, requests no Android permissions, and has no connection to desktop tasks.
+The [Android prototype](android/README.md) shows four bundled sample tasks in a read-only list. It works offline, requests no Android permissions, and has no connection to desktop tasks. The roadmap still lists building and verifying the debug APK as open.
 
 Use JDK 17, Gradle 8.9, Android SDK Platform 35, and Build Tools 34.0.0. Set `ANDROID_HOME` to the SDK directory. From the repository root, run the same lint and debug build as the [Android workflow](.github/workflows/android.yml).
 
@@ -82,6 +88,13 @@ npm test
 ```
 
 The Node.js test suite uses stand-ins for AI providers and creates temporary Git repositories. Have Git available on your PATH. The Android lint check is included in the build above.
+
+<details>
+<summary>How to rebuild the Studio 3D viewer bundle</summary>
+
+In an empty build folder, install `three@0.188.0` and `esbuild`. Copy [the viewer entry file](public/vendor/three-entry.txt) there as `entry.js`. Use esbuild to bundle and minify it as an ES module named `three.js` with `--legal-comments=none`. The repository keeps the bundle in `public/vendor/` alongside the [three.js license](public/vendor/three-license.txt).
+
+</details>
 
 ## Local data and settings
 
