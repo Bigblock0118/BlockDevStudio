@@ -16,7 +16,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Board | Cards for you, your team and your agents, who is online, and a warning when work overlaps. Shared through the studio vault |
 | Building | A place to give an agent a task, and everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Every other page opens on top of it in tabs, from its room or from the shelf of tools above the building, which also opens programs on this computer. The Research room has a screen each for Steam, YouTube and TikTok. Includes Claude Code, Codex, Copilot, Gemini, Grok Build and Cursor running outside the app |
 | Team | An employment chart of the agents: who reports to whom, what work and which projects each is for. A supervisor splits goals into jobs, hands them out, sets the order and time, follows up, and advises who should do what with the least paid usage. A switch lets posted tasks and plans start by themselves, and agents ask each other. Rules say when local models may use this PC |
-| Chat room | Chats with an agent that are not tasks, plus a secretary that passes your prompts and answers on to agents, and a janitor |
+| Chat | One window for every agent: agents, their projects and conversations on the left, the conversation in the center, threads and files on the right. Give work, go on with finished work, allow steps, answer questions and look through changes there. Also plain chats, plus a secretary that passes your prompts and answers on to agents, and a janitor |
 | Run and test | Play a Godot project from this computer, run its own tests or some of them, export it, and hand an error to an agent |
 | Test builds | Builds from the shared `playtest` branch: checks, a playtest report per person, save to a synced folder, take an update out or go back to an earlier build, one pull request when a build works |
 | Pull requests | Open pull requests per project with their state. Claude, Codex, Copilot or Grok repairs conflicts and failed checks, looks a pull request over and merges it, on a press or by itself |
@@ -67,6 +67,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Not tested yet
 
+- The Chat page with real agents, above all going on with a finished task in the same session, and on Windows. Only a stand-in for Claude was used.
 - The secretary passing work on with a real model. Only a stand-in was used, so how well a small local model fills in the steps is not known.
 - Repairing and merging pull requests on the real GitHub with a real agent. Conflicts, repairs and merges were tried with real Git and a stand-in for GitHub and the agent.
 - Ollama on a real second computer, its firewall steps, and downloading a model onto it. Only a stand-in was used, on one computer.
@@ -107,7 +108,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Goose can rewrite a whole file for a small change, which changed its line ends from CRLF to LF on Windows. The change shows in the review.
 - Local models: plugins and connectors. They get skills only.
 - Goose, OpenCode, Qwen Code and Aider: chat, check another agent's change, use add-ons or subagents, or post on GitHub. Goose has no web access here, and Aider runs no commands.
-- Any agent in the chat room: add-ons.
+- Any agent: take a message while it is working on a task. Agents in their own windows are not on the Chat page.
+- Any agent in a plain chat: add-ons.
 
 ## Next
 
@@ -115,6 +117,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Traps
 
+- On the Chat page a finished task goes on through `/api/tasks/:id/say`, which uses the same start as a click. `follow` in `server.mjs` puts everything back when that start is refused. What is shown, and in which order, is decided in `public/stream.js`, which has no page code and is tested by itself.
 - Codex loads its skills, plugins and connectors in every task unless it is told not to, also in read-only ones. `codexAbilityArgs` switches them off one by one, because turning off plugins leaves the skills on.
 - Copilot names a connector only in the first message about a step. Its own settings can hold a connector the project brought along, so `acp.mjs` lists the allowed ones by name.
 - A website tool is a native view above the page, so nothing on the page can cover it. The Tools page hides it while a dialog is open, and `desktop/tools.mjs` shows it only while the window is at `/tools`. It cannot open inside a frame or a panel.

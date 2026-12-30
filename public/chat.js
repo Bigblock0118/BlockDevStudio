@@ -17,6 +17,14 @@ const about={
   chat:'A plain conversation. It cannot see your projects or change files.'};
 const plain={embed:(box,want,alt)=>box.append(alt||want),link:(box,want,words)=>{if(/^https:/i.test(want)){const a=el('a','',words);a.href=want;a.target='_blank';a.rel='noopener noreferrer';box.append(a);}else box.append(words);}};
 const drafts=new Map(),trays=new Map();
+// One suggested step. act(choice) runs after a press on one of its buttons.
+function cardBox(k,{act:run,preview=null,resized=()=>{}}){
+  const b=el('div','c-card '+k.status),row=el('div','c-do');b.append(el('b','',k.label));if(k.design&&preview)b.append(preview(k));if(k.detail)b.append(el('p','',k.detail));if(k.why&&k.status==='open')b.append(el('p','','It did not go out by itself: '+k.why));
+  if(k.more){const d=el('details');d.append(el('summary','',['new_task','plan'].includes(k.do)?'Read the instructions':k.do==='answer_task'?'Read the answer':'See the list'),el('pre','',k.more));d.ontoggle=resized;b.append(d);}
+  const act=choice=>button(({do:({plan:'Start this plan',set_position:'Change the chart',new_task:'Start it',answer_task:'Send it',stop_task:'Stop it',clear_tasks:'Put away',move_files:'Move them',bin_files:'Put in the bin',add_style:'Keep it',add_sky:'Keep it'})[k.do]||'Do it',skip:'No thanks',undo:'Undo'})[choice],async e=>{for(const x of row.children)x.disabled=true;await run(choice);},choice==='do'?'go':'quiet');
+  if(k.status==='open')row.append(act('do'),act('skip'));else{row.append(el('span','',k.status==='skipped'?'Skipped':k.status==='busy'?'Working on it':k.result||'Done'));if(k.status==='done'&&k.undo)row.append(act('undo'));}
+  b.append(row);return b;
+}
 function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
   let files=null,role='chat',id='',place='',key='',logKey='',note='';
   const log=el('div','c-log'),foot=el('div','c-foot'),err=el('p','c-err');log.setAttribute('role','log');err.setAttribute('role','alert');err.hidden=true;box.classList.add('chat');box.replaceChildren(log,err,foot);
@@ -24,13 +32,6 @@ function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
   const tell=async(url,body)=>{fail('');try{return await call(url,body);}catch(e){fail(e.message||'That did not go through. Try again.');return null;}};
   const agentsFor=()=>data().agents.filter(a=>!a.roles||a.roles.includes(role));
   const placeName=p=>p?.vault?data().vaults.find(v=>v.id===p.vault)?.name:p?.project?data().projects.find(v=>v.id===p.project)?.name:'';
-  function cardBox(m,k){
-    const b=el('div','c-card '+k.status),row=el('div','c-do');b.append(el('b','',k.label));if(k.design&&preview)b.append(preview(k));if(k.detail)b.append(el('p','',k.detail));if(k.why&&k.status==='open')b.append(el('p','','It did not go out by itself: '+k.why));
-    if(k.more){const d=el('details');d.append(el('summary','',['new_task','plan'].includes(k.do)?'Read the instructions':k.do==='answer_task'?'Read the answer':'See the list'),el('pre','',k.more));d.ontoggle=resized;b.append(d);}
-    const act=choice=>button(({do:({plan:'Start this plan',set_position:'Change the chart',new_task:'Start it',answer_task:'Send it',stop_task:'Stop it',clear_tasks:'Put away',move_files:'Move them',bin_files:'Put in the bin',add_style:'Keep it',add_sky:'Keep it'})[k.do]||'Do it',skip:'No thanks',undo:'Undo'})[choice],async e=>{for(const x of row.children)x.disabled=true;await tell('/api/chats/'+id+'/card',{at:m.at,card:k.id,choice});logKey='';show();},choice==='do'?'go':'quiet');
-    if(k.status==='open')row.append(act('do'),act('skip'));else{row.append(el('span','',k.status==='skipped'?'Skipped':k.status==='busy'?'Working on it':k.result||'Done'));if(k.status==='done'&&k.undo)row.append(act('undo'));}
-    b.append(row);return b;
-  }
   function drawLog(c){
     const busy=c&&['running','queued'].includes(c.status),now=JSON.stringify([id,c?.messages,c?.status,c?.error,busy&&data().running?.[id]?.activity]);if(now===logKey)return;logKey=now;
     const open=new Set([...log.querySelectorAll('details[open]')].map(d=>d.dataset.k)),stay=log.scrollHeight-log.scrollTop-log.clientHeight>60&&log.childElementCount;
@@ -39,7 +40,7 @@ function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
       if(m.from==='note'){log.append(el('p','c-note',m.text));continue;}
       if(m.from==='app'){const d=el('details','c-note');d.dataset.k=m.at;d.open=open.has(m.at);d.append(el('summary','','The app told the supervisor what happened'),el('p','',m.text));log.append(d);continue;}
       const b=el('div','c-msg '+m.from);if(m.from==='you'){b.textContent=m.text;if(m.files?.length){const keep=log.scrollHeight-log.scrollTop-log.clientHeight<60;b.append(Attach.show(c.id,m.files,()=>{if(keep)log.scrollTop=log.scrollHeight;}));}}else b.append(Markdown(m.text,plain));log.append(b);
-      for(const k of m.cards||[]){const x=cardBox(m,k),d=x.querySelector('details');if(d){d.dataset.k=m.at+k.id;d.open=open.has(d.dataset.k);}log.append(x);}
+      for(const k of m.cards||[]){const x=cardBox(k,{preview,resized,act:async choice=>{await tell('/api/chats/'+id+'/card',{at:m.at,card:k.id,choice});logKey='';show();}}),d=x.querySelector('details');if(d){d.dataset.k=m.at+k.id;d.open=open.has(d.dataset.k);}log.append(x);}
       if(m.dropped)log.append(el('p','c-note',m.dropped===1?'One suggestion was left out because it is not allowed here or no longer fits.':m.dropped+' suggestions were left out because they are not allowed here or no longer fit.'));
     }
     if(busy){const waits=c.status==='queued',a=data().running?.[id]?.activity,w=el('div','c-wait',waits?'Waits for its turn':a?.kind==='read'&&a.detail?'Looking at '+a.detail:'Thinking');w.append(button('Stop',()=>tell('/api/chats/'+id+'/stop',{}),'quiet'));log.append(w);}
@@ -70,5 +71,5 @@ function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
   function show(){const c=chat();if(id&&!c&&data().chats.length)id='';drawFoot(chat());drawLog(chat());}
   return {show,open(r,which=''){role=r;id=which;key=logKey='';fail('');show();log.scrollTop=log.scrollHeight;},get id(){return id;},focus:()=>foot.querySelector('textarea')?.focus({preventScroll:true})};
 }
-return {create,latest:(chats,role)=>chats.find(c=>c.role===role)?.id||''};
+return {create,card:cardBox,text:t=>Markdown(t,plain),latest:(chats,role)=>chats.find(c=>c.role===role)?.id||''};
 })();
