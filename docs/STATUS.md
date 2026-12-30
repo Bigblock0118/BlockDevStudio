@@ -10,7 +10,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 
 ## What works now
 
-Desktop Android pairing is off by default. [Pairing design and setup](Phone%20pairing.md) covers Settings confirmation, encrypted paired phones, optional same-network restart, local QR codes and the read-only HTTPS listener. Stored titles can include paths and prompt text. Recognized credentials are masked. The Android prototype still uses offline examples.
+Desktop Android pairing is off by default. [Pairing design and setup](Phone%20pairing.md) covers Settings confirmation, encrypted paired phones, optional same-network restart, local QR codes and the read-only HTTPS listener. Stored titles can include paths and prompt text. Recognized credentials are masked. The Android companion still shows offline examples until a phone is paired. Pairing links, certificate pinning, Keystore storage and the live task list are in the Android sources. They have not been built or tried on a phone.
 
 | Page | What it does |
 | --- | --- |
@@ -72,7 +72,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Not tested yet
 
-- Live Windows pairing dialogs, encrypted storage, network changes and Android camera scanning. Tests use stand-ins for Windows, decode the pairing QR payload and exercise loopback TLS, rejected peers, network interruptions and session expiry.
+- Live Windows pairing dialogs, encrypted storage, network changes, the Android debug APK, and pairing a real phone. Tests use stand-ins for Windows, decode the pairing QR payload, check the Android pairing sources, and exercise loopback TLS, rejected peers, network interruptions and session expiry.
 
 - Local test versions with the live desktop UI, queued agents and Godot playback. Git operations have been tested in temporary repositories.
 - **Add approved changes automatically** with the real Claude and Codex, and with a real Godot project. Only stand-ins were used. Godot's start check sees only scripts that the game loads, so a broken script that nothing uses yet passes.
@@ -122,6 +122,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Next
 
+1. Build the Android companion and try pairing plus the live task list on a phone.
 2. Handoffs from a co-developer in the building.
 
 ## Traps

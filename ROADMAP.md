@@ -124,4 +124,4 @@
 - [ ] Set up a private `BlockDevStudio-Android` repository for the companion.
 - [ ] Build and verify the [offline Android prototype](android/README.md) as an installable debug APK. The first screen shows a read-only task list backed by sample data.
 - [x] Document the [threat model](docs/Phone%20pairing.md) and implement optional read-only desktop pairing separately from the loopback app on the 0.10.1 baseline.
-- [ ] Verify Electron encrypted storage and network selection on Windows, then implement Android pairing links, certificate pinning, key storage and the live task list.
+- [ ] Verify Electron encrypted storage and network selection on Windows, then build the Android companion and try pairing links, certificate pinning, key storage and the live task list on a phone.

@@ -22,7 +22,7 @@ Choose **Pair phone**. Scan the locally generated QR directly from the trusted S
 blockdevstudio://pair?address=<IPv4>&port=<decimal>&sha256=<64 uppercase hex digits>&code=<20 lowercase hex digits>
 ```
 
-The future Android client must register the link, validate each field and ask for confirmation. Camera support for custom schemes varies. Alternatively enter the HTTPS endpoint, full SHA-256 fingerprint and code shown alongside the QR. Never share or log the link. The current offline Android prototype cannot open it yet.
+The Android client registers the link, validates each field and asks for confirmation. Camera scanning is not included. Alternatively paste the link or enter the HTTPS endpoint, full SHA-256 fingerprint and code shown alongside the QR. Never share or log the link. Pairing needs Android 10 or newer.
 
 Require TLS 1.3. Before sending HTTP bytes on **every** connection, compare the DER leaf certificate SHA-256 digest to the desktop pin, ignoring display colons. Scope the client to the exact IP and port. No redirects, proxies, plaintext fallback, trust on first use or global trust changes. Stop on mismatch and verify directly in Settings. The self-signed X.509 v3 certificate is valid for ten years.
 
@@ -44,4 +44,4 @@ Send `GET /v1/tasks` with `Authorization: Bearer <key>`. Both endpoints require 
 
 Project is a name or null. Times are UTC ISO strings or null. Status is queued, running, cancelling, cancelled, completed, failed, waiting, answered, review, interrupted or null. Names and titles are nullable display text, never identifiers. Stored titles include paths and any first line copied from a prompt. A single-line prompt can therefore appear in full as its title. The prompt, answer and log fields are never sent. Labels over 120 characters become null. Credential matches from `failures.mjs` are replaced with `...` in place. Keep private information out of labels because filters cannot recognize every secret.
 
-No task details, file data or credentials in this feed. No caching. Invalid credentials return 403 and unsupported routes or methods return 404. Neither endpoint can act on work. The Android prototype remains offline.
+No task details, file data or credentials in this feed. No caching. Invalid credentials return 403 and unsupported routes or methods return 404. Neither endpoint can act on work. The Android companion stores the phone key with Android Keystore, pins the desktop certificate before sending HTTP, and shows the read-only task list after pairing. Unpaired, it still shows the offline sample list.
