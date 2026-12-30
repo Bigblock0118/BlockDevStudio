@@ -38,7 +38,7 @@ import {plan,undo} from './rollback.mjs';
 import {draftPr,gameFile,ghApi,makeBranch,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
 import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
 import {canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
-import {agentStates,findProjects,LOOKS,openTerminal,setCharacter,setLabel} from './setup.mjs';
+import {agentStates,findProjects,LOOKS,openTerminal,setCharacter,setLabel,setRooms} from './setup.mjs';
 import {findConnectors,freeSpace,marketPlugins,pulling,startPull,stopPull} from './finds.mjs';
 import {acquireLock,replaceFile} from './storage.mjs';
 import { detect, findCommand, nativeExecutable, getModels, OLLAMA, resolveCodexLaunch,findProviderExecutable,providers } from './providers.mjs';
@@ -684,6 +684,7 @@ async function undoStep(chat,card){
   delete card.undo;return 'Put back.';
 }
 const staticRoutes={'/search.js':['search.js','text/javascript; charset=utf-8'],'/search.css':['search.css','text/css; charset=utf-8'],'/flow.js':['flow.js','text/javascript; charset=utf-8'],'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/attach.js':['attach.js','text/javascript; charset=utf-8'],'/steps.js':['steps.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
+for(const [name,type] of [['rooms.js','text/javascript'],['rooms.css','text/css']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('X-Frame-Options','DENY');
@@ -743,6 +744,10 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&route==='/api/labels'){
       const b=await body(req);if(b.projectId){const p=state.projects.find(p=>p.id===b.projectId);if(!p)throw error('Project not found',404);p.labels=setLabel(p.labels,b.room,b.name,true);}
       else state.look={...state.look,labels:setLabel(state.look?.labels,b.room,b.name)};await save();return json(res,200,{ok:true});
+    }
+    if(req.method==='POST'&&route==='/api/rooms'){
+      const b=await body(req);if(b.projectId){const p=state.projects.find(p=>p.id===b.projectId);if(!p)throw error('Project not found',404);p.rooms=setRooms(p.rooms,b,true);}
+      else state.look={...state.look,rooms:setRooms(state.look?.rooms,b)};await save();return json(res,200,{ok:true});
     }
     if(req.method==='POST'&&route==='/api/characters'){const b=await body(req);state.look={...state.look,people:setCharacter(state.look?.people,b.who,b.change)};await save();return json(res,200,state.look.people);}
     if(req.method==='POST'&&route==='/api/look/forget'){const {id}=await body(req),own=state.look?.own;if(!own||![...own.styles,...own.skies].some(d=>d.id===id))throw error('That design was not found',404);
@@ -863,8 +868,9 @@ const server=http.createServer(async(req,res)=>{
         if(state.chats?.some(c=>c.place?.project===p.id&&c.messages.some(m=>m.cards?.some(k=>k.status==='busy'))))throw error('Files in this project are being moved right now. Try again in a moment.',409);
         moved=dir;
       }
-      if(change[2]==='update'){const next={...(b.name!==undefined?{name:textField(b.name,120)}:{}),...(b.style!==undefined?{style:oneOf(b.style,looksNow('styles'))}:{}),...(b.layout!==undefined?{layout:oneOf(b.layout,LOOKS.layouts)}:{})};Object.assign(p,next);if(moved&&moved!==p.path)moveFolder(p,moved);}
-      if(change[2]==='move'){const to=i+(b.by===-1?-1:1);if(to>=0&&to<state.projects.length){state.projects.splice(i,1);state.projects.splice(to,0,p);}}
+      if(change[2]==='update'){const next={...(b.name!==undefined?{name:textField(b.name,120)}:{}),...(b.style!==undefined?{style:oneOf(b.style,looksNow('styles'))}:{}),...(b.layout!==undefined?{layout:oneOf(b.layout,LOOKS.layouts)}:{})};Object.assign(p,next);if(next.layout&&p.rooms)p.rooms=setRooms(p.rooms,{rows:null},true);if(moved&&moved!==p.path)moveFolder(p,moved);}
+      if(change[2]==='move'&&b.swap!==undefined){const k=state.projects.findIndex(x=>x.id===b.swap);if(k<0)throw error('Project not found',404);[state.projects[i],state.projects[k]]=[state.projects[k],p];}
+      else if(change[2]==='move'){const to=i+(b.by===-1?-1:1);if(to>=0&&to<state.projects.length){state.projects.splice(i,1);state.projects.splice(to,0,p);}}
       if(change[2]==='remove'){
         if(state.tasks.some(t=>t.projectId===p.id&&openWork(t)))throw error('This project still has an agent’s change that you have not added or thrown away.',409);
         if(state.tasks.some(t=>t.projectId===p.id&&['queued','running','cancelling','waiting','answered'].includes(t.status)))throw error('This project still has open tasks. Finish or delete them first.',409);

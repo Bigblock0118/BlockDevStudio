@@ -11,7 +11,7 @@ const baseName=p=>p.split(/[\\/]/).filter(Boolean).pop()||p;
 function shot(floors,lookNow,crop){
   const full=document.createElement('canvas'),b=new Office.Building(full);b.update(floors,[],true,lookNow);b.draw(1,0,'');const [x,y,w,h]=crop(b),out=el('canvas'),k=4;out.width=w*k;out.height=h*k;out.getContext('2d').drawImage(full,x*k,y*k,w*k,h*k,0,0,w*k,h*k);out.setAttribute('aria-hidden','true');return out;
 }
-const wingShot=p=>shot([{id:p.id,name:p.name,queued:2,style:p.style,layout:p.layout}],{own:state.look.own},b=>[0,b.heads[0].y+10,132,116]);
+const wingShot=p=>shot([{id:p.id,name:p.name,queued:2,style:p.style,layout:p.layout,rooms:p.rooms}],{own:state.look.own},b=>[0,b.heads[0].y+10,132,b.heads[0].h-10]);
 const layouts=[['work-top','Work upstairs'],['files-top','Files upstairs'],['work-top-flip','Work upstairs, mirrored'],['files-top-flip','Files upstairs, mirrored']];
 function picker(label,options,value,fn){const l=el('label','',label),s=el('select');for(const [v,t] of options)s.append(new Option(t,v));s.value=value;s.onchange=()=>fn(s.value);l.append(s);return l;}
 function projects(){
@@ -19,7 +19,7 @@ function projects(){
   $('mine').replaceChildren(...state.projects.map((p,i)=>{
     const card=el('article','project'),box=el('div','in'),name=el('input'),pair=el('div','pair'),tools=el('div','tools'),change=async b=>{const r=await go('/api/projects/'+p.id+'/update',b);if(r&&b.path){gitless.delete(p.id);await gitCheck();}return r;};
     name.value=p.name;name.maxLength=120;name.dataset.key='n'+p.id;name.setAttribute('aria-label','Project name');name.onchange=()=>name.value.trim()?change({name:name.value}):name.value=p.name;
-    pair.append(picker('Room style',Office.styles.map(s=>[s.id,s.name]),p.style||'classic',style=>change({style})),picker('Layout',layouts,p.layout||'work-top',layout=>change({layout})));
+    pair.append(picker('Room style',Office.styles.map(s=>[s.id,s.name]),p.style||'classic',style=>change({style})),picker('Layout',p.rooms?.rows?[['own','Your own arrangement'],...layouts]:layouts,p.rooms?.rows?'own':p.layout||'work-top',layout=>layout!=='own'&&change({layout})));
     pair.querySelectorAll('select').forEach((s,k)=>s.dataset.key=k+p.id);
     const up=button('Move earlier',()=>go('/api/projects/'+p.id+'/move',{by:-1})),down=button('Move later',()=>go('/api/projects/'+p.id+'/move',{by:1}));up.disabled=!i;down.disabled=i===state.projects.length-1;
     const other=button('Change folder',async()=>{if(!setup?.desktop){const v=prompt('Paste the full path of the folder this project should use.',p.path);if(v?.trim())await change({path:v.trim().replace(/^"|"$/g,'')});return;}const r=await go('/api/projects/pick',{});if(r?.path)await change({path:r.path});});
@@ -110,7 +110,7 @@ function roles(){
 let seen='';
 async function check(){try{const next=await api('/api/setup');controls=await api('/api/controls').catch(()=>controls);setup=next;const now=JSON.stringify([next,controls]);if(now!==seen&&!(document.activeElement?.closest?.('.controls')&&document.activeElement.type==='text')){seen=now;agents();roles();}$('pick').hidden=$('new-pick').hidden=!next.desktop;}catch{}}
 function look(){
-  const now=state.look,floors=(state.projects.length?state.projects:[{id:'x',name:'Your project'}]).map(p=>({id:p.id,name:p.name,queued:2,style:p.style,layout:p.layout}));
+  const now=state.look,floors=(state.projects.length?state.projects:[{id:'x',name:'Your project'}]).map(p=>({id:p.id,name:p.name,queued:2,style:p.style,layout:p.layout,rooms:p.rooms}));
   const canvas=$('preview'),b=new Office.Building(canvas);b.update(floors,[],true,now);b.draw(1,0,'');
   const choice=(title,key,list,value,draw)=>{const box=el('div','choices');box.setAttribute('role','group');box.setAttribute('aria-label',title);for(const o of list){const x=button('',()=>go('/api/look',{[key]:o.id}));x.append(draw(o.id),el('span','',o.name));x.setAttribute('aria-pressed',String(value===o.id));x.dataset.key=key+o.id;if(o.id.startsWith('my-')){const wrap=el('div','mine'),gone=button('×',()=>{if(confirm('Remove the design '+o.name+'? Rooms that use it go back to the standard look.'))go('/api/look/forget',{id:o.id});},'gone');gone.setAttribute('aria-label','Remove '+o.name);wrap.append(x,gone);box.append(wrap);}else box.append(x);}return [el('h3','',title),box];};
   const at=document.activeElement?.dataset?.key,office=id=>shot([{id:'x',name:''}],{...now,office:id},m=>{const o=m.find('office');return [o.x+68,o.y+11,62,47];}),sky=id=>shot([{id:'x',name:''}],{sky:id,own:now.own},()=>[302,0,62,47]);
@@ -119,7 +119,7 @@ function look(){
 // ---- Room labels: the shared rooms, the rooms every project has, then each project's own.
 function labels(){
   const typing=document.activeElement,at=typing?.dataset?.key,typed=typing?.value,now=state.look,stage=$('label-stage'),b=new Office.Building(stage.querySelector('canvas'));
-  b.update(state.projects.length?state.projects.map(p=>({id:p.id,name:p.name,queued:2,style:p.style,layout:p.layout,labels:p.labels})):[{id:'x',name:'Your project'}],[],true,now);b.draw(1,0,'');
+  b.update(state.projects.length?state.projects.map(p=>({id:p.id,name:p.name,queued:2,style:p.style,layout:p.layout,rooms:p.rooms,labels:p.labels})):[{id:'x',name:'Your project'}],[],true,now);b.draw(1,0,'');
   const plan=b.signs();stage.style.aspectRatio=plan.ratio;stage.querySelectorAll('.sign').forEach(x=>x.remove());for(const s of plan.signs){const x=el('span','sign'+(s.head?' head':''),s.text);for(const k of ['left','top','width','height'])x.style[k]=s[k]+'%';stage.append(x);}
   const field=(name,key,value,standard,save)=>{const l=el('label','naming',name),i=el('input');i.maxLength=24;i.value=value||'';i.placeholder=standard;i.dataset.key='l'+key;i.onchange=()=>save(i.value.trim()===standard?'':i.value);l.append(i);return l;};
   const room=(r,p)=>field(Office.labelOf(r),(p?.id||'')+r,(p||now).labels?.[r],p?Office.labelOf(r,now):Office.labelOf(r),name=>go('/api/labels',{room:r,name,...(p?{projectId:p.id}:{})}));
