@@ -2,16 +2,13 @@ import {createHash,generateKeyPairSync,randomBytes,sign,X509Certificate} from 'n
 import {createServer} from 'node:https';
 import {isIPv4} from 'node:net';
 import {networkInterfaces} from 'node:os';
+import {maskCredentials} from '../failures.mjs';
 
 const statuses=new Set(['queued','running','cancelling','cancelled','completed','failed','waiting','answered','review','interrupted']);
 const time=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value?value:null;
 function label(value){
   if(typeof value!=='string'||value.length>120)return null;
-  const path=/\b[A-Za-z]:[\\/]|\\\\|file:\/{2}|^\/\S|(?:^|[\s"'=(\x60\[])~?\/[^\s/]+(?:\/|\.\w+)/i;
-  const key=/\b(?:key|token|password)\s*[:=]|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|-----BEGIN .*KEY|\b(?:sk-|gh[pousr]_|github_pat_)[\w-]{12,}|[a-f0-9]{32,}/i;
-  const random=(value.match(/[\w-]{32,}/g)||[]).some(s=>/[A-Z]/.test(s)&&/[a-z]/.test(s)&&/\d/.test(s));
-  if(path.test(value)||key.test(value)||random)return null;
-  return value;
+  return maskCredentials(value);
 }
 export function phoneView({projects,tasks}){
   const names=new Map(projects.map(p=>[p.id,label(p.name)]));
@@ -146,7 +143,7 @@ export async function listenPhone(network,probe,snapshot,saved={},save){
     try{
       if(++ticks%6===0||failures||!Object.values(networkInterfaces()).flat().some(i=>i.address===network.address))void check();
     }catch{void check();}
-  },10000),expiry=setTimeout(()=>stop('The 23-hour session ended. Turn access on again.'),23*3600000);
+  },10000),expiry=saved.resume?null:setTimeout(()=>stop('The 23-hour session ended. Turn access on again.'),23*3600000);
   server.on('error',()=>stop('The phone listener failed. Check your connection and turn access on again.'));
   return {access,address,pin,stop,active:()=>!stopped,reason:()=>reason||(!stopped&&failures?'Access paused while checking the home network.':'')};
 }

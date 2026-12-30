@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once,EventEmitter} from 'node:events';
-import {mkdtemp,rm,readFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,rmdir,readFile} from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
@@ -68,6 +68,34 @@ test('off and remove take effect during restore and manual startup',async()=>{
   }
 });
 
+test('a cancelled check stays stopping, suppresses its error and accepts the next start',async()=>{
+  const check=Promise.withResolvers();
+  let probes=0;
+  const app=phoneSettings(async()=>1,null,{load:()=>({grants:[]}),save(){}},
+    ()=>++probes===1?check.promise:Promise.resolve([home]),
+    async()=>({address:'localhost:1234',access:phoneAccess(),active:()=>true,stop(){}}));
+  const starting=settingsAction(app,'on');
+  assert.ok((await settingsAction(app,'off')).stopping);
+  const next=settingsAction(app,'on');
+  assert.ok((await settingsAction(app,'status')).stopping);
+  check.reject(Error('cancelled probe'));
+  assert.equal((await starting).error,'');
+  assert.ok((await next).on);
+});
+
+test('temporary read failure offers retry without resetting phones',async t=>{
+  const dir=await mkdtemp(path.resolve('.phone-test-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=path.join(dir,'phones.bin');
+  await mkdir(file);
+  const app=phoneSettings(assert.fail,null,phoneStore(dir,{isEncryptionAvailable:()=>true}));
+  await app.restore();
+  const state=await settingsAction(app,'status');
+  assert.ok(state.retry);assert.equal(state.recover,false);
+  await rmdir(file);
+  assert.equal((await settingsAction(app,'retry')).error,'');
+});
+
 test('unreadable pairings require native confirmation before replacement',async t=>{
   const dir=await mkdtemp(path.resolve('.phone-test-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -77,6 +105,7 @@ test('unreadable pairings require native confirmation before replacement',async 
   const app=phoneSettings(async()=>answer,null,store);
   await app.restore();
   assert.ok((await settingsAction(app,'status')).recover);
+  assert.ok((await settingsAction(app,'retry')).recover);
   await settingsAction(app,'reset');assert.throws(()=>store.load(),/Cannot read/);
   answer=1;assert.equal((await settingsAction(app,'reset')).on,false);
   assert.deepEqual(store.load(),{grants:[]});
@@ -167,7 +196,10 @@ test('exact allowlist including stored first-line titles',()=>{
     const row=view([{...task,title,prompt:title+'\nsecret details',checkOf:'other'}]).tasks[0];
     assert.equal(row.title,title);assert.ok(!JSON.stringify(row).includes('secret details'));
   }
-  for(const title of ['C:\\private','/private','token=abc','x'.repeat(121),{value:'private'},'Read `/home/me/secret.txt`','[/home/me/file]','file:///home/private','AKIA'+'Z'.repeat(16)])
+  for(const title of ['Pause key: rebind it','Token: add pickup sound','/settings page is broken','Fix /api/settings route','C:\\private','Read `/home/me/secret.txt`'])
+    assert.equal(view([{...task,title}]).tasks[0].title,title);
+  assert.equal(view([{...task,title:'Set API_KEY=abc123secret'}]).tasks[0].title,'Set API_KEY=...');
+  for(const title of ['x'.repeat(121),{value:'private'}])
     assert.deepEqual(view([{...task,title,projectId:null,status:'private',startedAt:'private'}]).tasks[0],
       {project:null,title:null,status:null,createdAt,startedAt:null,finishedAt:null});
 });
@@ -275,6 +307,9 @@ test('session expires after 23 hours',async t=>{
   t.mock.timers.tick(23*3600000-1);assert.equal(session.active(),true);
   t.mock.timers.tick(1);assert.equal(session.active(),false);
   assert.match(session.reason(),/23-hour/);
+  const resumed=await listenPhone({address:'127.0.0.1',allows:()=>true},async()=>null,assert.fail,{resume:'home'});
+  t.after(resumed.stop);
+  t.mock.timers.tick(24*3600000);assert.equal(resumed.active(),true);
 });
 
 test('desktop intercept cancels navigation, requests only phoneView and stops on exit',async()=>{

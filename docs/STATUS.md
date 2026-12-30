@@ -10,7 +10,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 
 ## What works now
 
-Desktop Android pairing is off by default. [Pairing design and setup](Phone%20pairing.md) covers Settings confirmation, encrypted paired phones, optional same-network restart, local QR codes and the read-only HTTPS listener. Stored titles can include prompt text. The Android prototype still uses offline examples.
+Desktop Android pairing is off by default. [Pairing design and setup](Phone%20pairing.md) covers Settings confirmation, encrypted paired phones, optional same-network restart, local QR codes and the read-only HTTPS listener. Stored titles can include paths and prompt text. Recognized credentials are masked. The Android prototype still uses offline examples.
 
 | Page | What it does |
 | --- | --- |

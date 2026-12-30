@@ -12,7 +12,7 @@ $physical=Get-NetAdapter -Physical | Where-Object Status -eq 'Up'
 foreach ($p in Get-NetConnectionProfile) {
   $adapter=$physical | Where-Object ifIndex -eq $p.InterfaceIndex
   if ($p.NetworkCategory -ne 'Private' -or !$adapter.InterfaceGuid) {continue}
-  foreach ($a in Get-NetIPAddress -InterfaceIndex $p.InterfaceIndex -AddressFamily IPv4 -AddressState Preferred) {
+  foreach ($a in Get-NetIPAddress -InterfaceIndex $p.InterfaceIndex -AddressFamily IPv4 -AddressState Preferred -ErrorAction SilentlyContinue) {
     [ordered]@{physical=$true;category=[string]$p.NetworkCategory;name=$p.Name;id=$p.InstanceID;adapter=[string]$adapter.InterfaceGuid;address=$a.IPAddress;prefix=$a.PrefixLength} | ConvertTo-Json -Compress
   }
 }`;
@@ -33,13 +33,18 @@ export function phoneStore(dir,storage){
   return {
     load(){
       ready();
+      let bytes;
+      try{bytes=readFileSync(file);}
+      catch(e){
+        if(e.code==='ENOENT')return {grants:[]};
+        throw new Problem('Cannot open saved phones. The file may be locked. Try again.');
+      }
       try{
-        const state=JSON.parse(storage.decryptString(readFileSync(file)));
+        const state=JSON.parse(storage.decryptString(bytes));
         if(!Array.isArray(state.grants)||!state.grants.every(g=>Array.isArray(g)&&/^[a-f0-9]{64}$/.test(g[0])&&Number.isInteger(g[1]))||
           (state.grants.length||state.resume)&&!state.identity?.key)throw Error();
         return state;
-      }catch(e){
-        if(e.code==='ENOENT')return {grants:[]};
+      }catch{
         throw new Unreadable('Cannot read saved phones. Try the original Windows profile or forget all phones and pair again.');
       }
     },
@@ -67,7 +72,7 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
   }
   function failure(e){
     session?.stop();
-    if(e instanceof Unreadable)recover=true;
+    recover=e instanceof Unreadable;
     error=e instanceof Problem?e.message:e.killed?'The Windows network check timed out. Try again.':
       e.code==='EACCES'?'Windows blocked the listener. Check private network permissions.':'Could not verify the network or open the listener. Check your connection.';
   }
@@ -77,7 +82,7 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
     if(closed||cancelled)return;
     if(!current)throw new Problem('The selected network changed. Select your home connection again.');
     if(!saved.identity)save({identity:identity()});
-    session=await start(network,verify,snapshot,saved,grants=>{
+    session=await start(network,verify,snapshot,{...saved,resume:resume?network.identity:null},grants=>{
       try{save({grants});}catch(e){failure(e);throw e;}
     });
     if(closed||cancelled){session.stop();return;}
@@ -85,28 +90,34 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
     error='';
   }
   async function restore(){
-    busy=true;
+    busy=Promise.withResolvers();
+    cancelled=false;
     try{
       saved=store.load();
+      recover=false;error='';
       if(saved.resume){
         const network=(await inspect()).find(n=>n.identity===saved.resume);
         if(cancelled||closed)return;
         if(!network)throw new Problem('Saved home network unavailable. Choose your home connection to turn on access.');
         await enable(network,true);
       }
-    }catch(e){failure(e);}finally{busy=false;}
+    }catch(e){if(!cancelled)failure(e);}finally{busy.resolve();busy=false;}
   }
   function status(){
     const on=!!session?.active();
     if(!on||!session.access.pending())pair=null;
     return {on,address:on?session.address:null,resume:!!saved?.resume,ids:saved?.grants.map(([,id])=>id)||[],
-      error:error||session?.reason?.()||'',pair,recover,starting:busy&&!cancelled&&!on};
+      error:error||session?.reason?.()||'',pair,recover,retry:!saved&&!!error,stopping:!!busy&&cancelled,starting:!!busy&&!cancelled&&!on};
   }
   async function open(request,origin,id){
     if(closed||!fromSettings(request,origin,id))return;
     const action=new URL(request.url).searchParams.get('action');
     if(action==='status')return status();
     if(busy){
+      if(cancelled&&action==='on'){
+        await busy.promise;
+        return open(request,origin,id);
+      }
       if(saved&&(action==='off'||/^remove-\d+$/.test(action))){
         cancelled=true;
         try{
@@ -116,8 +127,9 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
       }
       return status();
     }
+    if(action==='retry'&&!saved){await restore();return status();}
     cancelled=false;
-    busy=true;
+    busy=Promise.withResolvers();
     try{
       if(action==='reset'&&recover){
         const yes=await choose('Forget all phones and start again?','This replaces the unreadable pairing file and desktop identity. Every phone will need to pair again.',['Cancel','Forget all phones']);
@@ -130,7 +142,7 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
       saved??=store.load();
       if(action==='on'&&!session?.active()){
         const networks=await inspect();
-        if(cancelled||closed)return status();
+        if(cancelled||closed)return {...status(),stopping:false};
         if(!networks.length)throw new Problem('Connect to a physical home network marked Private in Windows with a private IPv4 address.');
         const index=networks.length===1?0:await choose('Choose your trusted home network','Only this connection will accept phones.',['Cancel',...networks.map(n=>n.name+' ('+n.address+')')])-1;
         const network=networks[index];
@@ -152,7 +164,7 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
         if(session?.active())session.access.revoke(n);
         else save({grants:saved.grants.filter(([,id])=>id!==n)});
       }
-    }catch(e){failure(e);}finally{busy=false;}
+    }catch(e){if(!cancelled)failure(e);}finally{busy.resolve();busy=false;}
     return status();
   }
   return {open,restore,stop(){closed=true;session?.stop();}};

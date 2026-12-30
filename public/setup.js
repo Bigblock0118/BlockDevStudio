@@ -9,12 +9,13 @@ addEventListener('phone-state',({detail})=>{
   const signature=JSON.stringify(detail);
   if(signature===lastPhoneState)return;
   lastPhoneState=signature;
-  const {on,address,resume,ids,error,pair,recover,starting}=detail;
-  $('phone-status').textContent=(on?'On · https://'+address:starting?'Checking home network…':'Off')+(resume?' · Resume at next startup on saved home network':'')+(error?' · '+error:'');
+  const {on,address,resume,ids,error,pair,recover,retry,starting,stopping}=detail;
+  $('phone-status').textContent=stopping?'Stopping...':(on?'On · https://'+address:starting?'Checking home network…':'Off')+(resume?' · Resume at next startup on saved home network':'')+(error?' · '+error:'');
   const actions=$('phone-actions'),code=$('phone-code');
   actions.replaceChildren();code.replaceChildren();
   const add=(name,action)=>actions.append(button(name,()=>phoneAction(action)));
-  if(recover){add('Forget all phones and start again','reset');return;}
+  if(stopping)return;
+  if(retry){add('Try again','retry');if(recover)add('Forget all phones and start again','reset');return;}
   if(!on&&!starting)add('Turn on','on');
   if(on||resume||starting)add(on?'Turn off':resume?'Disable resume':'Cancel start','off');
   if(on)add('Pair phone','pair');

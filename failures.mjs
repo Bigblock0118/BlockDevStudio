@@ -1,12 +1,17 @@
 // Says in plain words why an agent stopped, and keeps account details and keys out of saved logs.
 import os from 'node:os';
-const HIDE=[
+const CREDENTIALS=[
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,'[key hidden]'],
   [/\beyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]*)?/g,'[key hidden]'],
   [/\b(?:sk|pk|rk|xox[a-z]|gh[opusr]|github_pat|glpat|AIza|ya29|msy)[-_.]?[\w.-]{16,}/g,'[key hidden]'],
   [/\b(bearer|basic)\s+[\w.~+/=-]{12,}/gi,'$1 [key hidden]'],
   [/((?:api[-_ ]?key|access[-_ ]?token|refresh[-_ ]?token|token|secret|password|authorization)["']?\s*[:=]\s*["']?)(?!\[key hidden\]|bearer\b|basic\b)[^\s"',;&]{8,}/gi,'$1[key hidden]'],
   [/(https?:\/\/)[^\s/@:]+:[^\s/@]+@/gi,'$1[hidden]@'],
+];
+export function maskCredentials(text){
+  return CREDENTIALS.reduce((s,[pattern,replacement])=>s.replace(pattern,replacement.replace(/\[(?:key )?hidden\]/,'...')),text);
+}
+const HIDE=[...CREDENTIALS,
   [/[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/gi,'[address hidden]']
 ];
 // The home folder is named after the person, so it is written as ~.
