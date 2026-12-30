@@ -75,10 +75,10 @@ function row(p){
   b.append(face,el('b','',p.parent?p.name:p.name+': '+p.task.title),time,el('small','',doing(p)+(!p.parent&&total(p.task)?' · '+short(total(p.task))+' tokens':'')),el('span','state '+(p.reporting?'waiting':p.status),state));li.append(b);return li;
 }
 function render(){
-  const floors=model.projects.map(p=>({id:p.id,name:p.name}));if(model.tasks.some(t=>!t.projectId))floors.push({id:NO_PROJECT,name:'Local chat'});
+  const floors=model.projects.map(p=>({id:p.id,name:p.name,style:p.style,layout:p.layout}));if(model.tasks.some(t=>!t.projectId))floors.push({id:NO_PROJECT,name:'Local chat'});
   for(const f of floors)f.queued=model.tasks.filter(t=>floorOf(t)===f.id&&t.status==='queued').length;
   const main=people(model.tasks),everyone=main.flatMap(p=>[p,...p.crew]);
-  building.update(floors,everyone,!!you);const plan=building.signs();$('stage').style.aspectRatio=plan.ratio;$('stage').hidden=$('empty-note').hidden=false;$('stage').hidden=!floors.length;$('empty-note').hidden=!!floors.length;
+  building.update(floors,everyone,!!you,model.look||{});const plan=building.signs();$('stage').style.aspectRatio=plan.ratio;$('stage').hidden=$('empty-note').hidden=false;$('stage').hidden=!floors.length;$('empty-note').hidden=!!floors.length;
   for(const [k,s] of signs)if(!plan.signs.some(x=>x.key===k)){s.remove();signs.delete(k);}
   for(const s of plan.signs){let x=signs.get(s.key);if(!x){x=el('span','sign');signs.set(s.key,x);$('stage').append(x);}x.textContent=s.text;x.classList.toggle('head',s.head);for(const k of ['left','top','width','height'])x.style[k]=s[k]+'%';}
   $('building').setAttribute('aria-label','Building with shared rooms in the middle and a wing for each project. '+(you?'You are at your desk. ':'Your desk is empty. ')+(everyone.map(p=>p.name+': '+doing(p)).join('; ')||'Nobody is working.'));
@@ -120,7 +120,7 @@ function usage(){
   for(const t of model.tasks){if(!t.startedAt||Date.parse(t.startedAt)<from)continue;const key=group==='provider'?t.provider:floorOf(t),s=sums.get(key)||{tokens:0,runs:0,unknown:0,split:new Map()};s.runs++;if(t.usage){s.tokens+=total(t);s.split.set(t.provider,(s.split.get(t.provider)||0)+total(t));}else s.unknown++;sums.set(key,s);}
   const rows=[...sums].sort((a,b)=>b[1].tokens-a[1].tokens),max=Math.max(1,...rows.map(r=>r[1].tokens));
   $('bars').replaceChildren(...rows.map(([key,s])=>{
-    const row=el('div','row'),track=el('div','track'),label=group==='provider'?names[key]||key:model.projects.find(p=>p.id===key)?.name||'Local chat';
+    const row=el('div','row'),track=el('div','track'),label=group==='provider'?names[key]||key:model.projects.find(p=>p.id===key)?.name||(key===NO_PROJECT?'Local chat':'Removed project');
     for(const [p,n] of s.split){const i=el('i');i.style.width=n/max*100+'%';i.style.background=Office.color(p);i.title=(names[p]||p)+' '+short(n);track.append(i);}
     const value=el('div','',short(s.tokens)+' tokens');value.append(el('small','',s.runs+(s.runs===1?' task':' tasks')+(s.unknown?', '+s.unknown+' not reported':'')));row.append(el('strong','',label),track,value);return row;}));
   if(!rows.length)$('bars').append(el('p','empty','No tasks in this period.'));
@@ -141,7 +141,7 @@ async function boot(){
     const load=async()=>{
       if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;
       const data=await get('/api/state'),now=JSON.stringify(data)+Math.floor(Date.now()/60e3);
-      if(now!==was||failure){was=now;failure='';model={projects:data.state.projects,tasks:data.state.tasks.map(t=>t.id===data.active?{...t,activity:data.activity,crew:data.crew}:t)};render();}
+      if(now!==was||failure){was=now;failure='';model={projects:data.state.projects,look:data.state.look,tasks:data.state.tasks.map(t=>t.id===data.active?{...t,activity:data.activity,crew:data.crew}:t)};render();}
     };
     const poll=async()=>{try{await load();}catch{failure='BlockDevStudio is not responding. Check that it is still running.';render();}setTimeout(poll,1000);};await poll();
     // On Windows the app reports whether the keyboard or mouse was used lately. Elsewhere, use of this page counts.

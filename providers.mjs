@@ -17,7 +17,7 @@ export const providers = [
 ];
 export function findCommand(names, env=process.env, win=process.platform==='win32') {
   const suffixes=win?['.exe','.com','.cmd','.bat']:[''];
-  for(const name of names) for(const dir of (env.PATH||env.Path||'').split(path.delimiter)) {
+  for(const name of names) for(const dir of [...(env.PATH||env.Path||'').split(path.delimiter),...(win&&env.LOCALAPPDATA?[path.join(env.LOCALAPPDATA,'Microsoft','WinGet','Links')]:[])]) {
     if(!dir) continue;
     for(const suffix of suffixes) {
       const candidate=path.resolve(dir.replace(/^"|"$/g,''),name+suffix);

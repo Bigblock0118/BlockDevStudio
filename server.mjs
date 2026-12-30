@@ -12,6 +12,7 @@ import {ASK_RULES,isSession,parseAsk,replyPrompt} from './asks.mjs';
 import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
 import {createPresence} from './presence.mjs';
 import {readToolbox} from './toolbox.mjs';
+import {agentStates,findProjects,LOOKS,openTerminal} from './setup.mjs';
 import {acquireLock,replaceFile} from './storage.mjs';
 import { detect, findCommand, nativeExecutable, getModels, OLLAMA, resolveCodexLaunch,findProviderExecutable,providers } from './providers.mjs';
 const exec=promisify(execFile);
@@ -108,6 +109,16 @@ function getToolbox(){
   if(!toolbox||toolbox.key!==key||Date.now()-toolbox.at>60e3){const scan={key,at:Date.now(),result:readToolbox(state.projects)};scan.result.catch(()=>{if(toolbox===scan)toolbox=null;});toolbox=scan;}
   return toolbox.result;
 }
+let agents=null;
+function getAgents(){if(!agents||Date.now()-agents.at>3000)agents={at:Date.now(),result:agentStates()};return agents.result;}
+// Asks the desktop app to show the system's folder window. The page itself has no access to it.
+let picking=null;
+function pickFolder(){
+  if(!desktop)throw error('Folder windows open only in the desktop app. Paste the path instead.',501);
+  if(picking)throw error('A folder window is already open',409);
+  return new Promise(resolve=>{picking=resolve;desktop.postMessage({type:'pick'});}).finally(()=>picking=null);
+}
+const oneOf=(v,list)=>{if(!list.includes(v))throw error('Unknown choice');return v;};
 async function getLimits(){
   if(!limits.codex.checkedAt||Date.now()-Date.parse(limits.codex.checkedAt)>5*60e3){
     codexCheck||=readCodexLimits().then(windows=>({windows,message:windows.length?'':'Codex reported no limits for this account.'}),e=>({windows:[],message:e.message})).then(r=>{limits.codex={...r,checkedAt:now()};codexCheck=null;});
@@ -209,7 +220,7 @@ async function startAnswered(){
   const task=active?null:state.tasks.filter(t=>t.status==='answered').sort((a,b)=>Date.parse(a.answeredAt)-Date.parse(b.answeredAt))[0];if(!task)return;
   try{await startTask(task);}catch(e){if(task.status==='answered'&&!active){task.status='waiting';append(task,'Could not continue: '+e.message+'\n');await save().catch(()=>{});}}
 }
-const staticRoutes={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
+const staticRoutes={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('X-Frame-Options','DENY');
@@ -226,6 +237,25 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&route==='/api/state')return json(res,200,{state,active:active?.id||null,activity:active?.activity||null,crew:active?[...active.crew.values()]:[]});
     if(req.method==='GET'&&route==='/api/limits')return json(res,200,await getLimits());
     if(req.method==='GET'&&route==='/api/presence')return json(res,200,presence.read());
+    if(req.method==='GET'&&route==='/api/setup')return json(res,200,{agents:await getAgents(),desktop:!!desktop,terminal:process.platform==='win32'});
+    if(req.method==='GET'&&route==='/api/projects/find')return json(res,200,await findProjects(state.projects.map(p=>p.path)));
+    if(req.method==='POST'&&route==='/api/projects/pick')return json(res,200,{path:await pickFolder()});
+    if(req.method==='POST'&&route==='/api/look'){
+      const b=await body(req);state.look={...state.look,...(b.sky!==undefined?{sky:oneOf(b.sky,LOOKS.skies)}:{}),...(b.office!==undefined?{office:oneOf(b.office,LOOKS.styles)}:{})};await save();return json(res,200,state.look);
+    }
+    const connect=req.method==='POST'&&route.match(/^\/api\/agents\/(\w+)\/(install|signin)$/);
+    if(connect){const b=await body(req);if(b.confirm!==true)throw error('Confirm first.');if(!openTerminal(connect[1],connect[2]))throw error('That step cannot be started here. Use the official instructions.');return json(res,200,{ok:true});}
+    const change=req.method==='POST'&&route.match(/^\/api\/projects\/([\w-]+)\/(update|move|remove)$/);
+    if(change){
+      const b=await body(req),i=state.projects.findIndex(p=>p.id===change[1]),p=state.projects[i];if(!p)throw error('Project not found',404);
+      if(change[2]==='update'){const next={...(b.name!==undefined?{name:textField(b.name,120)}:{}),...(b.style!==undefined?{style:oneOf(b.style,LOOKS.styles)}:{}),...(b.layout!==undefined?{layout:oneOf(b.layout,LOOKS.layouts)}:{})};Object.assign(p,next);}
+      if(change[2]==='move'){const to=i+(b.by===-1?-1:1);if(to>=0&&to<state.projects.length){state.projects.splice(i,1);state.projects.splice(to,0,p);}}
+      if(change[2]==='remove'){
+        if(state.tasks.some(t=>t.projectId===p.id&&['queued','running','cancelling','waiting','answered'].includes(t.status)))throw error('This project still has open tasks. Finish or delete them first.',409);
+        state.projects.splice(i,1); // The folder and finished tasks stay.
+      }
+      await save();return json(res,200,{ok:true});
+    }
     if(req.method==='GET'&&route==='/api/toolbox')return json(res,200,await getToolbox());
     if(req.method==='GET'&&route==='/api/providers')return json(res,200,await detect());
     if(req.method==='GET'&&route==='/api/project-status'){const p=state.projects.find(p=>p.id===url.searchParams.get('id'));if(!p)throw error('Project not found',404);return json(res,200,await gitInfo(p.path));}
@@ -277,4 +307,4 @@ server.listen(port,host,async()=>{
 });
 function shutdown(){active?.controller.abort();presence.stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();}
 for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.on(sig,shutdown);
-desktop?.on('message',e=>{if(e.data==='stop')shutdown();});
+desktop?.on('message',e=>{if(e.data==='stop')shutdown();if(e.data?.type==='picked')picking?.(typeof e.data.path==='string'?e.data.path:'');});

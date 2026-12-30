@@ -30,7 +30,7 @@ The window shows only BlockDevStudio's own pages. Other https links open in your
 3. Ensure Ollama is running and has at least one downloaded local model if you want local chat. For Codex, install the native or official npm Codex CLI, authenticate with your normal account and check the configured provider/account before launching a task.
 4. Double-click `Start BlockDevStudio.cmd` or run `npm start` from the extracted folder.
 5. Visit http://127.0.0.1:4317 if your browser did not open.
-6. Register a local project using its full directory path. Add an assignment, then explicitly click Run.
+6. Open Set up to add a project. Add an assignment, then explicitly click Run.
 
 Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local `.forge-data/state.json` file. Treat that file as potentially sensitive: it can contain prompts, code excerpts and agent responses. Do not commit or upload it.
 
@@ -45,6 +45,14 @@ Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local
 - Host exclusively on loopback with host/origin checks and a per-process request token.
 
 The launcher accepts native CLI executables or the official Codex npm JavaScript entrypoint, invoked through the current Node executable with a fixed argument array. Windows .cmd/.bat wrappers are never executed. Automatic Windows discovery checks the confirmed Claude, Antigravity and standalone Copilot locations plus the standard Codex installation and npm directories before or alongside PATH. It does not change PATH or sign-in settings. This release uses your actual existing Codex configuration, does **not** change it, and does not infer or enforce subscription billing versus API billing. Verify routing and account settings before every first run. Read-only is the requested Codex sandbox; verify its support on your platform. Existing Codex configuration and tools can have additional capabilities, so review those settings before using it on sensitive projects. Never enter secrets into prompts.
+
+## Set up page
+
+Open **Set up** in the sidebar, or http://127.0.0.1:4317/setup.
+
+- **Projects**: pick a folder (desktop app), paste a path, or add one of the Git projects found on this computer. It looks next to the folders Claude Code and Codex already use and in common places such as Documents. Several copies of one repository are grouped, newest first. Removing a project never touches its folder.
+- **Agents**: each card shows whether the agent is connected. **Install** and **Sign in** open a visible terminal with the official command, and the card updates by itself. Sign-in status comes from the official CLIs; account details are not kept. An agent that uses an API key is marked as not using your subscription.
+- **Building style**: seven room styles for each project and your office, four layouts per project, project order, and the sky outside.
 
 ## Live agents page
 

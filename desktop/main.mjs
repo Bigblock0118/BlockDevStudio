@@ -22,6 +22,7 @@ function startServer(port){
       if(m?.type==='ready')resolve();
       if(m?.type==='busy')busy=m.busy===true;
       if(m?.type==='waiting')tell(m);
+      if(m?.type==='pick')dialog.showOpenDialog(win,{title:'Choose a project folder',properties:['openDirectory']}).then(r=>r.filePaths[0]||'',()=>'').then(path=>server?.postMessage({type:'picked',path}));
     });
     server.once('exit',()=>{server=null;busy=false;reject(Error(stderr.trim()||'The local server stopped.'));if(!closing&&origin)failed(stderr.trim()||'The local server stopped.');});
   });
@@ -45,7 +46,7 @@ function menu(){
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'File',submenu:[{label:'Open data folder',click:()=>shell.openPath(dataDir)},{type:'separator'},{role:'quit'}]},
     {label:'Edit',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},
-    {label:'Go',submenu:[{label:'Dashboard',accelerator:'CmdOrCtrl+1',click:()=>go('/')},{label:'Live agents',accelerator:'CmdOrCtrl+2',click:()=>go('/live')},{label:'Toolbox',accelerator:'CmdOrCtrl+3',click:()=>go('/toolbox')}]},
+    {label:'Go',submenu:[{label:'Dashboard',accelerator:'CmdOrCtrl+1',click:()=>go('/')},{label:'Live agents',accelerator:'CmdOrCtrl+2',click:()=>go('/live')},{label:'Toolbox',accelerator:'CmdOrCtrl+3',click:()=>go('/toolbox')},{label:'Set up',accelerator:'CmdOrCtrl+4',click:()=>go('/setup')}]},
     {label:'View',submenu:[{role:'reload'},{type:'separator'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'},...(app.isPackaged?[]:[{role:'toggleDevTools'}])]}
   ]));
 }
