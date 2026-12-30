@@ -48,7 +48,15 @@ export async function list(git,w){
   return parts.map(l=>{const [a,d,...p]=l.split('\t');return {path:p.join('\t'),added:a==='-'?null:Number(a),removed:d==='-'?null:Number(d)};});
 }
 // Files that can make a computer or an AI agent do things by themselves deserve a closer look.
-export const acts=p=>/(^|\/)(\.github\/|\.claude\/|\.codex\/|\.grok\/|\.vscode\/|addons\/|AGENTS\.md$|CLAUDE\.md$|package\.json$|project\.godot$|export_presets\.cfg$)|\.(bat|cmd|ps1|sh|exe|dll|so|gdextension)$/i.test(p);
+const ACTS=[
+  /(^|\/)(\.(github|claude|codex|grok|gemini|cursor|copilot|agents|opencode|qwen|vscode|githooks|husky)|addons)\//i, // Settings, hooks, workflows and plugins.
+  /(^|\/)(AGENTS(\.override)?|CLAUDE(\.local)?|GEMINI|QWEN)\.md$|(^|\/)(\.mcp\.json|\.cursorrules|\.goosehints|opencode\.jsonc?|\.aider[^/]*)$/i, // What agents are told and may start.
+  /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|\.npmrc|\.gitattributes|\.gitmodules|project\.godot|override\.cfg|export_presets\.cfg)$/i,
+  /(^|\/)scripts\/.*\.(js|mjs|cjs|ts|py)$/i, // Build scripts. A game's own .gd files are often in a folder with this name too.
+  /\.(bat|cmd|ps1|sh|exe|dll|so|gdextension)$/i,
+  /(^|\/)(\.env(\.[^/]*)?|id_(rsa|dsa|ecdsa|ed25519)[^/]*)$|\.(pem|pfx|p12|key|keystore|jks)$/i, // Keys, by their name.
+];
+export const acts=p=>ACTS.some(r=>r.test(p));
 export async function readChanges(git,w){
   let left=MAX_ALL;const all=await list(git,w),files=[];
   for(const f of all.slice(0,400)){

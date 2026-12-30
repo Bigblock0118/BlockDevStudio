@@ -771,7 +771,8 @@ async function stepEnded(task){
   if(task.checkOf){
     const of=state.tasks.find(t=>t.id===task.checkOf);if(!of?.flow||of.flow.state!=='check'||of.flow.checkId!==task.id||task.status!=='completed'){if(mendFlows())await save();return;}
     if(task.checked!==of.work?.head)return advance(of,{type:'built'});
-    const v=verdict(task.answer);note(of.flow,nameFor(task.provider),v==='good'?'Looks good':v==='fix'?'Needs work':'Gave no clear verdict',v?v==='good':undefined);
+    // Codex sends progress messages too, so its last message is the verdict. An earlier “needs work” still counts.
+    const last=task.provider==='codex'&&task.lastMessage,v=last?verdict(last)||(verdict(task.answer)==='fix'?'fix':null):verdict(task.answer);note(of.flow,nameFor(task.provider),v==='good'?'Looks good':v==='fix'?'Needs work':'Gave no clear verdict',v?v==='good':undefined);
     return advance(of,{type:'checked',verdict:v,report:task.answer,by:nameFor(task.provider)});
   }
   if(!task.flow||task.flow.state==='off')return;const f=task.flow;
@@ -807,8 +808,10 @@ async function sendBack(task,event){
 async function flowTest(task){
   const f=task.flow,{kind,executable}=await trialTool(workDir(task));if(!goesOn(task))return;
   if(!kind||!nativeExecutable(executable)){f.state='done';f.why=kind?'Its tests did not run, because '+(kind==='godot'?'Godot':'Node')+' was not found.':'This project has no tests that the app can run.';delete f.checkId;await sendAllowed(task);await addIfApproved(task);await save();return flowTell(task);}
-  let why='';if(f.tests==='auto'){const c=await readChanges(await copyGit(),task.work);if(!goesOn(task))return;if(c.more>0||c.files.some(x=>x.acts||x.cut))why='It changes a file that can run things or steer agents, or is too long to check, so look before you run its tests.';}
-  if(f.tests==='ask'||why){f.state='ask';f.why=why||'The check is good. Its tests run after your yes.';delete f.checkId;await save();return flowTell(task);}
+  // A team plan asks before tests, unless the person switched on adding approved changes for this project. That switch says so.
+  const tests=f.tests==='ask'&&task.plan&&state.projects.find(p=>p.id===task.projectId)?.autoAdd===true?'auto':f.tests;
+  let why='';if(tests==='auto'){const c=await readChanges(await copyGit(),task.work);if(!goesOn(task))return;if(c.more>0||c.files.some(x=>x.acts||x.cut))why='It changes a file that can run things or steer agents, or is too long to check, so look before you run its tests.';}
+  if(tests==='ask'||why){f.state='ask';f.why=why||'The check is good. Its tests run after your yes.';if(task.work.autoReview)task.work.autoReason=f.why;delete f.checkId;await save();return flowTell(task);}
   f.state='test';runTrial(task,kind,executable);await save();
 }
 function runTrial(task,kind,executable){
@@ -924,7 +927,7 @@ async function sayTo(task,b){
 async function askMore(task,b){
   const w=task.work,text=textField(b.text,8000);if(!isSession(task.session))throw error('This conversation cannot be continued.',409);if(holding.has(task.id)||inUse(task.id))throw error('Another step on this change is still running.',409);if(!ENDED.includes(task.status))throw error('The agent is not done yet.',409);
   const files=await claim(filesDir,b.files,task.id,allFiles(task));if(w.state!=='review'||holding.has(task.id)||!ENDED.includes(task.status))throw error('That change is no longer waiting.',409);
-  dropApproval(task);const was=task.status,f=task.flow,flowWas=f&&{...f};task.replyFiles=files;task.ask={question:'The person looked at your change and wants something different.',options:[],context:String(task.answer||'').slice(0,20000),at:now(),done:task.finishedAt,more:true};task.reply=text;task.answeredAt=now();task.status='answered';
+  dropApproval(task,'You asked for something different. Ask another agent to check the new version.');const was=task.status,f=task.flow,flowWas=f&&{...f};task.replyFiles=files;task.ask={question:'The person looked at your change and wants something different.',options:[],context:String(task.answer||'').slice(0,20000),at:now(),done:task.finishedAt,more:true};task.reply=text;task.answeredAt=now();task.status='answered';
   if(f&&f.state!=='off'){f.state='fix';f.round=0;delete f.why;delete f.sentHead;note(f,'You','Asked for something different');}
   await sendOn(task,()=>{task.status=was;delete task.ask;delete task.reply;if(flowWas)task.flow=flowWas;});
 }
