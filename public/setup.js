@@ -28,7 +28,11 @@ function projects(){
   if(!state.projects.length)$('mine').append(el('p','note','No projects yet. Add your first one below and it gets its own wing.'));
   if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus();
 }
-async function addProject(path,name){if(await go('/api/projects',{name:name||baseName(path),path}))await find();}
+async function addProject(path,name){
+  const want=$('test-branch').checked,p=await go('/api/projects',{name:name||baseName(path),path,testBranch:want});if(!p)return;await find();const b=p.branch;
+  $('branch-said').textContent=!b?'':p.name+': '+(b.problem?'no test branch was made. '+b.problem:b.made?'made the test branch “'+b.branch+'” in '+b.repo+'.':'already has the test branch “'+b.branch+'”.');
+}
+$('test-branch').checked=localStorage.getItem('test-branch')!=='no';$('test-branch').onchange=()=>localStorage.setItem('test-branch',$('test-branch').checked?'yes':'no');
 function hits(){
   if(!found)return;const q=$('filter').value.trim().toLowerCase(),match=p=>!q||(p.name+' '+p.path+' '+(p.remote||'')).toLowerCase().includes(q),ago=t=>t?'last used '+new Date(t).toLocaleDateString([],{month:'short',day:'numeric',year:'numeric'}):'';
   const row=p=>{const r=el('div','hit'),words=el('div');words.append(el('b','',p.name),el('small','',[p.remote,p.git===false?'Not in Git yet':'',ago(p.used)].filter(Boolean).join(' · ')),el('small','',p.path));r.append(words,button('Add',()=>addProject(p.path,p.name)));return r;};

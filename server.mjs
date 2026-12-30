@@ -26,7 +26,7 @@ import {backUp,checkUpdate,fetchUpdate} from './updates.mjs';
 import {createMeshy} from './meshy.mjs';
 import {badName,keepNote,layOut,logBuild,notesFor,shareProject} from './hub.mjs';
 import {checkFolder,saveBuild,saved} from './testfolder.mjs';
-import {draftPr,gameFile,ghApi,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
+import {draftPr,gameFile,ghApi,makeBranch,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
 import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
 import {canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
 import {agentStates,findProjects,LOOKS,openTerminal,setCharacter,setLabel} from './setup.mjs';
@@ -153,6 +153,7 @@ async function buildSetup(p){
   if(!nativeExecutable(gh))throw error('The GitHub CLI was not found. Install it from cli.github.com, sign in with gh auth login, then restart BlockDevStudio.',409);
   return {repo,api:ghApi(gh),where:{branch:p.builds?.branch||'playtest',main:p.builds?.main||'main',need:p.builds?.need||null}};
 }
+async function testBranch(p){const s=await buildSetup(p),made=await makeBranch(s.api,s.repo,{branch:s.where.branch,main:p.builds?.main});p.builds={...p.builds,branch:made.branch,main:made.main};buildReads.delete(p.id);return {...made,repo:s.repo};}
 // Pages ask often, so one answer is shared for a short while.
 async function getBuilds(p,fresh=false){
   const old=buildReads.get(p.id);if(old&&(old.busy||(!fresh&&Date.now()-old.at<30e3)))return old.result;
@@ -562,13 +563,14 @@ const server=http.createServer(async(req,res)=>{
       await save();return json(res,200,{ok:true,notes:p.notes||null});
     }
     if(req.method==='POST'&&route==='/api/test-folder'){const b=await body(req);state.testFolder=b.path===''?'':await checkFolder(b.path);await save();return json(res,200,{folder:state.testFolder});}
-    const built=route.match(/^\/api\/projects\/([\w-]+)\/builds(?:\/(setup|played|pr|save|show))?$/);
+    const built=route.match(/^\/api\/projects\/([\w-]+)\/builds(?:\/(setup|played|pr|save|show|branch))?$/);
     if(built){
       const p=state.projects.find(p=>p.id===built[1]);if(!p)throw error('Project not found',404);const marks=()=>state.played?.[p.id]||{};
       if(req.method==='GET'&&!built[2]){const seen=await getBuilds(p,url.searchParams.has('fresh'));const at=state.testFolder||'',kept=await Promise.all(seen.builds.map(b=>at?saved(at,p.notes||p.name,b):null));return json(res,200,{...seen,folder:at,canShow:process.platform==='win32',builds:seen.builds.map((b,i)=>({...b,game:gameFile(b),saved:kept[i],saving:savings.get(b.sha)||null,played:marks()[b.sha]||null,...(b.state==='passed'&&b.total?{draft:draftPr(b,seen.updates)}:{})}))});}
       if(req.method==='POST'&&built[2]){
         const b=await body(req);
         if(built[2]==='setup'){if(!goodBranch(b.branch)||!goodBranch(b.main)||b.branch===b.main)throw error('Use two different branch names.');const need=b.need===undefined?p.builds?.need:Array.isArray(b.need)&&b.need.length<=30&&b.need.every(n=>typeof n==='string'&&n.trim()&&n.length<=80)?b.need.map(n=>n.trim()):null;if(need===null)throw error('Those checks could not be read.');p.builds={branch:b.branch,main:b.main,...(need?{need}:{})};buildReads.delete(p.id);await save();return json(res,200,{ok:true});}
+        if(built[2]==='branch'){if(b.confirm!==true)throw error('Confirm first.');const made=await testBranch(p);await save();return json(res,201,made);}
         const seen=await getBuilds(p),build=seen.builds.find(x=>x.sha===b.sha);if(!build)throw error('That build is no longer waiting.',404);
         if(built[2]==='show'){if(process.platform!=='win32')throw error('This works in Windows only.',409);const dir=state.testFolder&&await saved(state.testFolder,p.notes||p.name,build);if(!dir)throw error('That build is not in the folder any more.',404);await launch(path.join(process.env.SystemRoot||'C:\\Windows','explorer.exe'),[dir],dataDir);return json(res,200,{ok:true});}
         if(built[2]==='save'){
@@ -676,7 +678,10 @@ const server=http.createServer(async(req,res)=>{
       if(!path.isAbsolute(raw))throw error('Use an absolute directory path.');
       let dir;try{dir=await realpath(raw);if(!(await stat(dir)).isDirectory())throw Error();}catch{throw error('Directory not found on this computer.');}
       if(state.projects.some(p=>p.path===dir))throw error('Project already registered',409);
-      const p={id:randomUUID(),name,path:dir,createdAt:now()};state.projects.push(p);await save();return json(res,201,p);
+      const p={id:randomUUID(),name,path:dir,createdAt:now()};state.projects.push(p);
+      // A project that is not on GitHub, or a sign-in that may not do this, does not stop it from being added.
+      let branch=null;if(b.testBranch===true)try{branch=await testBranch(p);}catch(e){branch={problem:e.status?e.message:'The test branch could not be made.'};}
+      await save();return json(res,201,{...p,branch});
     }
     if(req.method==='POST'&&route==='/api/tasks'){
       const b=await body(req);if(!['codex','claude','gemini','copilot','ollama'].includes(b.provider))throw error('Provider is not enabled.');

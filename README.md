@@ -142,7 +142,9 @@ Notes in a folder named `Reference` are for people, and ones in `Archive` are ou
 ## Test builds page
 Watches a shared test branch (`playtest` unless changed) of a project hosted on GitHub. It lists each tested version, its updates and who added them, its check results and its download. Mark a build as working or as having a problem; the mark is also added to `Test builds.md` in the studio vault. Reading uses the official GitHub CLI (`gh`) with its own sign-in.
 
-For a build that passed its checks and was marked as working, **Open one pull request** shows the text first. After you confirm, it creates a `test-build/...` branch at exactly that version and opens one pull request. Nothing is merged. It does not create the test branch, add updates to it, or take updates out.
+For a build that passed its checks and was marked as working, **Open one pull request** shows the text first. After you confirm, it creates a `test-build/...` branch at exactly that version and opens one pull request. Nothing is merged. It does not add updates to the test branch or take updates out.
+
+**Making the branch.** Adding a project from GitHub also makes `playtest` from the newest main version, unless you untick that in **Settings, Projects**. **Make the test branch** on this page does it for a project you already have. An existing branch is never changed. The project's GitHub checks must run on `playtest` too, or its builds show as not tested.
 
 **Test builds folder.** Choose a folder, and **Save to Test builds** downloads a passed build, compares it with GitHub's checksum and unpacks it into a section for that game, in a folder named by date and version. A Stone and Embers build takes about 1.4 GB unpacked. Sync the folder with a program such as Syncthing to share playable builds. It must be outside every Git project. If Syncthing is used, ignore `.saving-*`, the short-lived folder of a build that is still being unpacked.
 

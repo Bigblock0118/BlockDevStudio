@@ -5,7 +5,7 @@ import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {expected,checkState,draftPr,goodBranch,openPr,readBuilds,repoOf,updatesOf} from '../builds.mjs';
+import {expected,checkState,draftPr,goodBranch,makeBranch,openPr,readBuilds,repoOf,updatesOf} from '../builds.mjs';
 import {keepNote,layOut,notesFor,shareProject} from '../hub.mjs';
 const id=n=>String(n).padStart(40,'0'),who={block:{login:'block'},kyle:{login:'kyle'}};
 const commit=(n,message,parents,by='block')=>({sha:id(n),commit:{message,author:{name:by,date:'2026-12-29T01:00:00Z'},committer:{date:'2026-12-29T0'+(n%10)+':00:00Z'}},author:who[by],parents:parents.map(p=>({sha:id(p)}))});
@@ -54,6 +54,12 @@ test('one pull request opens only for a passed, played build, from a frozen bran
   const ok=await go({},15);assert.equal(ok.r.number,7);assert.deepEqual(ok.sent,[['repos/o/r/git/refs',{ref:'refs/heads/test-build/2026-12-30-0000000',sha:id(15)}],['repos/o/r/pulls',{title:'T',body:'B',head:'test-build/2026-12-30-0000000',base:'main'}]]);
   const open=[{number:5,title:'x',html_url:'u',head:{ref:'test-build/old',sha:id(12),repo:{full_name:'o/r'}}}];
   for(const [o,sha,played,why] of [[{},16,true,/not all passed/],[{},15,false,/played/],[{},99,true,/no longer waiting/],[{prs:open},15,true,/5 is still open/]]){const x=await go(o,sha,played);assert.match(x.e.message,why);assert.deepEqual(x.sent,[]);}
+});
+test('the test branch is made once, from the newest main version',async()=>{
+  const f=(has,refuse)=>{const sent=[];return {sent,api:async(route,body)=>{if(body){if(refuse)throw Object.assign(Error('no'),{code:refuse});sent.push([route,body]);return {};}if(route==='repos/o/r')return {default_branch:'master'};if(route.endsWith('/branches/playtest')){if(has)return {commit:{sha:id(5)}};throw Object.assign(Error('no'),{code:404});}if(route.endsWith('/branches/master'))return {commit:{sha:id(9)}};throw Error(route);}};};
+  const a=f(false);assert.deepEqual(await makeBranch(a.api,'o/r'),{made:true,branch:'playtest',main:'master'});assert.deepEqual(a.sent,[['repos/o/r/git/refs',{ref:'refs/heads/playtest',sha:id(9)}]]);
+  const b=f(true);assert.equal((await makeBranch(b.api,'o/r')).made,false);assert.deepEqual(b.sent,[]);
+  await assert.rejects(makeBranch(f(false,403).api,'o/r'),/may not add branches/);await assert.rejects(makeBranch(a.api,'o/r',{main:'playtest'}),/two different/);await assert.rejects(makeBranch(a.api,'o/r',{branch:'../x'}),/two different/);
 });
 test('an agent gets Everyone and its own project, never another project',async()=>{
   const root=await mkdtemp(path.join(os.tmpdir(),'forge-hub-'));
