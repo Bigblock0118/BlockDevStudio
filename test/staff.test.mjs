@@ -20,6 +20,9 @@ test('the janitor can only suggest cleanup, and the secretary cannot suggest fil
   assert.equal(parseSteps('janitor',steps({do:'bin_files',files:['a.png']}),state,null).cards.length,0);assert.equal(parseSteps('janitor',steps({do:'bin_files',files:['a.png']}),state,{path:'/x'}).cards.length,1);
   r=parseSteps('secretary',steps({do:'bin_files',files:['a']},{do:'retry_task',task:'cccccccc'},{do:'run_task',task:'aaaaaaaa'},{do:'new_task',project:'game',agent:'claude',title:'Go',prompt:'Look'},{do:'new_task',project:'Nope',agent:'claude',title:'Go',prompt:'Look'}),state,null,{agents:[{provider:'claude',model:null,name:'Claude'}]});
   assert.deepEqual(r.cards.map(c=>c.do),['retry_task','new_task']);assert.equal(r.cards[1].projectId,'p');assert.equal(r.dropped,3);
+  // A block named json, as small local models write it, counts only with a step of this role in it.
+  for(const [as,n] of [['```json',1],['```',1],['```js',0]])assert.equal(parseSteps('secretary',steps({do:'run_task',task:'dddddddd'}).replace('```steps',as),state,null).cards.length,n);
+  const other=steps({name:'x'},{do:'shell'}).replace('```steps','```json');assert.deepEqual(parseSteps('secretary',other,state,null),{text:other,cards:[],dropped:0});assert.equal(parseSteps('chat',steps({do:'run_task',task:'dddddddd'}).replace('steps','json'),state,null).cards.length,0);
   assert.deepEqual(parseSteps('chat',steps({do:'run_task',task:'dddddddd'}),state,null).cards,[]);assert.equal(parseSteps('secretary','```steps\nnot json\n```',state,null).cards.length,0);
 });
 test('the secretary passes work only to agents that may do it, and only the person’s own words can skip the click',()=>{

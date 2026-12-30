@@ -41,8 +41,10 @@ export function agentFacts(agents,projects){
 const named=(said,provider,model)=>[provider,...(provider==='ollama'?['local',String(model||'').split(/[:@]/)[0]]:[])].filter(Boolean).some(n=>(' '+String(said||'').toLowerCase().replace(/[^a-z0-9.]+/g,' ')+' ').replace(/\. /g,' ').includes(' '+n.toLowerCase().replace(/[^a-z0-9.]+/g,' ')+' '));
 // Turns the suggestions in a reply into cards. Anything not on the role's list is dropped.
 export function parseSteps(role,reply,state,place,chart=null){
-  const m=String(reply||'').match(/(?:^|\n)```steps[ \t]*\r?\n((?:(?!```)[\s\S])*)```\s*$/);if(!m||!STEPS[role])return {text:String(reply||'').trim(),cards:[],dropped:0};
-  let list=[];try{list=JSON.parse(m[1]);}catch{}const cards=[];if(!Array.isArray(list))list=[list];
+  const m=String(reply||'').match(/(?:^|\n)```(steps|json)?[ \t]*\r?\n((?:(?!```)[\s\S])*)```\s*$/i);let list=[];if(m)try{list=JSON.parse(m[2]);}catch{}if(!Array.isArray(list))list=[list];
+  // Small local models often write "json" there. That counts only when a step this role may suggest is in it.
+  if(!m||!STEPS[role]||m[1]?.toLowerCase()!=='steps'&&!list.some(s=>typeof s?.do==='string'&&STEPS[role].includes('"do":"'+s.do+'"')))return {text:String(reply||'').trim(),cards:[],dropped:0};
+  const cards=[];
   const find=id=>{const s=flat(id,40).toLowerCase(),hits=s.length>=8?state.tasks.filter(t=>t.id.startsWith(s)):[];return hits.length===1?hits[0]:null;};
   const check=s=>{
     if(!s||typeof s!=='object')return null;const why=flat(s.why,300);
