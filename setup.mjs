@@ -1,3 +1,5 @@
+import {findLocal,isLocal,localModels,PACKAGES} from './locals.mjs';
+import {graphifyStates,graphifySteps} from './graphify.mjs';
 import {execFile,spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {readFile,readdir,stat} from 'node:fs/promises';
@@ -49,22 +51,30 @@ const installs={claude:['winget','install','--exact','--id','Anthropic.ClaudeCod
   // The official one-line installer, written without a pipe because cmd would read one as its own.
   grok:['powershell.exe','-NoProfile','-Command','iex','(irm','https://x.ai/cli/unified/install.ps1)']};
 installs.meshy=['npm.cmd','install','-g','meshy-cli@'+MESHY_VERSION];
+// Game tools with one-press install. Names from the winget catalog, looked up on 2026-12-30.
+const programs={godot:'GodotEngine.GodotEngine',blender:'BlenderFoundation.Blender',blockbench:'JannisX11.Blockbench',krita:'KDE.Krita',pixelorama:'OramaInteractive.Pixelorama',audacity:'Audacity.Audacity',lmms:'LMMS.LMMS',ldtk:'deepnight.LDtk',tiled:'Tiled.Tiled',obs:'OBSProject.OBSStudio',obsidian:'Obsidian.Obsidian'};
+export const canInstall=id=>Object.hasOwn(programs,id);
+for(const [id,pkg] of Object.entries(PACKAGES))installs[id]=['npm.cmd','install','-g',pkg];
+// Aider's own installer. It brings the Python it needs.
+installs.aider=['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-Command','iex','(irm','https://aider.chat/install.ps1)'];
 const signIns={meshy:['auth','login'],claude:['auth','login'],codex:['login'],copilot:[],gemini:[],grok:['login']};
 const run=(file,args)=>new Promise(resolve=>execFile(file,args,{timeout:12000,maxBuffer:64*1024,windowsHide:true,shell:false},(e,out='',err='')=>resolve({ok:!e,out,err})));
 function launchOf(id){
+  if(isLocal(id))return findLocal(id);
   if(id==='meshy'){const file=findMeshy();return file?{command:file,prefix:[]}:null;}
   if(id==='codex')return resolveCodexLaunch();
   const file=findProviderExecutable(providers.find(p=>p.id===id));return nativeExecutable(file)?{command:file,prefix:[]}:null;
 }
 // Account names, plans and raw output are read in memory and dropped.
-export async function agentStates({env=process.env,exec=run,launch=launchOf,models=getModels}={}){
+export async function agentStates({env=process.env,exec=run,launch=launchOf,models=getModels,tools=localModels}={}){
   return Promise.all(providers.map(async p=>{
     const base={id:p.id,name:p.name,runs:p.runnable,canInstall:!!installs[p.id],docs:p.setup?.docs||(p.id==='ollama'?'https://ollama.com/download':'')};
     if(p.id==='ollama'){const list=await models().catch(()=>null);return {...base,state:!list?'missing':list.length?'ready':'empty',models:list?.map(m=>m.name)||[]};}
+    if(p.local){const go=launch(p.id);if(!go)return {...base,local:true,state:'missing'};const list=await tools({list:models});return {...base,local:true,state:list.length?'ready':'empty',models:list.map(m=>m.id)};}
     const go=launch(p.id);if(!go)return {...base,state:'missing'};
     if(p.id==='grok'){
-      if(Object.keys(env).some(k=>k.toUpperCase()==='XAI_API_KEY'&&env[k]))return {...base,state:'other'};
-      const r=await exec(go.command,[...go.prefix,'models']),said=r.out+r.err;return {...base,state:/api[ _]key/i.test(said)?'other':r.ok&&/you are logged in/i.test(said)?'found':'signin'};
+      if(paidRoute.grok(env))return {...base,state:'other'};
+      const r=await exec(go.command,[...go.prefix,'models']),said=r.out+r.err;return {...base,state:/api[ _]key/i.test(said)?'other':r.ok&&/you are logged in/i.test(said)?'ready':'signin'};
     }
     if(!p.runnable)return {...base,state:'found'};
     if(p.id==='claude'){
@@ -79,10 +89,14 @@ export async function agentStates({env=process.env,exec=run,launch=launchOf,mode
     return {...base,state:!r.ok||/not logged in/i.test(said)?'signin':/chatgpt/i.test(said)?'ready':'other'};
   }));
 }
+const slow=(file,args)=>new Promise(resolve=>execFile(file,args,{cwd:os.homedir(),timeout:40000,maxBuffer:8e6,windowsHide:true,shell:false},(e,out='')=>resolve({ok:!e,out}))); // Claude tries every connector before it answers.
+export const codeMap=(o={})=>graphifyStates(o.launch||launchOf,o.run||slow);
 // Opens a visible terminal, so the person sees and controls the install or sign-in.
 export function terminalArgs(id,step,{launch=launchOf}={}){
   let command;
   if(step==='install'&&Object.hasOwn(installs,id))command=installs[id];
+  const map=step.match(/^graphify-(add|login)$/)?.[1];if(map&&Object.hasOwn(graphifySteps,id)){const go=launch(id);if(go)command=[go.command,...go.prefix,...graphifySteps[id][map]];}
+  if(step==='program'&&canInstall(id))command=['winget','install','--exact','--id',programs[id],'--source','winget'];
   if(step==='signin'&&Object.hasOwn(signIns,id)){const go=launch(id);if(go)command=[go.command,...go.prefix,...signIns[id]];}
   if(!command)return null;
   if(command.some(c=>/["&|<>^%!\r\n]/.test(c)))return null; // cmd would read these as instructions.
@@ -106,10 +120,33 @@ export function cleanDesign(kind,v){
 }
 export const LOOKS=Object.freeze({styles:['classic','cabin','castle','space','arcade','garden','beach'],skies:['night','sunset','day','snow'],layouts:['work-top','files-top','work-top-flip','files-top-flip']});
 // ---- Room labels. Only changed ones are saved. The page has the standard names.
-export const ROOMS=Object.freeze({shared:['chat','vault','studio','model','art','sound','film','pr','spare','wait'],project:['work','meeting','files','lounge']});
+export const ROOMS=Object.freeze({shared:['chat','vault','studio','model','art','sound','film','research','board','test','tools','pr','spare','wait'],project:['work','meeting','files','lounge']});
 export function setLabel(labels,room,name,project=false){
   if(!(ROOMS.project.includes(room)||!project&&ROOMS.shared.includes(room))||typeof name!=='string')throw Object.assign(Error('That room label cannot be changed.'),{status:400});
   const next={...labels},text=name.replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,24).replace(/[\uD800-\uDBFF]$/,'').trim();if(text)next[room]=text;else delete next[room];return next;
+}
+// ---- Which rooms are on and where they stand. rows go from top to bottom with one or two rooms each. Without rows the building arranges itself.
+// Shared rooms are kept as columns: {cols:[[[room, room?], ...], ...]}, where a project's room is room@project (ids are
+// the projects there are). Older arrangements, and the ones in a project, are {rows:[[room, room?], ...]}.
+export function setRooms(now,change,project=false,ids=[]){
+  const known=project?[...ROOMS.project]:[...ROOMS.shared.filter(r=>!['spare','wait'].includes(r)),'office'],bad=text=>{throw Object.assign(Error(text||'That arrangement of rooms does not work.'),{status:400});},next={...now};
+  if(change?.rows===undefined&&change?.off===undefined&&(project||change?.cols===undefined))bad();
+  if(change.rows===null)delete next.rows;
+  else if(change.rows!==undefined){
+    const rows=change.rows;if(!Array.isArray(rows)||!rows.every(r=>Array.isArray(r)&&(r.length===1||r.length===2&&!r.includes('office'))))bad();
+    const all=rows.flat();if(all.length!==known.length||!known.every(r=>all.includes(r)))bad();next.rows=rows;delete next.cols;
+  }
+  if(!project&&change.cols===null)delete next.cols;
+  else if(!project&&change.cols!==undefined){
+    const cols=change.cols,list=x=>Array.isArray(x)&&x.length>0;if(!list(cols)||cols.length>48||!cols.every(c=>list(c)&&c.every(r=>list(r)&&r.length<3&&r.every(t=>typeof t==='string'))))bad();
+    const real=new Set([...known,...ids.flatMap(id=>ROOMS.project.map(r=>r+'@'+id))]),all=cols.flat(2);if(new Set(all).size!==all.length||!all.every(t=>real.has(t))||!all.includes('office'))bad();
+    if(cols.flat().some(r=>r.length===2&&(r.includes('office')||r[0].split('@')[1]!==r[1].split('@')[1])))bad();next.cols=cols;delete next.rows;
+  }
+  if(change.off!==undefined){
+    const off=change.off;if(!Array.isArray(off)||new Set(off).size!==off.length)bad();if(off.includes('office'))bad('Your office stays on, because agents wait there for your answers.');
+    if(!off.every(r=>known.includes(r)||!project&&r==='spare'))bad();if(project&&off.length===known.length)bad('Keep at least one room on, so agents have a place to work.');if(off.length)next.off=off;else delete next.off;
+  }
+  return Object.keys(next).length?next:undefined;
 }
 // ---- Characters. The manager can be changed the most. Values are checked here because the page only suggests them.
 const LOOKS_OF_PEOPLE={hair:['none','short','spiky','curly','long','bun','ponytail','mohawk'],beard:['none','stubble','moustache','goatee','full','long'],glasses:['none','square','round','shades'],hat:['none','cap','beanie','cowboy','crown','wizard','headset'],outfit:['tee','jacket','hoodie','flannel','suit','overalls'],item:['none','mug','plant','cat','trophy','pad']};

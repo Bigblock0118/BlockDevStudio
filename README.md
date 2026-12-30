@@ -1,40 +1,34 @@
 # BlockDevStudio
 
-BlockDevStudio is a local-first Windows app for game developers who work with AI coding agents across several projects. Assign a task, follow the agent through a pixel-art office building, and review its proposed changes before adding them to your project.
+BlockDevStudio is a local-first Windows app for game developers who work with AI coding agents across several projects. Assign a task, follow the agent through a pixel-art office building, and review its proposed changes.
 
 ## What you can do today
 
-- **Manage projects and tasks.** Add local folders, check Git status, and start a task or save it for later. Tasks and chats share one active slot. Home groups work that needs your attention, running tasks, saved requests, and finished answers.
-- **Follow work in the Building.** Each project has its own wing. Answer questions, retry failed tasks, and check usage when providers report it. The desktop app can notify you when an agent needs an answer.
-- **Use the Chat room.** Import saved Claude Code and Codex conversations from **Settings > Bring in chats**. Ask the secretary to suggest next steps or the janitor to suggest cleanup. You choose which suggestions to run.
-- **Control access.** Choose each agent's roles, permissions, and projects in Settings. Set model, effort, and usage limits where supported. A stop point can only be checked when the provider reports usage.
-- **Explore tools.** Toolbox lists installed Claude Code and Codex add-ons. Get more helps you find game tools, connectors, and local models.
-- **Share project context.** Browse folders and Obsidian vaults, save answers as notes, and share selected projects' notes and library files with agents. A studio vault combines an `Everyone` folder with project-specific notes. Notes under `Reference` stay out of automatic sharing.
-- **Inspect game assets.** Compare GLB models, images, audio, and video in Studio. Open files in supported installed tools or generate a model with the optional Meshy CLI after confirming the price.
-- **Check test builds.** With an authenticated GitHub CLI (`gh`), inspect branch checks and record playtest results. For a passing build marked as working, you can confirm opening a pull request for that exact revision. The app leaves merging to you.
+New here, or an agent starting work? Read [where it stands](docs/STATUS.md) first. [Every page in detail](docs/PAGES.md) explains each part.
+
+- **Manage projects and tasks.** Add local folders, start a task or save it for later, and let up to six agents work at once. Home shows what needs you, what runs and what is finished.
+- **Work from the Building.** Give tasks there, watch agents in rooms you can arrange, and open the other pages on top of it.
+- **Lead a team.** The Team page has a chart of your agents and a supervisor that plans and hands out jobs. Work starts by itself only after you switch that on.
+- **Use one Chat for every agent.** Talk to agents, answer questions, allow steps and look through changes in one window. It also has the secretary and the janitor.
+- **Control access.** Choose each agent's roles, permissions, projects, models and limits in Settings, and what each may post on GitHub.
+- **Share the work.** A board, notes and files can be shared through an Obsidian vault, with each project's agents getting only that project's notes.
+- **Make and check assets.** View 3D models, images, audio and video, review library files, and make new ones with the cost shown first.
+- **Test and ship.** Play and test Godot projects, collect playtest reports, and look after builds and pull requests.
+- **Find things.** Ctrl+K searches tasks, chats, notes and file names in every project and vault.
 
 ### Agent support
 
-| Agent | Available now |
-| --- | --- |
-| Claude Code and Codex | Chat, read-only reviews, and optional edits in a separate Git worktree |
-| Gemini through Antigravity | Project reviews in a temporary copy. Chats cannot link to a project or vault. |
-| GitHub Copilot | Read-only reviews and chat. Plain chats have no tools. |
-| Ollama | Local prompts and chat using a downloaded model, without file-reading tools |
-| Grok Build | Detection and setup only |
+Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which includes Cursor's agent), local Ollama models, and four free agents that use those models: Goose, OpenCode, Qwen Code and Aider. [Where it stands](docs/STATUS.md) lists what has not been tried with real accounts yet.
 
-**Gemini safety.** Antigravity's plan mode does not prevent writes. For project reviews, Gemini gets a temporary copy of the latest Git commit, excluding uncommitted changes. Your Antigravity settings still apply. Do not configure it to always proceed.
+The app does not start a cloud agent when it finds an API key or another provider in the settings that could cost money per use. Check your plan's extra usage settings too.
 
-Gemini and Copilot reviews and chats have been tested with stand-ins only. The app blocks tasks when it detects certain API key or provider overrides that could trigger per-use billing. Check your plan's extra usage settings too.
+**Edits are off by default.** With **Let it change files** on, an agent works in a separate copy of the project's latest commit. Look through the change, have another agent check it, throw it away, or add it on this computer without pushing. Local models can instead be given every file on the PC, a separate switch that is off at first. Look through code before you run its tests or start a game, since these run with your normal computer permissions.
 
-**Edits are off by default.** With **Let it change files** enabled, Claude or Codex works from the project's latest Git commit. Uncommitted changes stay in your working folder. Inspect the diff, request a second review, discard the changes, or add them locally without pushing. Review the code before running a proposed test or launching a game, since these run with your normal computer permissions.
-
-**Add approved changes automatically** is off by default under **Settings > Projects** for each project. Turn it on, then use **Look at changes** to ask a different agent to check the change. Only a standalone **looks good** approves that version. If Node tests or a Godot startup check are detected, run them there too. They must pass. Conflicts or uncommitted work leave the change waiting. Nothing is pushed. Find **Added automatically** on Home and open the task for the maker, checker, time and **Take it back out** while the change is still the latest local commit and unpublished.
+**Add approved changes automatically** is off by default under **Settings > Projects** for each project. With it on, a change by Claude or Codex goes in by itself after the other one approves that exact version and any Node tests or Godot start check passed. Anything else keeps waiting for you. Nothing is pushed, and you can take the newest change back out.
 
 ### Planned
 
-- Run multiple agents at once and detect overlapping work across branches and pull requests.
-- Add read-only tasks for Grok Build and isolated editing for Gemini and Copilot.
+- Collect approved changes in a separate test version of a project.
 - Pair the Android companion with the desktop app using authentication.
 
 ## Start the Windows desktop app

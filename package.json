@@ -1,6 +1,6 @@
 {
   "name": "blockdevstudio",
-  "version": "0.3.0",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "description": "Local-first development agent control center",

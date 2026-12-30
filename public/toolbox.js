@@ -26,7 +26,7 @@ const groups=[
   {id:'auto',name:'Runs by itself',color:'#7a4a22',icon:'bolt',match:null},
   {id:'help',name:'Agent helpers',color:'#5b4690',icon:'gear',match:/./}];
 const icons=[[/meshy|3d/,'cube'],[/context7|graphify/,'book'],[/test|check|benchmark/,'flask'],[/pdf|doc|template|pptx|presentation/,'page'],[/computer|browser|chrome|cua/,'screen']];
-let box=null,kind='',place='',group='',issue='',allPlaces=false;const open=new Set();
+let box=null,switches=null,token='',shown=null,kind='',place='',group='',issue='',allPlaces=false;const open=new Set();
 const groupOf=i=>i.kind==='hook'?groups[5]:groups.find(g=>g.match?.test(i.name.toLowerCase()));
 const iconOf=i=>i.kind==='hook'?'bolt':icons.find(([m])=>m.test(i.name.toLowerCase()))?.[1]||(i.kind==='connector'?'plug':groupOf(i).icon);
 function picture(name,color,seed=''){
@@ -37,8 +37,8 @@ function picture(name,color,seed=''){
 // The same skill or connector set up for both tools is one card.
 function merge(items){
   const by=new Map();
-  for(const i of items){const id=i.kind+'|'+i.name.toLowerCase(),o=by.get(id);if(!o){by.set(id,{...i,id,apps:[i.app],projects:[...i.projects]});continue;}
-    if(!o.apps.includes(i.app))o.apps.push(i.app);o.projects=[...new Set([...o.projects,...i.projects])];o.everywhere||=i.everywhere;o.off&&=i.off;o.plugin||=i.plugin;if(i.note&&!o.note.includes(i.note))o.note=[o.note,i.note].filter(Boolean).join('. ');}
+  for(const i of items){const id=i.kind+'|'+i.name.toLowerCase(),o=by.get(id);if(!o){by.set(id,{...i,id,apps:[i.app],from:{[i.app]:i.plugin},offs:{[i.app]:i.off},projects:[...i.projects]});continue;}
+    if(!o.apps.includes(i.app))o.apps.push(i.app);o.from[i.app]||=i.plugin;o.offs[i.app]=(o.offs[i.app]??true)&&i.off;o.projects=[...new Set([...o.projects,...i.projects])];o.everywhere||=i.everywhere;o.off&&=i.off;o.plugin||=i.plugin;if(i.note&&!o.note.includes(i.note))o.note=[o.note,i.note].filter(Boolean).join('. ');}
   return [...by.values()];
 }
 const same=(i,u)=>i.kind===u.kind&&i.apps.includes(u.app)&&i.name.toLowerCase()===u.name.toLowerCase(),sum=list=>list.reduce((n,u)=>n+u.count,0);
@@ -73,7 +73,38 @@ function detail(i){
   const uses=el('div');uses.append(el('h3','','Where it was used, last '+box.days+' days'));const max=Math.max(1,...i.uses.map(u=>u.count));
   for(const u of i.uses){const r=el('div','use');r.append(el('span','',u.place),track([u],max),el('b','',(u.estimated?'~':'')+u.count));uses.append(r);}
   if(!i.uses.length)uses.append(el('p','note',i.kind==='hook'?'Hooks run by themselves and are not counted.':uncounted(i)?'Codex does not record plugin use.':'Not used.'));
-  $('detail-body').replaceChildren(top,facts,uses);$('detail').showModal();$('detail').scrollTop=0;
+  shown=i;$('detail-body').replaceChildren(top,facts,...(window.ToolboxSample?[]:[controls(i)]),uses);if(!$('detail').open){$('detail').showModal();$('detail').scrollTop=0;}
+}
+// ---- On and off. A plugin's own skills and connectors follow the plugin.
+const switchesOf=i=>(switches?.items||[]).filter(s=>s.kind===i.kind&&i.apps.includes(s.app)&&s.name.toLowerCase()===i.name.toLowerCase());
+function applySwitches(){
+  if(!box||!switches)return;
+  // The programs know of some add-ons that their settings files do not mention. Those get a card too.
+  for(const s of switches.items){const own=box.items.find(i=>i.kind===s.kind&&i.name.toLowerCase()===s.name.toLowerCase());if(own){if(!own.apps.includes(s.app)){own.apps.push(s.app);own.from[s.app]=s.plugin;own.offs[s.app]=!s.on;}continue;}
+    const i={id:s.kind+'|'+s.name.toLowerCase(),kind:s.kind,name:s.name,apps:[s.app],plugin:s.plugin,from:{[s.app]:s.plugin},offs:{[s.app]:!s.on},projects:[],everywhere:true,note:/^cc-plugin-/.test(s.name)?'Comes with Claude Code':'',off:!s.on,uses:[]};i.uses=usesOf(i);box.items.push(i);}
+  summary();
+  // A card counts as off only when every program that has it has it off, by itself or through its plugin there.
+  const state=(kind,name,app)=>{const m=switches.items.filter(s=>s.kind===kind&&s.app===app&&s.name.toLowerCase()===String(name).toLowerCase());return m.length?m.some(s=>s.on):null;};
+  for(const i of box.items)i.off=i.apps.every(a=>{const on=state(i.kind,i.name,a)??(i.from[a]&&i.kind!=='plugin'?state('plugin',i.from[a],a):null);return on===null?!!i.offs[a]:!on;});
+  render();
+}
+function controls(i){
+  const part=el('div','onoff'),status=el('p','note');part.append(el('h3','','On or off'));
+  if(!switches){part.append(el('p','note','Checking what can be switched.'));return part;}
+  const mine=switchesOf(i);
+  for(const s of mine){
+    const row=el('div','onoff-row'),b=el('button','',s.on?'Turn off':'Turn on');b.type='button';row.append(el('span','',s.app+(s.plugin?', from '+s.plugin:'')),el('b','',s.on?'On':'Off'),b);
+    b.setAttribute('aria-label',(s.on?'Turn off ':'Turn on ')+i.name+' in '+s.app);
+    b.onclick=async()=>{for(const x of part.querySelectorAll('button'))x.disabled=true;status.textContent='Changing it in '+s.app+'.';
+      try{const res=await fetch('/api/switches',{method:'POST',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:JSON.stringify({key:s.key,on:!s.on,confirm:true})}),d=await res.json();if(!res.ok)throw Error(d.error||'It could not be changed.');s.on=d.on;applySwitches();if(shown===i){detail(i);$('detail-body').querySelector('.onoff button')?.focus();}}
+      catch(e){status.textContent=e.message;for(const x of part.querySelectorAll('button'))x.disabled=false;}};
+    part.append(row);
+  }
+  status.setAttribute('role','status');status.textContent=mine.length?'This changes '+[...new Set(mine.map(s=>s.app))].join(' and ')+' everywhere on this computer. Sessions that are already open keep what they had until you restart them.'
+    :i.plugin&&i.kind!=='plugin'?'It belongs to the '+i.plugin+' plugin. Open that plugin to turn it on or off.'
+    :i.kind==='connector'&&i.apps.includes('Claude Code')?'Claude Code switches connectors for one project at a time. Open Claude Code in that project, type /mcp, and choose it there.'
+    :'This one cannot be switched from here yet.';
+  part.append(status);if(switches.problems.length)part.append(el('p','note',switches.problems.join(' ')));return part;
 }
 function chip(text,on,fn,color){const b=el('button');b.type='button';if(color){const i=el('i');i.style.background=color;b.append(i);}b.append(text);b.setAttribute('aria-pressed',String(on));b.onclick=()=>{fn();render();};return b;}
 // Rebuilding the buttons would drop keyboard focus, so put it back.
@@ -95,16 +126,19 @@ function render(){
   $('list').replaceChildren(...(shelves.length?shelves:[el('p','empty',box.items.length?'Nothing matches. Try another project or group.':'No add-ons for Claude Code or Codex were found on this computer yet.')]));
 }
 $('kind').append(new Option('All types',''),...Object.entries(kinds).map(([k,t])=>new Option(t+'s',k)));$('kind').onchange=()=>{kind=$('kind').value;render();};$('find').oninput=render;
-$('close').onclick=()=>$('detail').close();$('detail').onclick=e=>{if(e.target===$('detail'))$('detail').close();};
+$('detail').onclose=()=>{shown=null;};$('close').onclick=()=>$('detail').close();$('detail').onclick=e=>{if(e.target===$('detail'))$('detail').close();};
+function summary(){const n=k=>box.items.filter(i=>i.kind===k).length;$('summary').textContent=Object.entries(kinds).filter(([k])=>n(k)).map(([k,t])=>n(k)+' '+t.toLowerCase()+(n(k)===1?'':'s')).join(' · ')||'No add-ons found.';}
 function show(b){
   const apps=b.uses.filter(u=>u.builtin),uses=b.uses.filter(u=>!u.builtin),by=new Map();for(const i of b.items)for(const p of i.projects)by.set(p,0);for(const u of uses)by.set(u.place,(by.get(u.place)||0)+u.count);
   box={...b,uses,own:new Set([...b.items.flatMap(i=>i.projects),...uses.filter(u=>u.project).map(u=>u.place)]),items:merge(b.items),places:[...by].sort((x,y)=>y[1]-x[1]).map(x=>x[0])};box.places.sort((x,y)=>box.own.has(y)-box.own.has(x));for(const i of box.items)i.uses=usesOf(i);
-  const n=k=>box.items.filter(i=>i.kind===k).length;$('summary').textContent=Object.entries(kinds).filter(([k])=>n(k)).map(([k,t])=>n(k)+' '+t.toLowerCase()+(n(k)===1?'':'s')).join(' · ')||'No add-ons found.';
+  summary();
   $('about').textContent='Counts cover the last '+b.days+' days of Claude Code and Codex sessions saved on this computer. Skill counts for Codex are estimates, because it does not record them. Groups are guessed from names. Connectors on your Claude account appear once a session on this computer has loaded them.'+(apps.length?' Tools built into the Claude app are left out ('+sum(apps).toLocaleString()+' uses).':'');render();
 }
 (async()=>{
   if(window.ToolboxSample){$('back').hidden=true;$('sample').hidden=false;$('sample').textContent=ToolboxSample.label;return show(ToolboxSample);}
-  try{const {token}=await (await fetch('/api/bootstrap')).json(),res=await fetch('/api/toolbox',{headers:{'X-Forge-Token':token}});if(!res.ok)throw Error();show(await res.json());}
-  catch{$('summary').textContent='Could not read your add-ons. Check that BlockDevStudio is running, then reload this page.';}
+  try{token=(await (await fetch('/api/bootstrap')).json()).token;const res=await fetch('/api/toolbox',{headers:{'X-Forge-Token':token}});if(!res.ok)throw Error();show(await res.json());}
+  catch{$('summary').textContent='Could not read your add-ons. Check that BlockDevStudio is running, then reload this page.';return;}
+  try{const res=await fetch('/api/switches',{headers:{'X-Forge-Token':token}});switches=res.ok?await res.json():{items:[],problems:['The on and off switches could not be read.']};}catch{switches={items:[],problems:['The on and off switches could not be read.']};}
+  applySwitches();if(shown)detail(shown);
 })();
 }

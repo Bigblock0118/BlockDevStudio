@@ -5,15 +5,18 @@ export const OLLAMA = 'http://127.0.0.1:11434';
 export const providers = [
   { id:'claude', name:'Claude Code', command:'claude', mode:'Plan-mode review adapter', description:'Use your personal subscription or a future Team account; respect managed policies.', runnable:true,
     setup:{install:'winget install Anthropic.ClaudeCode',verify:'claude --version',signIn:'Run claude and use your existing account sign-in. Confirm the account and provider before running tasks.',docs:'https://code.claude.com/docs/en/setup'} },
-  { id:'codex', name:'Codex', command:'codex', mode:'Repository review adapter', description:'Read-only CLI audit using your existing configuration.', runnable:true,
+  { id:'codex', name:'Codex', command:'codex', mode:'Reads, or changes files in its own copy', description:'Uses your existing configuration. Its sandbox stays on.', runnable:true,
     setup:{install:'Install with npm.cmd install -g @openai/codex or the official Windows release.',verify:'codex --version',signIn:'For npm on Windows use codex.cmd instead. Run codex login if needed and choose ChatGPT sign-in. Check the configured provider before use.',docs:'https://github.com/openai/codex/releases'} },
-  { id:'gemini', name:'Gemini · Antigravity', command:'agy', mode:'Read-only review adapter', description:'Use your existing Antigravity account; available models depend on your plan.', runnable:true,
+  { id:'gemini', name:'Gemini · Antigravity', command:'agy', mode:'Reads, or changes files in its own copy', description:'Use your existing Antigravity account; available models depend on your plan.', runnable:true,
     setup:{install:'Install the Windows CLI using the official Antigravity CLI setup guide.',verify:'agy --version',signIn:'Run agy and follow its sign-in prompts. Confirm model availability before enabling a dashboard profile.',docs:'https://antigravity.google/docs/getting-started/?app=antigravity&tab=cli'} },
-  { id:'copilot', name:'GitHub Copilot', command:'copilot', mode:'Read-only review adapter', description:'Use an eligible Copilot account, subject to organization CLI policy.', runnable:true,
+  { id:'copilot', name:'GitHub Copilot', command:'copilot', mode:'Reads, or changes files in its own copy', description:'Use an eligible Copilot account, subject to organization CLI policy.', runnable:true,
     setup:{install:'winget install GitHub.Copilot',verify:'copilot --version',signIn:'Run copilot and enter /login if required. Use your existing GitHub account.',docs:'https://docs.github.com/en/copilot/get-started/cli-quickstart'} },
-  { id:'ollama', name:'Ollama', mode:'Local chat', description:'Prompt-only chat with locally listed models; no repository tools.', runnable:true },
-  { id:'grok', name:'Grok Build · Cursor', command:'grok', mode:'Adapter pending', description:'Cursor’s command line agent is now part of Grok Build. Uses your Grok or Cursor plan.', runnable:false,
-    setup:{install:'Use the official Windows installer from the Grok Build guide.',verify:'grok --version',signIn:'Run grok login and use your Grok or Cursor account.',docs:'https://docs.grok.com/build/overview'} }
+  { id:'ollama', name:'Ollama', mode:'Runs on this PC', description:'Models with tools read projects and change files, as far as you allow.', runnable:true },
+  { id:'grok', name:'Grok Build · Cursor', command:'grok', mode:'Reads, or changes files in its own copy', description:'Cursor’s command line agent is now part of Grok Build. Uses your Grok or Cursor plan.', runnable:true,
+    setup:{install:'Use the official Windows installer from the Grok Build guide.',verify:'grok --version',signIn:'Run grok login and use your Grok or Cursor account.',docs:'https://docs.grok.com/build/overview'} },
+  ...[
+    ['goose','Goose','https://goose-docs.ai/docs/getting-started/installation'],['opencode','OpenCode','https://opencode.ai/docs/'],['qwen','Qwen Code','https://qwenlm.github.io/qwen-code-docs/en/users/quickstart/'],['aider','Aider','https://aider.chat/docs/install.html']
+  ].map(([id,name,docs])=>({id,name,command:id,local:true,mode:'Reads, or changes files in its own copy',description:'A free, open agent. Here it only uses models in Ollama on this PC.',runnable:true,setup:{docs}}))
 ];
 export function findCommand(names, env=process.env, win=process.platform==='win32') {
   const suffixes=win?['.exe','.com','.cmd','.bat']:[''];
@@ -33,11 +36,15 @@ function executableFile(file) {
 export function nativeExecutable(file) {
   return !!file && !/\.(cmd|bat|ps1)$/i.test(file);
 }
-export async function getModels() {
-  const res=await fetch(OLLAMA+'/api/tags',{signal:AbortSignal.timeout(1800),redirect:'error'});
+// The app's own entries, made for the agents in locals.mjs. They are the same models with a longer memory.
+const OWN='blockdevstudio-';
+export const ownModel=name=>OWN+name.replaceAll('/','-');
+// Without a url this asks Ollama on this PC. machines.mjs gives the url of another computer.
+export async function getModels({url=OLLAMA,fetch:get=fetch,timeout=1800}={}) {
+  const res=await get(url+'/api/tags',{signal:AbortSignal.timeout(timeout),redirect:'error'});
   if(!res.ok) throw Error('Ollama returned '+res.status);
   const data=await res.json();
-  return (data.models||[]).filter(m=>typeof m.name==='string'&&!/cloud|remote/i.test(m.name)&&!m.remote_host&&!m.remote_model).map(m=>({name:m.name,size:m.size}));
+  return (data.models||[]).filter(m=>typeof m.name==='string'&&!m.name.startsWith(OWN)&&!/cloud|remote/i.test(m.name)&&!m.remote_host&&!m.remote_model).map(m=>({name:m.name,size:m.size}));
 }
 // Grok Build is found only by its own name. The generic "agent" executable can belong to another application.
 export function findProviderExecutable(provider, env=process.env, win=process.platform==='win32') {

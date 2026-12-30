@@ -6,8 +6,10 @@ import {mkdir,mkdtemp,readFile,readdir,realpath,rm,symlink,writeFile} from 'node
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import {APP_SERVER} from './codex-app.mjs';
 import {Readable} from 'node:stream';
 import {layOut,notesFor,shareProject} from '../hub.mjs';
+import {decide,inspect} from '../assets.mjs';
 import {bringFiles,folderFor,libraryFor,openLibrary,readLibrary,saveToLibrary} from '../library.mjs';
 const temp=async()=>realpath(await mkdtemp(path.join(os.tmpdir(),'forge-library-')));
 const put=(root,p,name,text='data',more={})=>saveToLibrary(root,p,{name,from:Readable.from([Buffer.from(text)]),date:'2026-12-30',...more});
@@ -56,21 +58,21 @@ test('a change can bring in library files, and only reading agents are given the
   if(process.platform==='win32'){t.skip('POSIX mock executables.');return;}
   const tmp=await temp(),v=path.join(tmp,'vault'),bin=path.join(tmp,'bin'),repo=path.join(tmp,'game'),data=path.join(tmp,'data');let child;
   try{
-    for(const d of [v,bin,repo,data])await mkdir(d);await layOut(v,'Studio');await shareProject(v,'Game A');await put(v,'Game A','Barrel.glb','good');
+    for(const d of [v,bin,repo,data])await mkdir(d);await layOut(v,'Studio');await shareProject(v,'Game A');await put(v,'Game A','Barrel.glb','good');const own=await openLibrary(v,'Game A'),seen=await inspect(own,'Models/Barrel.glb',[]);await decide(own,'Models/Barrel.glb',{file:seen.file,status:'approved',license:'own',anyway:true});
     const git=(...a)=>execFileSync('git',['-C',repo,'-c','user.name=t','-c','user.email=t@example.invalid',...a]);await writeFile(path.join(repo,'a.txt'),'a');git('init','-q');git('add','-A');git('commit','-qm','one');
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
-const fs=require('fs'),a=process.argv.slice(2);if(a[0]==='app-server')process.exit(1);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{if(!p.includes('Barrel.glb'))process.exit(4);fs.writeFileSync('library-files.txt','Projects/Game A/Library/Models/Barrel.glb -> art/barrel.glb\\nProjects/Game B/x.glb -> x.glb');console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Done'}}));});
+${APP_SERVER}const fs=require('fs'),a=process.argv.slice(2);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{if(!p.includes('Barrel.glb'))process.exit(4);fs.writeFileSync('library-files.txt','Projects/Game A/Library/Models/Barrel.glb -> art/barrel.glb\\nProjects/Game B/x.glb -> x.glb');console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Done'}}));});
 `,{mode:0o755});
     await writeFile(path.join(bin,'claude'),`#!${process.execPath}
 const a=process.argv.slice(2);if(a[0]==='auth'){console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',subscriptionType:'max'}));process.exit();}
 process.stdin.resume().on('end',()=>console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:'ARGS '+a.filter(x=>x.startsWith('--add-dir')).join('|')})));
 `,{mode:0o755});
-    await writeFile(path.join(data,'state.json'),JSON.stringify({projects:[{id:'a',name:'Game A',path:repo,notes:'Game A'}],tasks:[],vaults:[{id:'v',name:'Studio',path:v}],hub:'v'}));
+    await writeFile(path.join(data,'state.json'),JSON.stringify({projects:[{id:'a',name:'Game A',path:repo,notes:'Game A'}],tasks:[],vaults:[{id:'v',name:'Studio',path:v}],hub:'v',settings:{agents:{claude:{able:{commands:'never',web:'never',helpers:'never',addons:'never'}}}}}));
     const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const url='http://127.0.0.1:'+port;
     child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(ANTHROPIC|CLAUDE)/.test(k))),FORGE_PORT:String(port),FORGE_DATA_DIR:data,PATH:bin+path.delimiter+process.env.PATH},stdio:['ignore','pipe','inherit']});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
     const {token}=await (await fetch(url+'/api/bootstrap')).json(),call=async(route,b)=>(await fetch(url+route,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:b&&JSON.stringify(b)})).json();
     const run=async b=>{const made=await call('/api/tasks',{title:'t',prompt:'use the barrel',projectId:'a',...b});await call('/api/tasks/'+made.id+'/run',{confirm:true});for(let i=0;i<150;i++){const x=(await call('/api/state')).state.tasks.find(x=>x.id===made.id);if(!['queued','running','answered'].includes(x.status))return x;await new Promise(r=>setTimeout(r,100));}throw Error('Task did not finish');};
-    const edit=await run({provider:'codex',edit:true});assert.equal(edit.status,'review',edit.log);assert.equal(edit.work.files,1);assert.match(edit.answer,/Copied in from the library:\n- art\/barrel\.glb/);assert.match(edit.answer,/Not copied from the library:\n- x\.glb/);assert.equal(await readFile(path.join(edit.work.dir,'art/barrel.glb'),'utf8'),'good');assert.ok(!existsSync(path.join(repo,'art')));
+    const edit=await run({provider:'codex',edit:true});assert.equal(edit.status,'review',edit.log);assert.equal(edit.work.files,1);assert.match(edit.answer,/Copied into the project’s copy:\n- art\/barrel\.glb/);assert.match(edit.answer,/Not copied in:\n- x\.glb/);assert.equal(await readFile(path.join(edit.work.dir,'art/barrel.glb'),'utf8'),'good');assert.ok(!existsSync(path.join(repo,'art')));
     const read=await run({provider:'claude'});assert.equal(read.status,'completed',read.log);assert.equal(read.answer,'ARGS --add-dir='+path.join(v,'Projects/Game A/Library'));
     const write=await run({provider:'claude',edit:true});assert.equal(write.answer,'ARGS ');
   }finally{if(child&&child.exitCode===null){const gone=new Promise(r=>child.once('exit',r));child.kill();await gone;}await rm(tmp,{recursive:true,force:true});}

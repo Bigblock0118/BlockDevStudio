@@ -20,12 +20,12 @@ test('local server rejects cross-origin requests, queues and executes a mocked r
     echo '{"id":2,"result":{"accountId":"SENSITIVE_MOCK_ID","rateLimits":{"planType":"plus","primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":1900000000},"secondary":{"usedPercent":8,"windowDurationMins":10080,"resetsAt":1900000000}}}}'
     cat >/dev/null; exit 0
   fi
-  if test "$7" = "resume"; then
-    test "$1 $2 $3 $4 $5 $6 $8 $9" = "--ask-for-approval never exec --sandbox read-only --json ${session} -" || exit 7
+  if test "$9" = "resume"; then
+    test "$1 $2 $3 $4 $5 $6 $7 $8 \${10} \${11}" = "--ask-for-approval never exec --sandbox read-only --json -c web_search=\\"disabled\\" ${session} -" || exit 7
     grep -q '^Answer: Keep' || exit 6
     printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"Codex kept them."}}' '{"type":"turn.completed","usage":{"input_tokens":150,"cached_input_tokens":90,"output_tokens":12}}'; exit 0
   fi
-  test "$1" = "--ask-for-approval" && test "$2" = "never" && test "$3" = "exec" && test "$4" = "--sandbox" && test "$5" = "read-only" && test "$6" = "--json" && test "$7" = "-" || exit 8
+  test "$1" = "--ask-for-approval" && test "$2" = "never" && test "$3" = "exec" && test "$4" = "--sandbox" && test "$5" = "read-only" && test "$6" = "--json" && test "$7 $8 $9" = "-c web_search=\\"disabled\\" -" || exit 8
   if grep -q ASK_ME; then
     printf '%s\\n' '{"type":"thread.started","thread_id":"${session}"}' '${JSON.stringify({type:'item.completed',item:{type:'agent_message',text:ask('Codex: keep old saves?')}})}' '{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":7}}'; exit 0
   fi
@@ -79,21 +79,23 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     const projectResponse=await request('/api/projects','POST',{name:'Test project',path:project});assert.equal(projectResponse.status,201);const p=await projectResponse.json();
     assert.equal((await request('/api/projects','POST',{name:'duplicate',path:project})).status,409);
     const git=await (await request('/api/project-status?id='+p.id)).json();assert.equal(git.available,true);
-    assert.equal((await request('/api/tasks','POST',{title:'Unavailable',prompt:'review',provider:'grok',projectId:p.id})).status,400);
+    assert.equal((await request('/api/tasks','POST',{title:'Unavailable',prompt:'review',provider:'cursor',projectId:p.id})).status,400);
     const taskResponse=await request('/api/tasks','POST',{title:'Test review',prompt:'Review repository',provider:'codex',projectId:p.id});assert.equal(taskResponse.status,201);const task=await taskResponse.json();
     assert.equal((await request('/api/tasks/'+task.id+'/run','POST',{})).status,400);
     assert.equal((await request('/api/tasks/'+task.id+'/run','POST',{confirm:true})).status,200);
     let result;
     for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,100));result=await (await request('/api/state')).json();if(result.state.tasks[0].status==='completed')break;}
     assert.equal(result.state.tasks[0].status,'completed');assert.match(result.state.tasks[0].answer,/Mock audit completed/);assert.match(result.state.tasks[0].log,/Codex reported: Mock notice/);assert.deepEqual(result.state.tasks[0].usage,{input:100,cached:40,output:7});
+    // With every extra ability off, Claude keeps its fixed read-only flags. test/abilities.test.mjs covers the rest.
+    for(const what of ['commands','web','helpers','addons'])assert.equal((await request('/api/controls','POST',{id:'claude',change:{able:{what,level:'never'}}})).status,200);
     const claudeResponse=await request('/api/tasks','POST',{title:'Claude test',prompt:'Review repository',provider:'claude',projectId:p.id});
     assert.equal(claudeResponse.status,201);const claude=await claudeResponse.json();
     assert.equal((await request('/api/tasks/'+claude.id+'/run','POST',{})).status,400);
     assert.equal((await request('/api/tasks/'+claude.id+'/run','POST',{confirm:true})).status,200);
     let seen=null;const crew=[];
-    for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,100));result=await (await request('/api/state')).json();if(result.activity?.kind==='read')seen=result.activity;crew.push(...(result.crew||[]));if(result.state.tasks[0].status==='completed')break;}
+    for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,100));result=await (await request('/api/state')).json();const mine=result.running[claude.id];if(mine?.activity.kind==='read')seen=mine.activity;crew.push(...(mine?.crew||[]));if(result.state.tasks[0].status==='completed')break;}
     assert.equal(result.state.tasks[0].status,'completed');assert.equal(result.state.tasks[0].answer,'Mock Claude review completed.');
-    assert.equal(seen?.detail,path.join('src','player.gd'));assert.equal(result.activity,null);assert.deepEqual(result.crew,[]);
+    assert.equal(seen?.detail,path.join('src','player.gd'));assert.deepEqual(result.running,{});
     assert.ok(crew.some(c=>c.name==='Check saves'&&c.kind==='read'&&c.detail==='save.gd'&&c.state==='working'));assert.ok(crew.some(c=>c.state==='reporting'));
     const limits=await (await request('/api/limits')).json();
     assert.deepEqual(limits.codex.windows.map(w=>[w.label,w.used]),[['5 hours',42],['7 days',8]]);assert.deepEqual(limits.claude.windows.map(w=>[w.label,w.used]),[['5 hours',31]]);assert.equal(limits.codex.out,false);
@@ -106,6 +108,13 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     assert.equal(await edit('update',{name:'Renamed',style:'cabin',layout:'files-top-flip'}),200);assert.equal(await edit('update',{style:'<b>'}),400);assert.equal(await edit('move',{by:-1}),200);
     assert.equal((await request('/api/look','POST',{sky:'day',office:'castle'})).status,200);assert.equal((await request('/api/look','POST',{sky:'x'})).status,400);
     result=await (await request('/api/state')).json();assert.deepEqual([result.state.projects[0].name,result.state.projects[0].style,result.state.look],['Renamed','cabin',{sky:'day',office:'castle'}]);
+    // Rooms are switched off and arranged for the building or one project. Picking a layout replaces a project's own arrangement.
+    const rooms=async b=>(await request('/api/rooms','POST',b)).status,mine=[['work','lounge'],['meeting','files']],lookBefore=(await (await request('/api/state')).json()).state.look;
+    assert.deepEqual([await rooms({off:['film']}),await rooms({projectId:p.id,rows:mine,off:['meeting']}),await rooms({off:['office']}),await rooms({projectId:'nope',off:[]}),await rooms({projectId:p.id,rows:[['work']]})],[200,200,400,404,400]);
+    let kept=(await (await request('/api/state')).json()).state;assert.deepEqual([kept.look.rooms,kept.projects[0].rooms],[{off:['film']},{rows:mine,off:['meeting']}]);
+    assert.equal((await request('/api/projects/'+p.id+'/update','POST',{layout:'files-top'})).status,200);assert.equal((await request('/api/projects/'+p.id+'/move','POST',{swap:'nope'})).status,404);kept=(await (await request('/api/state')).json()).state;assert.deepEqual(kept.projects[0].rooms,{off:['meeting']});
+    const cols=[[['office'],['work@'+p.id,'files@'+p.id]],[['chat','vault']]];assert.deepEqual([await rooms({cols}),await rooms({cols:[[['office'],['work@nope']]]})],[200,400]);assert.deepEqual((await (await request('/api/state')).json()).state.look.rooms.cols,cols);assert.equal(await rooms({cols:null}),200);
+    assert.deepEqual([await rooms({off:[]}),await rooms({projectId:p.id,off:[]})],[200,200]);assert.deepEqual((await (await request('/api/state')).json()).state.look,lookBefore);
     // Room labels: only real rooms, tidied text, and an empty one goes back to the standard name.
     const label=async b=>(await request('/api/labels','POST',b)).status;
     assert.deepEqual([await label({room:'pr',name:'  Loading\n bay '}),await label({room:'work',name:'Forge'}),await label({projectId:p.id,room:'work',name:'W'.repeat(60)}),await label({projectId:p.id,room:'files',name:'Attic'}),await label({projectId:p.id,room:'files',name:' '})],[200,200,200,200,200]);
@@ -126,6 +135,7 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     const claudeAsk=await make('claude','Review repository ASK_ME');await until(claudeAsk,'waiting');
     assert.equal((await request('/api/tasks/'+codexAsk+'/answer','POST',{text:' '})).status,400);
     await stop();await launch();({token}=await (await fetch(url+'/api/bootstrap')).json());await until(codexAsk,'waiting'); // Questions survive a restart.
+    assert.equal((await request('/api/settings','POST',{together:1})).status,200); // The line is tested with one place. test/together.test.mjs covers several.
     const busy=await make('claude','Review repository');
     assert.equal((await request('/api/tasks/'+codexAsk+'/answer','POST',{text:'Keep'})).status,200);await until(codexAsk,'answered');
     assert.equal((await request('/api/tasks/'+codexAsk+'/answer','POST',{text:'Drop'})).status,409);
@@ -168,12 +178,12 @@ test('Ollama discovery and stream completion via mock local endpoint', async t=>
     const providers=await (await req('/api/providers')).json();
     assert.deepEqual(providers.find(p=>p.id==='ollama').models.map(m=>m.name),['mock:9b']);
     assert.equal(providers.find(p=>p.id==='ollama').ready,true);
-    for(const id of ['codex','claude','gemini','copilot']){
+    for(const id of ['codex','claude','gemini','copilot','grok']){
       const provider=providers.find(p=>p.id===id);
       assert.equal(provider.ready,false);
       assert.equal(provider.authentication,'unverified');
     }
-    for(const id of ['gemini','copilot']){
+    for(const id of ['gemini','copilot','grok']){
       assert.equal((await req('/api/tasks','POST',{title:'Not enabled',prompt:'Review',provider:id})).status,400);
     }
     const task=await (await req('/api/tasks','POST',{title:'Mock Ollama',prompt:'Hello',provider:'ollama',model:'mock:9b'})).json();

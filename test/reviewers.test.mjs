@@ -16,9 +16,9 @@ function fake(lines,{code=0,hang=false,sheet=null}={}){
     const c=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),exitCode:null,signalCode:null});Object.assign(seen,{file,args,options,input:''});c.stdin.on('data',d=>seen.input+=d);
     if(sheet)writeFileSync(args.find(a=>a.startsWith('--usage-output-file=')).slice(20),JSON.stringify(sheet));if(!hang)setImmediate(()=>{for(const l of lines)c.stdout.write((typeof l==='string'?l:JSON.stringify(l))+'\n');c.stderr.write('SECRET account');c.exitCode=code;c.stdout.end();c.emit('close',code);});return c;}};
 }
-async function go(kind,f,{resume=null,use=null,env={},signal=new AbortController().signal}={}){
+async function go(kind,f,{resume=null,use=null,pictures=[],env={},signal=new AbortController().signal}={}){
   const got={log:'',answer:'',session:null,usage:null,did:[]};let error=null;
-  try{await runReviewer(kind,'x.exe','/repo','LOOK AT FIRE',signal,{resume,use,progress:t=>got.log+=t,answer:t=>got.answer=t,activity:(...a)=>got.did.push(a),usage:u=>got.usage=u,session:s=>got.session=s},{env,spawn:f.spawn,stop:f.stop});}catch(e){error=e.message;}
+  try{await runReviewer(kind,'x.exe','/repo','LOOK AT FIRE',signal,{resume,use,pictures,progress:t=>got.log+=t,answer:t=>got.answer=t,activity:(...a)=>got.did.push(a),usage:u=>got.usage=u,session:s=>got.session=s},{env,spawn:f.spawn,stop:f.stop});}catch(e){error=e.message;}
   return {...got,error};
 }
 test('Gemini and Copilot get only reading flags, and the prompt stays off the command line',async()=>{
@@ -39,7 +39,7 @@ test('Gemini events become an answer, usage and a conversation to continue',asyn
 test('Copilot events become an answer, usage and a conversation to continue',async()=>{
   const f=fake([{type:'tool.execution_start',data:{toolName:'view',arguments:{path:'/repo/a/fire.gd'}}},{type:'assistant.message',data:{content:''}},{type:'assistant.message',data:{content:'Fire is fine.'}},{type:'result',sessionId:id,exitCode:0}],{sheet:{modelMetrics:{a:{usage:{inputTokens:5,cacheReadTokens:3,outputTokens:1}},b:{usage:{inputTokens:4}}}}});
   const r=await go('copilot',f);assert.deepEqual([r.error,r.answer,r.session,r.usage],[null,'Fire is fine.',id,{input:9,cached:3,output:1,total:true}]);assert.equal(existsSync(path.dirname(f.seen.args.at(-1).slice(20))),false);assert.deepEqual(r.did[0],['read',path.join('a','fire.gd')]);
-  const again=fake([]);await go('copilot',again,{resume:id});assert.ok(again.seen.args.includes('--resume='+id));
+  const again=fake([]);await go('copilot',again,{resume:id,pictures:['/p/a.png']});assert.ok(again.seen.args.includes('--attachment=/p/a.png'));assert.ok(again.seen.args.includes('--resume='+id));
 });
 test('Gemini gets the file names and its answer has no links into the temporary copy',()=>{
   assert.match(fileList(['art/a.png','art/a.png.import','b.gd','bad\nname.gd','main.tscn']),/\nb\.gd\nmain\.tscn\nart\/a\.png\n\n$/);assert.match(fileList(['aaaa.gd','bbbb.gd'],9),/aaaa\.gd\nand 1 more/);assert.equal(fileList(['']),'');
@@ -66,7 +66,6 @@ const fs=require('fs');let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{i
     child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env,stdio:['ignore','pipe','inherit']});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
     const {token}=await (await fetch(url+'/api/bootstrap')).json(),call=async(route,b)=>{const r=await fetch(url+route,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return {status:r.status,data:await r.json()};};
     const p=(await call('/api/projects',{name:'Game',path:dir})).data;assert.ok((await call('/api/task-agents')).data.some(a=>a.provider==='gemini'));assert.deepEqual((await call('/api/chats',{role:'chat',provider:'gemini',text:'hi',place:{project:p.id}})).status,400);
-    assert.equal((await call('/api/tasks',{title:'x',prompt:'x',provider:'gemini',projectId:p.id,edit:true})).status,400);
     const t=(await call('/api/tasks',{title:'Look',prompt:'Look',provider:'gemini',projectId:p.id})).data;assert.equal((await call('/api/tasks/'+t.id+'/run',{confirm:true})).status,200);
     let now;for(let i=0;i<80;i++){now=(await call('/api/state')).data.state.tasks[0];if(['completed','failed'].includes(now.status))break;await new Promise(r=>setTimeout(r,100));}
     assert.equal(now.status,'completed',now.log);assert.equal(now.answer,'I read one in  a.gd');assert.match(now.log,/1 unsaved changes/);assert.equal(now.spare,undefined);

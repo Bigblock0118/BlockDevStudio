@@ -1,0 +1,9 @@
+/* The place in the building to give an agent a task. */
+#give{padding-block:0 16px}#give form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start;padding:12px;border:1px solid var(--warm-edge);border-radius:12px;background:var(--warm-bg)}
+#give :is(textarea,select){width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--edge);border-radius:9px;background:var(--field);color:var(--ink);font:inherit}#give textarea{display:block;font-size:17px;line-height:1.45;resize:vertical;max-height:50vh}
+#give button{font:inherit;color:var(--ink);cursor:pointer;min-height:44px;padding:0 16px;border:1px solid var(--edge);border-radius:9px;background:var(--btn)}#give button:hover:not(:disabled){background:var(--btn-hover)}#give button:disabled{opacity:.55;cursor:default}
+#give .go{min-width:96px;background:var(--go);border-color:var(--go);color:#fff;font-weight:700}#give .go:hover:not(:disabled){background:var(--go-hover)}#give .quiet{background:none;border-color:transparent;color:var(--muted);text-decoration:underline;text-underline-offset:3px;padding-inline:8px}
+.g-more{grid-column:1/-1;display:grid;gap:8px}.g-picks{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end}.g-picks>label:not(.g-edit){flex:0 1 230px;display:grid;gap:3px;color:var(--muted);font-size:14px}.g-picks select{font-size:15px}
+.g-edit{display:flex;align-items:center;gap:9px;min-height:44px;cursor:pointer}.g-edit input{width:20px;height:20px;flex:none;accent-color:var(--accent)}.g-do{display:flex;gap:8px;margin-left:auto}.g-foot{display:flex;flex-wrap:wrap;gap:0 16px;align-items:center;justify-content:space-between}.g-foot .note{flex:1 1 300px}#give .note{margin:0;max-width:none}#give .note a{color:var(--accent)}
+.g-said{margin:8px 2px 0;color:var(--green)}.g-said.bad{color:var(--red)}
+@media(max-width:620px){#give form{padding:10px}.g-picks>label:not(.g-edit){flex:1 1 130px}.g-do{margin:0;width:100%}.g-do button{flex:1}}

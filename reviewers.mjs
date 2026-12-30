@@ -9,7 +9,7 @@ import {useArgs} from './controls.mjs';
 import {reason} from './failures.mjs';
 import {killTree} from './processes.mjs';
 
-const RULES='Repository review only. Read files within the current folder. Follow repository instructions, but do not modify any file, execute commands, read credentials, access unrelated folders, or perform external actions. Report evidence, uncertainty and recommendations.\n\n';
+export const RULES='Repository review only. Read files within the current folder. Follow repository instructions, but do not modify any file, execute commands, read credentials, access unrelated folders, or perform external actions. Report evidence, uncertainty and recommendations.\n\n';
 // Antigravity's plan mode is a way of working, not a lock, so the app also gives Gemini a throwaway copy of the project.
 export const geminiArgs=Object.freeze(['--mode','plan','--sandbox','--disable-slash-commands','--input-format','stream-json','--output-format','stream-json']);
 // Copilot sees three reading tools and nothing else. Deny rules win over anything allowed in its own settings.
@@ -20,9 +20,11 @@ export const copilotChatArgs=Object.freeze([...copilotArgs.filter(a=>!/^--(avail
 
 // A key or another address would bill per use instead of using the plan. The app never takes that route by itself.
 const set=(env,test)=>Object.keys(env).some(k=>env[k]&&test(k.toUpperCase()));
+export const grokKey=k=>/^(?:XAI_API_KEY|GROK_CODE_XAI_API_KEY|GROK_DEPLOYMENT_KEY)$|^(?:GROK|XAI)_\w*BASE_URL$/.test(k);
 export const paidRoute={
   gemini:env=>set(env,k=>['GEMINI_API_KEY','GOOGLE_API_KEY','GOOGLE_GEMINI_BASE_URL'].includes(k)),
-  copilot:env=>set(env,k=>/^COPILOT_PROVIDERS?_/.test(k))
+  copilot:env=>set(env,k=>/^COPILOT_PROVIDERS?_/.test(k)),
+  grok:env=>set(env,grokKey)
 };
 // Gemini has no tool that lists files, so it gets the names. Text files come first, because a long list is cut.
 export function fileList(files,max=60000){
@@ -70,7 +72,7 @@ const KINDS={
     }
   }
 };
-export async function runReviewer(id,executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},session=()=>{},resume=null,use=null,intro=null,files=true,dirs=[]},{env=process.env,spawn=start,stop=killTree}={}){
+export async function runReviewer(id,executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},session=()=>{},resume=null,use=null,intro=null,files=true,dirs=[],pictures=[]},{env=process.env,spawn=start,stop=killTree}={}){
   const kind=KINDS[id];
   if(paidRoute[id](env))throw Error(kind.name+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.');
   if(resume&&!isSession(resume))throw Error('This '+kind.name+' conversation cannot be continued.');
@@ -79,7 +81,7 @@ export async function runReviewer(id,executable,cwd,prompt,signal,{progress,answ
   const mine={...env};for(const k of Object.keys(mine))if(k.toUpperCase()==='COPILOT_ALLOW_ALL')delete mine[k];
   const notes=id==='copilot'?await mkdtemp(path.join(os.tmpdir(),'blockdevstudio-usage-')):null,sheet=notes&&path.join(notes,'usage.json');
   if(signal.aborted){if(notes)await rm(notes,{recursive:true,force:true});return;}
-  const child=spawn(executable,[...kind.args(resume,use,files),...(id==='copilot'&&files?dirs.map(d=>'--add-dir='+d):[]),...(sheet?['--usage-output-file='+sheet]:[])],{cwd,env:mine,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
+  const child=spawn(executable,[...kind.args(resume,use,files),...(id==='copilot'&&files?dirs.map(d=>'--add-dir='+d):[]),...(id==='copilot'?pictures.map(p=>'--attachment='+p):[]),...(sheet?['--usage-output-file='+sheet]:[])],{cwd,env:mine,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
   const exit=new Promise((resolve,reject)=>{child.once('error',()=>reject(Error(kind.name+' could not start.')));child.once('close',resolve);});void exit.catch(()=>{});
   child.stdin.on('error',()=>{});child.stdin.end(kind.input(intro!==null?intro+prompt:resume?prompt:RULES+ASK_RULES+'\n\n'+prompt));
   let why='',noise='';child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);}); // Read for the reason only, never saved: it may hold account details.

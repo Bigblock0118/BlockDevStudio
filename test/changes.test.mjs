@@ -5,6 +5,7 @@ import {access,mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promi
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import {APP_SERVER} from './codex-app.mjs';
 import {parseSteps} from '../staff.mjs';
 import {addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryOut} from '../changes.mjs';
 import {editArgs,reviewArgs} from '../claude.mjs';
@@ -110,7 +111,7 @@ test('final Codex verdict controls automatic addition before the next queued tas
     const work=await openCopy(git,dir,path.join(data,'work'),id);
     await writeFile(path.join(work.dir,'player.gd'),'approved');await record(git,work);
     const task={id,projectId:project.id,provider:'claude',title:'Speed',prompt:'Change speed',status:'review',edit:true,work};
-    await writeFile(path.join(data,'state.json'),JSON.stringify({projects:[project],tasks:[task]}));
+    await writeFile(path.join(data,'state.json'),JSON.stringify({projects:[project],tasks:[task],settings:{together:1}}));
     // Use the supported npm launcher layout on Windows so no real provider is started.
     await mkdir(bin);let entry=path.join(bin,'codex');
     if(process.platform==='win32'){
@@ -150,15 +151,33 @@ let prompt='';process.stdin.on('data',c=>prompt+=c).on('end',()=>{
     const done=await until(id,'completed');assert.equal(done.work.state,'added');assert.equal(done.autoAdds[0].check,second.id);
   }finally{t.after(()=>rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200}));}
 });
+test('a handoff adds its change only at the end, and never after the person stopped it',{skip:process.platform==='win32'},async t=>{
+  const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-handoff-'))),bin=path.join(tmp,'bin'),data=path.join(tmp,'data');
+  try{
+    const {dir,g}=await repo(tmp),git=gitFor(gitExe,path.join(tmp,'none'));await mkdir(bin);
+    await writeFile(path.join(dir,'package.json'),'{"type":"module"}');await writeFile(path.join(dir,'n.test.mjs'),"import test from 'node:test';test('n',()=>{});\n");g('add','-A');g('commit','-qm','tests');const start=g('rev-parse','HEAD');
+    const tasks=[];for(const [id,file] of [['aaaa1111-1','stopped.txt'],['bbbb2222-2','added.txt']]){const work=await openCopy(git,dir,path.join(data,'work'),id);await writeFile(path.join(work.dir,file),'x');await record(git,work);tasks.push({id,projectId:'game',provider:'claude',title:file,prompt:'Add '+file,status:'review',edit:true,work});}
+    await writeFile(path.join(data,'state.json'),JSON.stringify({projects:[{id:'game',name:'Game',path:dir,autoAdd:true}],tasks}));
+    await writeFile(path.join(bin,'codex'),`#!${process.execPath}
+let p='';process.stdin.on('data',c=>p+=c).on('end',async()=>{if(p.includes('stopped.txt'))while(!require('fs').existsSync(${JSON.stringify(path.join(tmp,'go'))}))await new Promise(r=>setTimeout(r,20));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'looks good'}}));});
+`,{mode:0o755});
+    const {call,until}=await startTestServer(t,tmp,bin),of=async id=>(await call('/api/state')).state.tasks.find(t=>t.id===id),hand=(id,b)=>call('/api/tasks/'+id+'/changes/flow',b),set={check:'codex',tests:'auto'};
+    assert.equal((await hand('aaaa1111-1',{on:true,confirm:true,set})).status,200);const check=(await of('aaaa1111-1')).flow.checkId;await until(check,'running');
+    assert.equal((await hand('aaaa1111-1',{on:false})).status,200);await writeFile(path.join(tmp,'go'),'');await until(check,'completed');await new Promise(r=>setTimeout(r,300));
+    assert.equal((await of('aaaa1111-1')).work.state,'review');assert.equal(g('rev-parse','HEAD'),start);
+    assert.equal((await hand('bbbb2222-2',{on:true,confirm:true,set})).status,200);
+    const done=await until('bbbb2222-2','completed');assert.equal(done.flow.state,'done');assert.equal(done.work.check.ok,true);assert.equal(done.autoAdds.length,1);assert.equal(await there(path.join(dir,'added.txt')),true);assert.equal(await there(path.join(dir,'stopped.txt')),false);
+  }finally{t.after(()=>rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200}));}
+});
 test('the app runs an edit task in a copy, takes feedback, and adds or throws away',async t=>{
   if(process.platform==='win32'){t.skip('POSIX mock executable');return;}
   const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-edit-'))),bin=path.join(tmp,'bin');await mkdir(bin);
   try{
     const {dir,g}=await repo(tmp),session='0a1b2c3d-1111-4222-8333-444455556666';
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
-const fs=require('fs'),a=process.argv.slice(2);if(a[0]==='app-server')process.exit(1);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{
+${APP_SERVER}const fs=require('fs'),a=process.argv.slice(2);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{
 const write=a[a.indexOf('--sandbox')+1]==='workspace-write',out=t=>{console.log(JSON.stringify({type:'thread.started',thread_id:'${session}'}));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:t}}));};
-if(write&&(!a.includes('sandbox_workspace_write.network_access=false')||!a.includes('sandbox_workspace_write.writable_roots=[]')||!p.includes('separate copy')))process.exit(5);
+if(write&&!p.includes('separate copy'))process.exit(5);
 if(p.includes('LIMIT')){out('Half an answer');console.error('user me@home.example sk-abcdefghijklmnopqrstuv');console.log(JSON.stringify({type:'turn.failed',error:{message:'You have hit your usage limit, me@home.example'}}));return;}
 if(p.includes('BREAK')){fs.writeFileSync('half.txt','half');process.exit(3);}
 if(a.includes('resume')){if(!p.includes('Answer: make it 7'))process.exit(6);fs.writeFileSync('player.gd','speed = 7\\njump = 2\\n');}

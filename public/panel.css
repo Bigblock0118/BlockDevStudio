@@ -1,0 +1,11 @@
+/* The shelf with tools, and the panel that opens a page on top of the building. */
+#shelf{display:flex;flex-wrap:wrap;gap:12px 24px;padding-block:0 16px;margin-block:0}#shelf>.note{flex-basis:100%;margin:0;color:var(--red)}
+.h-group h2{font-size:13px;font-weight:600;color:var(--muted);margin:0 0 4px}.h-row{display:flex;flex-wrap:wrap;gap:6px}
+.tool{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 12px 0 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink);font:inherit;text-decoration:none;cursor:pointer}.tool:hover:not(:disabled){background:var(--btn-hover);border-color:var(--edge)}.tool:disabled{opacity:.55}.tool canvas{width:20px;height:20px;flex:none;image-rendering:pixelated}
+#panel{width:min(1360px,calc(100% - 32px));max-width:none;height:calc(100dvh - 32px);max-height:none;padding:0;border:1px solid var(--edge);border-radius:14px;background:var(--bg);color:var(--ink);overflow:hidden}#panel[open]{display:flex;flex-direction:column}#panel::backdrop{background:var(--shade)}
+.p-bar{display:flex;align-items:center;gap:8px;padding:6px 8px;background:var(--bar);border-bottom:1px solid var(--line)}.p-tabs{display:flex;gap:6px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;padding:2px}
+.p-tab{display:flex;flex:none;border-radius:9px;background:var(--btn);border:1px solid var(--line)}.p-tab button,.p-shut,.p-full{min-height:44px;border:0;background:none;color:var(--muted);font:inherit;cursor:pointer;border-radius:9px}.p-tab button:first-child{padding:0 4px 0 14px}.p-tab button:last-child{width:36px;font-size:18px}.p-tab:has([aria-current]){background:var(--picked)}.p-tab [aria-current]{color:var(--ink);font-weight:650}.p-tab button:hover,.p-shut:hover,.p-full:hover{color:var(--ink);background:var(--btn-hover)}
+.p-full{display:inline-flex;align-items:center;padding:0 12px;text-decoration:none;flex:none}.p-shut{width:44px;font-size:24px;flex:none}
+.p-pages{flex:1;min-height:0}.p-pages iframe{display:block;width:100%;height:100%;border:0;background:var(--bg)}
+@media(max-width:700px){#panel{width:100%;height:100dvh;border:0;border-radius:0}.p-full{display:none}#shelf{gap:6px}.h-group,.h-row{display:contents}.h-group[hidden]{display:none}.h-group h2{display:none}.tool{padding:0 10px 0 8px}}
+@media(min-width:1700px){#panel{width:calc(100% - 64px)}}

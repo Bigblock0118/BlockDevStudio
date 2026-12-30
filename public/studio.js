@@ -1,4 +1,6 @@
 // Looks at 3D models, pictures, sound and video from a project, a vault or a file library. Only a library takes new files.
+import {maker} from './make.js';
+import {badge,NAMES,reviewBox} from './review.js';
 const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const kinds=[['model','3D models','◆'],['picture','Images','▣'],['sound','Audio','♪'],['video','Video','▶'],['other','Documents and other','▤']],PAGE=80;
 const say=t=>{$('notice').textContent=t||'';$('notice').hidden=!t;},size=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?(n/1e6).toFixed(1)+' MB':Math.max(1,Math.round(n/1e3))+' KB',num=n=>n.toLocaleString();
@@ -77,21 +79,23 @@ function pane(item){
   const same=()=>kept===p;p.head=()=>{head.querySelector('button')?.remove();head.append(button(same()?'Stop comparing':'Keep to compare',()=>{if(same()){kept=null;if(current&&current!==p){p.end();panes=[current];}}else{if(kept){kept.end();panes=panes.filter(x=>x!==kept);}kept=p;say('');}for(const x of panes)x.head();}));};p.head();
   const end=item.path.slice(item.path.lastIndexOf('.')+1).toLowerCase(),open=el('div','tools open'),go=(name,url,b)=>button(name,async()=>{say('');try{await post(url,{...b,from:item.from,path:item.path});}catch(e){say(e.message);}});
   void toolList().then(d=>{for(const t of d.tools)if(t.path&&t.opens.includes(end))open.append(go('Open in '+t.name,'/api/tools/'+t.id+'/open'));if(d.windows)open.append(go('Show in folder','/api/show'));if(open.children.length)box.append(open);});
+  if(item.from.startsWith('library/'))box.append(reviewBox(item,{send:post,changed:()=>render()}));
   p.facts([]);views[item.kind](item,p).then(()=>{if(!p.gone){state.remove();tools.hidden=false;}},e=>{if(!p.gone){state.textContent=e.message;tools.hidden=true;}});return p;
 }
 function open(item){
   say('');if(current&&current!==kept)current.end();if(kept&&kept.item.kind!==item.kind){kept.end();kept=null;}
-  $('empty').hidden=true;current=pane(item);panes=kept?[kept,current]:[current];$('stage').append(current.box);for(const x of panes)x.head();render();
+  $('empty').hidden=true;current=pane(item);panes=kept?[kept,current]:[current];$('stage').append(current.box);for(const x of panes)x.head();render();studio.opened();
 }
 function render(){
-  const q=$('find').value.trim().toLowerCase().split(/\s+/).filter(Boolean),all=items.filter(i=>q.every(w=>(i.path+' '+(i.about||'')).toLowerCase().includes(w))),list=all.filter(i=>i.kind===kind),box=$('list'),at=document.activeElement?.dataset?.path;
+  const q=$('find').value.trim().toLowerCase().split(/\s+/).filter(Boolean),hit=items.filter(i=>q.every(w=>(i.path+' '+(i.about||'')).toLowerCase().includes(w))),want=isLibrary()?$('status').value:'',all=want?hit.filter(i=>i.review.status===want):hit,list=all.filter(i=>i.kind===kind),box=$('list'),at=document.activeElement?.dataset?.path;
   $('kinds').replaceChildren(...kinds.filter(k=>k[0]!=='other'||isLibrary()).map(([k,name])=>{const b=button(name+' '+num(all.filter(i=>i.kind===k).length),()=>{kind=k;shown=PAGE;render();$('kinds').querySelector('[aria-pressed=true]').focus();});b.setAttribute('aria-pressed',String(k===kind));return b;}));
+  $('status').hidden=!isLibrary();for(const o of $('status').options)o.textContent=(o.value?NAMES[o.value]:'Any review result')+' ('+num(o.value?hit.filter(i=>i.review?.status===o.value).length:hit.length)+')';$('credit-list').hidden=!isLibrary()||!credits().length;
   $('count').textContent=list.length?'':items.length?'Nothing here matches.':isLibrary()?'This library is empty. Add the first file above.':from?'No models, images, audio or video found here.':'Add a project or a vault first.';
-  box.replaceChildren(...list.slice(0,shown).map(i=>{const b=button('',()=>open(i)),w=el('span');if(i.kind==='picture'){const m=el('img');m.loading='lazy';m.alt='';m.src=fileUrl(i);b.append(m);}else b.append(el('span','face',kinds.find(k=>k[0]===i.kind)[2]));w.append(el('b','',i.title),el('small','',(i.path.includes('/')?i.path.slice(0,i.path.lastIndexOf('/'))+' · ':'')+size(i.size)));b.append(w);b.title=i.path;b.dataset.path=i.path;if(current?.item===i)b.setAttribute('aria-current','true');return b;}));$('more').hidden=list.length<=shown;if(at)box.querySelector('[data-path="'+CSS.escape(at)+'"]')?.focus({preventScroll:true});
+  box.replaceChildren(...list.slice(0,shown).map(i=>{const b=button('',()=>open(i)),w=el('span');if(i.kind==='picture'){const m=el('img');m.loading='lazy';m.alt='';m.src=fileUrl(i);b.append(m);}else b.append(el('span','face',kinds.find(k=>k[0]===i.kind)[2]));w.append(el('b','',i.title),el('small','',(i.path.includes('/')?i.path.slice(0,i.path.lastIndexOf('/'))+' · ':'')+size(i.size)));if(i.review)w.append(badge(i.review.status));b.append(w);b.title=i.path;b.dataset.path=i.path;if(current?.item===i)b.setAttribute('aria-current','true');return b;}));$('more').hidden=list.length<=shown;if(at)box.querySelector('[data-path="'+CSS.escape(at)+'"]')?.focus({preventScroll:true});
 }
 async function load(id){
   from=id;const mine=++turn;items=[];$('list').replaceChildren();$('count').textContent='Looking through the files.';try{sessionStorage.setItem('studio',id);}catch{}
-  $('add').hidden=$('make').hidden=!isLibrary();if(isLibrary()&&$('make').open)workshop();$('sent').textContent='';
+  $('add').hidden=$('make').hidden=$('create').hidden=!isLibrary();if(isLibrary())studio.place();if(isLibrary()&&$('make').open)workshop();$('sent').textContent='';
   try{const d=isLibrary()?await api('/api/library/'+id.slice(8),'POST'):await api('/api/studio/items?from='+encodeURIComponent(id));if(mine!==turn)return;place=$('where').textContent=d.dir||'';items=(d.items||d.files.map(f=>({...f,kind:Object.keys(types).find(k=>types[k].test(f.path))||'other',title:f.path.slice(f.path.lastIndexOf('/')+1)}))).map(i=>({...i,from:id}));if(!isLibrary()&&kind==='other')kind='model';if(d.more)say('This folder is very large, so only part of it is shown.');if(!asked&&!items.some(i=>i.kind===kind))kind=kinds.find(([k])=>items.some(i=>i.kind===k))?.[0]||kind;
     // A room in the building asks for one kind of file, so look on until a place has some.
     if(seek){seek.tried.add(id);const next=items.some(i=>i.kind===kind)?null:[...$('from').options].map(o=>o.value).find(v=>!seek.tried.has(v));if(next){$('from').value=next;return load(next);}const first=seek.first;seek=null;if(!items.some(i=>i.kind===kind)&&id!==first){$('from').value=first;return load(first);}}
@@ -101,8 +105,8 @@ async function load(id){
 let sending=false;
 async function send(files){
   if(sending||!files.length||!isLibrary())return;sending=true;$('choose').disabled=true;const to=from,saved=[],failed=[];
-  for(const [n,f] of files.entries()){$('sent').textContent='Saving '+(n+1)+' of '+files.length+': '+f.name;try{saved.push(await api('/api/library/'+to.slice(8)+'?'+new URLSearchParams({name:f.name,with:$('with').value,about:$('what').value}),'PUT',f));}catch(e){failed.push(f.name+': '+(e.message==='Failed to fetch'?'It could not be read. Folders cannot be added.':e.message));}}
-  sending=false;$('choose').disabled=false;$('pickfiles').value='';if(from===to){await load(to);if(saved.length){$('what').value=$('with').value='';const i=items.find(i=>i.path===saved.at(-1).path);if(i){kind=i.kind;open(i);}}}
+  for(const [n,f] of files.entries()){$('sent').textContent='Saving '+(n+1)+' of '+files.length+': '+f.name;try{saved.push(await api('/api/library/'+to.slice(8)+'?'+new URLSearchParams({name:f.name,with:$('with').value,about:$('what').value,license:$('license').value,source:$('source').value}),'PUT',f));}catch(e){failed.push(f.name+': '+(e.message==='Failed to fetch'?'It could not be read. Folders cannot be added.':e.message));}}
+  sending=false;$('choose').disabled=false;$('pickfiles').value='';if(from===to){await load(to);if(saved.length){$('what').value=$('with').value=$('source').value=$('license').value='';const i=items.find(i=>i.path===saved.at(-1).path);if(i){kind=i.kind;open(i);}}}
   $('sent').textContent=(saved.length?'Saved '+saved.map(s=>s.path).slice(0,6).join(', ')+(saved.length>6?' and '+(saved.length-6)+' more':'')+'. ':'')+(failed.length?'Not saved: '+failed.join(' '):'');
 }
 $('choose').onclick=()=>$('pickfiles').click();$('pickfiles').onchange=()=>send([...$('pickfiles').files]);$('add').querySelector('form').onsubmit=e=>e.preventDefault();
@@ -125,8 +129,19 @@ async function workshop(){
 $('make').ontoggle=()=>{if($('make').open)workshop();else if(!$('make-form').hidden)unprice();};$('make-prompt').oninput=unprice;
 $('make-form').onsubmit=async e=>{e.preventDefault();unprice();$('make-note').textContent='Asking for the cost.';const prompt=$('make-prompt').value;try{const q=await post('/api/meshy/price',{prompt});if($('make-prompt').value!==prompt)return;quote=q;$('make-note').textContent='Nothing is spent until you press the button. It will be in '+$('from').selectedOptions[0].text+'.';$('make-go').textContent='Make it for '+num(q.credits)+' credits';$('make-go').hidden=false;$('make-form').querySelector('[type=submit]').hidden=true;$('make-go').focus();}catch(x){$('make-note').textContent=x.message;}};
 $('make-go').onclick=async()=>{const q=quote;if(!q||!$('make-form').reportValidity())return;quote=null;$('make-go').disabled=true;try{await post('/api/meshy/make',{quote:q.quote,credits:q.credits,name:$('make-name').value,to:from.slice(8),confirm:true});$('make-prompt').value=$('make-name').value='';unprice();}catch(e){unprice();$('make-note').textContent=e.message;}$('make-go').disabled=false;workshop();};
+const studio=maker({api,say,from:()=>from,picture:()=>current?.item.kind==='picture'&&/\.(png|jpe?g|webp)$/i.test(current.item.path)?current.item:null,
+  async show(path,what){await load(from);const i=items.find(i=>i.path===path);if(i){kind=what;open(i);}}});
+$('status').append(...['','new','changed','changes','approved','works','refused'].map(v=>new Option('',v)));$('status').onchange=()=>{shown=PAGE;render();};
+// The names a finished game has to show, from every approved file whose license asks for it.
+const credits=()=>items.filter(i=>['approved','works'].includes(i.review?.status)&&i.review.credit).map(i=>i.title+': '+i.review.credit+(i.review.license==='ccbysa'?' (CC BY-SA)':i.review.license==='ccby'?' (CC BY)':'')+(/^https?:/i.test(i.review.source)?', '+i.review.source:'')).sort();
+$('credit-list').onclick=async()=>{try{await navigator.clipboard.writeText(credits().join('\n'));$('credit-list').textContent='Copied';setTimeout(()=>$('credit-list').textContent='Copy the credits',2000);}catch{say('The credits could not be copied.');}};
 let typing;$('find').oninput=()=>{clearTimeout(typing);typing=setTimeout(()=>{shown=PAGE;render();},150);};$('more').onclick=()=>{shown+=PAGE;render();};$('from').onchange=()=>{asked='';seek=null;load($('from').value);};
 try{
   const s=(await api('/api/state')).state,group=(name,list,kind)=>{const g=el('optgroup');g.label=name;g.append(...list.map(x=>new Option(x.name,kind+'/'+x.id)));return list.length?[g]:[];};$('from').append(...(s.hub?group('File libraries',[...s.projects.filter(p=>p.notes).map(p=>({id:p.id,name:p.name+' library'})),{id:'everyone',name:'Library for every shared project'}],'library'):[]),...group('Projects',s.projects,'project'),...group('Vaults',s.vaults||[],'vault'));
-  let last='';try{last=sessionStorage.getItem('studio')||'';}catch{}const ask=new URLSearchParams(location.hash.slice(1)),want=ask.get('from')||last;if(kinds.some(k=>k[0]===ask.get('kind')))kind=asked=ask.get('kind');if([...$('from').options].some(o=>o.value===want))$('from').value=want;if(asked&&!ask.get('from'))seek={tried:new Set(),first:$('from').value};if($('from').value)load($('from').value);else render();
+  let last='';try{last=sessionStorage.getItem('studio')||'';}catch{}const ask=new URLSearchParams(location.hash.slice(1)),want=ask.get('from')||last;if(kinds.some(k=>k[0]===ask.get('kind')))kind=asked=ask.get('kind');if([...$('from').options].some(o=>o.value===want))$('from').value=want;
+  // An address may name one file.
+  const file=async()=>{const a=new URLSearchParams(location.hash.slice(1)),id=a.get('from'),path=a.get('path');if(!path||![...$('from').options].some(o=>o.value===id))return false;$('from').value=id;$('find').value='';seek=null;asked=kind=kinds.some(k=>k[0]===a.get('kind'))?a.get('kind'):kind;await load(id);if(from!==id)return true;const i=items.find(i=>i.path===path);if(i)open(i);else if($('notice').hidden)say('That file is not here any more.');return true;};addEventListener('hashchange',async()=>{
+    if(await file())return;const a=new URLSearchParams(location.hash.slice(1)),id=a.get('from'),k=a.get('kind');if(!id&&!k)return;
+    if(kinds.some(x=>x[0]===k))kind=asked=k;else kind=asked='';if([...$('from').options].some(o=>o.value===id))$('from').value=id;$('find').value='';seek=asked&&!id?{tried:new Set(),first:$('from').value}:null;if($('from').value)void load($('from').value);});
+  if(await file());else{if(asked&&!ask.get('from'))seek={tried:new Set(),first:$('from').value};if($('from').value)load($('from').value);else render();}
 }catch{say('BlockDevStudio is not responding. Check that it is still running.');}

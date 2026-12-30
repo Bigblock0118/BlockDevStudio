@@ -22,10 +22,10 @@ export function gitFor(executable,noHooks){
 }
 const isDir=async p=>{try{return (await stat(p)).isDirectory();}catch{return false;}};
 
-export async function openCopy(git,project,workRoot,id){
+export async function openCopy(git,project,workRoot,id,from=''){
   let root,base;try{root=path.resolve((await git.at(project,['rev-parse','--show-toplevel'])).out.trim());}catch{throw fail('This project is not in Git yet, so an agent cannot get its own copy.');}
-  try{base=(await git.at(root,['rev-parse','--verify','HEAD^{commit}'])).out.trim();}catch{throw fail('This project has no saved version in Git yet. Make a first commit, then try again.');}
-  const inside=(await git.at(project,['rev-parse','--show-prefix'])).out.trim(),unsaved=(await git.at(root,['status','--porcelain'])).out.split('\n').filter(Boolean).length;
+  try{base=(await git.at(root,['rev-parse','--verify',(from||'HEAD')+'^{commit}'])).out.trim();}catch{throw fail('This project has no saved version in Git yet. Make a first commit, then try again.');}
+  const inside=(await git.at(project,['rev-parse','--show-prefix'])).out.trim(),unsaved=from?0:(await git.at(root,['status','--porcelain'])).out.split('\n').filter(Boolean).length;
   const dir=path.join(workRoot,id.slice(0,8)),branch='blockdevstudio/'+id.slice(0,8);await mkdir(workRoot,{recursive:true});
   if(await isDir(dir))throw fail('The folder for this agent’s copy already exists: '+dir);
   try{await git.at(root,['worktree','add','-b',branch,dir,base],{timeout:600000});}catch(e){await git.at(root,['worktree','remove','--force',dir]).catch(()=>{});await git.at(root,['branch','-D',branch]).catch(()=>{});throw fail('Git could not make a copy for the agent. '+String(e.stderr||'').trim().split('\n').at(-1).slice(0,300));}
@@ -38,16 +38,16 @@ export async function record(git,w,{who='Agent',title='Change'}={}){
   await git.inCopy(w,['add','-A'],{timeout:120000});const tree=(await git.inCopy(w,['write-tree'])).out.trim();
   if(tree!==(await git.inCopy(w,['rev-parse',w.head+'^{tree}'])).out.trim()){
     const env=Object.fromEntries(['AUTHOR','COMMITTER'].flatMap(r=>[['GIT_'+r+'_NAME',who+' in BlockDevStudio'],['GIT_'+r+'_EMAIL','agent@blockdevstudio.invalid']]));
-    w.head=(await git.inCopy(w,['commit-tree',tree,'-p',w.head,'-m',title.replace(/\s+/g,' ').slice(0,120)],{env})).out.trim();await git.inCopy(w,['update-ref','refs/heads/'+w.branch,w.head]);delete w.check;
+    w.head=(await git.inCopy(w,['commit-tree',tree,...(w.parents||[w.head]).flatMap(p=>['-p',p]),'-m',title.replace(/\s+/g,' ').slice(0,120)],{env})).out.trim();await git.inCopy(w,['update-ref','refs/heads/'+w.branch,w.head]);delete w.check;
   }
   w.files=(await list(git,w)).length;w.state=w.files?'review':'open';return w;
 }
-async function list(git,w){
+export async function list(git,w){
   const parts=(await git.at(w.root,['diff','--numstat','-z','--no-renames','--no-ext-diff','--no-textconv',w.base,w.head])).out.split('\0').filter(Boolean);
   return parts.map(l=>{const [a,d,...p]=l.split('\t');return {path:p.join('\t'),added:a==='-'?null:Number(a),removed:d==='-'?null:Number(d)};});
 }
 // Files that can make a computer or an AI agent do things by themselves deserve a closer look.
-const acts=p=>/(^|\/)(\.github\/|\.claude\/|\.codex\/|\.vscode\/|addons\/|AGENTS\.md$|CLAUDE\.md$|package\.json$|project\.godot$|export_presets\.cfg$)|\.(bat|cmd|ps1|sh|exe|dll|so|gdextension)$/i.test(p);
+export const acts=p=>/(^|\/)(\.github\/|\.claude\/|\.codex\/|\.grok\/|\.vscode\/|addons\/|AGENTS\.md$|CLAUDE\.md$|package\.json$|project\.godot$|export_presets\.cfg$)|\.(bat|cmd|ps1|sh|exe|dll|so|gdextension)$/i.test(p);
 export async function readChanges(git,w){
   let left=MAX_ALL;const all=await list(git,w),files=[];
   for(const f of all.slice(0,400)){
@@ -94,7 +94,8 @@ export function approvalProblem(task,check,kind){
   const w=task.work;
   if(!w.head||!w.autoReview||!check||check.id!==w.autoReview||check.checkOf!==task.id||check.projectId!==task.projectId||check.checked!==w.head)return 'Ask another agent to check this version.';
   if(task.status!=='review'||check.status!=='completed')return 'The work or its check did not finish successfully.';
-  if(!['claude','codex'].includes(task.provider)||!['claude','codex'].includes(check.provider)||check.provider===task.provider)return 'A different agent must check this change.';
+  if(check.provider===task.provider)return 'A different agent must check this change.';
+  if(!['claude','codex'].includes(task.provider)||!['claude','codex'].includes(check.provider))return 'Only changes by Claude or Codex that the other one checked are added automatically.';
   // Codex includes progress messages in the transcript. Only its last completed message is a verdict.
   const answer=check.provider==='codex'?check.lastMessage:check.answer;
   if(typeof answer!=='string')return 'The checker gave no answer.';
