@@ -18,7 +18,7 @@ function once(key,read){
   kept.delete(key);kept.set(key,me);if(kept.size>400)kept.delete(kept.keys().next().value);return me.result;
 }
 async function load(address,site,get){
-  let r;try{r=await get(address,{signal:AbortSignal.timeout(12000),redirect:'error',headers:{Accept:'application/json, application/xml, text/xml'}});}catch{throw fail(site+' could not be reached. Check your internet connection and try again.',502);}
+  let r;try{r=await get(address,{signal:AbortSignal.timeout(12000),redirect:'error',headers:{Accept:'application/json, application/xml, text/xml, text/html'}});}catch{throw fail(site+' could not be reached. Check your internet connection and try again.',502);}
   if(r.status===429||r.status===403&&site==='Steam')throw fail(site+' asks to slow down. Wait a few minutes and try again.',503);
   if(!r.ok)throw Object.assign(fail(site+' did not answer this (error '+r.status+'). Try again later.',502),{code:r.status});
   try{let size=0;const all=[];for await(const chunk of r.body){size+=chunk.length;if(size>BIG)throw Error();all.push(chunk);}return Buffer.concat(all).toString('utf8');}catch{throw fail(site+' sent something that could not be read.',502);}
@@ -32,7 +32,7 @@ export function readLink(text){
   if(host==='store.steampowered.com'&&(m=at.match(/^\/app\/(\d{1,10})(?:\/|$)/)))return {kind:'steam',ref:String(Number(m[1]))};
   if(['youtube.com','youtu.be','youtube-nocookie.com'].includes(host)){
     const id=host==='youtu.be'?at.slice(1).split('/')[0]:at==='/watch'?u.searchParams.get('v'):at.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1];if(/^[\w-]{11}$/.test(id||''))return {kind:'video',ref:id};
-    if(m=at.match(/^\/channel\/(UC[\w-]{22})(?:\/|$)/))return {kind:'channel',ref:m[1]};if(/^\/(@|c\/|user\/)/.test(at))return {kind:'handle'};return null;
+    if(m=at.match(/^\/channel\/(UC[\w-]{22})(?:\/|$)/))return {kind:'channel',ref:m[1]};if(m=at.match(/^\/(@[^/?#\s]{1,100}|(?:c|user)\/[^/?#\s]{1,100})(?:\/|$)/))return {kind:'handle',ref:m[1]};return null;
   }
   if(host==='tiktok.com'){if(m=at.match(/^\/@([\w.]{1,40})\/video\/(\d{5,25})\/?$/))return {kind:'tiktok',ref:m[2],by:m[1]};if(m=at.match(/^\/@([\w.]{1,40})\/?$/))return {kind:'account',ref:m[1].toLowerCase()};if(/^\/t\//.test(at))return {kind:'short'};return null;}
   return ['vm.tiktok.com','vt.tiktok.com'].includes(host)?{kind:'short'}:null;
@@ -71,12 +71,16 @@ export async function readChannel(id,{get=fetch}={}){
     return {id,name:plain(tag(head,'title'),120)||'YouTube channel',videos:entries.map(e=>({id:tag(e,'yt:videoId'),name:plain(tag(e,'title'),200),at:Number.isFinite(Date.parse(tag(e,'published')))?new Date(tag(e,'published')).toISOString():'',views:count(Number(e.match(/<media:statistics views="(\d{1,15})"/)?.[1]??NaN))})).filter(v=>/^[\w-]{11}$/.test(v.id||'')&&v.name).slice(0,15)};
   });
 }
+// An address with @ only names a channel. The channel's public page gives its number in one fixed place.
+const channelOf=(name,get)=>once('name '+name.toLowerCase(),async()=>{
+  const id=(await load('https://www.youtube.com/'+name,'YouTube',get)).match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/channel\/(UC[\w-]{22})">/)?.[1];if(!id)throw fail('no number');return id;
+});
 async function aboutVideo(address,site,get){const d=readJson(await load(address,site,get),site);return {name:words(d.title,200),by:words(d.author_name,80)};}
 
 // Turns what a person typed into something to keep. An unknown name never blocks a TikTok link, since its number is enough to play it.
 export async function lookUp(text,{get=fetch}={}){
-  const l=readLink(text);if(!l)throw fail('That link is not one this page knows. Paste the full address of a Steam store page, a YouTube video or channel, or a TikTok video or account.');
-  if(l.kind==='handle')throw fail('YouTube does not say which channel that address is. Open the channel, choose “more” beside its description, then Share channel and Copy channel ID, and paste that ID here.');
+  let l=readLink(text);if(!l)throw fail('That link is not one this page knows. Paste the full address of a Steam store page, a YouTube video or channel, or a TikTok video or account.');
+  if(l.kind==='handle')try{l={kind:'channel',ref:await channelOf(l.ref,get)};}catch{throw fail('YouTube did not say which channel that address is. Check the address and try again, or open the channel, choose “more” beside its description, then Share channel and Copy channel ID, and paste that ID here.');}
   if(l.kind==='short')throw fail('That is a short TikTok link. Open it in your browser and copy the full address from the top.');
   if(l.kind==='steam'){const g=await readGame(l.ref,{get});return {...l,name:g.name,by:g.by};}
   if(l.kind==='channel')return {...l,name:(await readChannel(l.ref,{get})).name,by:''};

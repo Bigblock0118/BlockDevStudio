@@ -94,6 +94,7 @@ async function pick(p){
   try{projects=(await api('/api/state')).state.projects;}catch{say('BlockDevStudio is not responding. Check that it is still running.');return;}
   if(!projects.length){$('status').textContent='Add a project in Settings first.';return;}
   agents=(await api('/api/task-agents').catch(()=>[])).filter(a=>a.provider!=='ollama').map(a=>({...a,id:a.provider})).sort((a,b)=>b.edit-a.edit);
+  addEventListener('hashchange',()=>{const p=projects.find(p=>p.id===location.hash.slice(1));if(p&&p!==project)void pick(p);});
   await pick(projects.find(p=>p.id===location.hash.slice(1))||projects[0]);
 })();
 }

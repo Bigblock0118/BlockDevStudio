@@ -14,3 +14,4 @@
 @media(max-width:1600px){#search-open span{display:none}#search-open{padding:0 12px}}
 
 .sub-nav{display:flex;flex-wrap:wrap;gap:4px 22px;width:min(1400px,100%);margin:12px auto -8px;padding-inline:max(16px,2.5vw)}.sub-nav a{display:inline-flex;align-items:center;min-height:44px;color:var(--muted);text-decoration:none;border-bottom:3px solid transparent}.sub-nav a:hover{color:var(--ink)}.sub-nav [aria-current]{color:var(--ink);font-weight:650;border-color:var(--accent)}
+.framed #back.top-nav,.framed .top-nav{display:none}

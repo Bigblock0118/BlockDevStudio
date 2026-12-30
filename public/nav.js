@@ -1,10 +1,20 @@
 // The same menu on every page, with the light and dark switch.
 {
-const bar=document.querySelector('.top-nav'),pages=[['/','BlockDevStudio'],['/board','Board'],['/live','Building'],['/chats','Chat room'],['/godot','Run and test'],['/builds','Test builds'],['/vault','Vaults'],['/studio','Studio'],['/research','Research'],['/tools','Toolbox'],['/settings','Settings'],['/guide','Guide']],here=location.pathname==='/setup'?'/settings':location.pathname,group=[['/tools','Game tools'],['/toolbox','Add-ons'],['/more','Get more']],within=group.some(g=>g[0]===here),root=document.documentElement;
-const helps={'/':'start-task','/board':'board','/live':'building','/chats':'chat','/godot':'run-game','/builds':'builds','/vault':'vaults','/studio':'studio','/research':'research','/tools':'use-tools','/toolbox':'add-ons','/more':'find-more'};
+const bar=document.querySelector('.top-nav'),pages=[['/','BlockDevStudio'],['/live','Building'],['/board','Board'],['/chats','Chat room'],['/godot','Run and test'],['/builds','Test builds'],['/vault','Vaults'],['/studio','Studio'],['/research','Research'],['/tools','Toolbox'],['/settings','Settings'],['/guide','Guide']],here=location.pathname==='/setup'?'/settings':location.pathname,group=[['/tools','Game tools'],['/toolbox','Add-ons'],['/more','Get more']],within=group.some(g=>g[0]===here),root=document.documentElement;
+// Opened on top of the building? Then the menu is hidden, and links to other pages go to the panel around this one.
+const host=(()=>{try{return parent!==window&&parent.Panel?parent:null;}catch{return null;}})();
+window.goTo=to=>{if(!host||!host.Panel.open(new URL(to,location.href).href))location.href=to;};
+if(host){
+  root.classList.add('framed');
+  addEventListener('click',e=>{const a=e.target.closest?.('a[href]');if(!a||e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||a.target||a.hasAttribute('download')||a.origin!==location.origin||a.pathname===location.pathname)return;if(host.Panel.open(a.href))e.preventDefault();});
+  addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!document.querySelector('dialog[open]')&&!e.target.closest?.('input,textarea,select'))host.Panel.close();});
+}
+const helps={'/':'start-task','/board':'board','/live':'hub','/chats':'chat','/godot':'run-game','/builds':'builds','/vault':'vaults','/studio':'studio','/research':'research','/tools':'use-tools','/toolbox':'add-ons','/more':'find-more'};
 const isDark=()=>root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;
 // Shows a theme at once and saves it. Settings uses this too.
-window.setTheme=async theme=>{if(theme==='system')delete root.dataset.theme;else root.dataset.theme=theme;dispatchEvent(new Event('themechange'));const {token}=await (await fetch('/api/bootstrap')).json(),r=await fetch('/api/settings',{method:'POST',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:JSON.stringify({theme})});if(!r.ok)throw Error('The choice could not be saved.');};
+window.setTheme=async theme=>{
+  const top=host||window;for(const w of [top,...[...top.document.querySelectorAll('#panel iframe')].map(f=>f.contentWindow)])try{const d=w.document.documentElement.dataset;if(theme==='system')delete d.theme;else d.theme=theme;w.dispatchEvent(new w.Event('themechange'));}catch{}
+  const {token}=await (await fetch('/api/bootstrap')).json(),r=await fetch('/api/settings',{method:'POST',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:JSON.stringify({theme})});if(!r.ok)throw Error('The choice could not be saved.');};
 if(bar){
   bar.setAttribute('aria-label','Pages');const list=document.createElement('div');list.className='links';list.append(...pages.map(([to,name],i)=>{const a=document.createElement('a');a.href=to;a.textContent=name;if(!i)a.className='home';if(here===to||within&&to==='/tools')a.setAttribute('aria-current','page');return a;}));bar.replaceChildren(list);
   const b=document.createElement('button'),label=()=>{b.textContent=isDark()?'Light mode':'Dark mode';};b.type='button';b.id='theme';b.onclick=()=>{void setTheme(isDark()?'light':'dark').catch(()=>{});};label();addEventListener('themechange',label);matchMedia('(prefers-color-scheme: dark)').addEventListener('change',label);
