@@ -17,17 +17,30 @@ const r={initialize:{},'account/read':{account:mode==='key'?{type:'apiKey'}:mode
 if(m.method==='turn/start'){const p={threadId:'t'},it=(method,item)=>say({method,params:{...p,item}});require('fs').writeFileSync('asked.json',JSON.stringify({text:m.params.input[0].text,args:process.argv.slice(2),key:process.env.OPENAI_API_KEY||''}));
 if(mode==='steps')return it('item/started',{type:'commandExecution',id:'x'});if(mode==='none'){it('item/completed',{type:'agentMessage',id:'a',text:'I cannot draw that.'});return say({method:'turn/completed',params:{...p,turn:{status:'completed'}}});}
 it('item/started',{type:'imageGeneration',id:'i',result:''});if(mode==='hang')return;it('item/completed',{type:'imageGeneration',id:'i',status:'completed',result:mode==='limit'?'':'${PNG}',failure:mode==='limit'?{type:'usageLimitExceeded',limitId:'x'}:null});}}});`;
-// Answers in the shapes that Grok Build 1.0.122 sent when it ran against a pretend service.
+// Answers in the shapes that Grok Build 2.0.25 sent on a real PC: its question about a picture holds only a title.
 const GROK=`#!/usr/bin/env node
-const fs=require('fs'),path=require('path'),say=o=>console.log(JSON.stringify(o)),a=process.argv.slice(2),mode=process.env.FAKE||'',home=path.join(process.env.GROK_HOME,'sessions','x');fs.mkdirSync(home,{recursive:true});
-fs.writeFileSync(path.join(process.env.GROK_HOME,'asked.json'),JSON.stringify({a,ask:fs.readFileSync(a[1],'utf8'),key:process.env.XAI_API_KEY||'',off:process.env.GROK_DISABLE_API_KEY_AUTH}));
-if(mode==='out'){console.error('Error: Not signed in. To authenticate without a browser, run:');process.exit(1);}
-const call=(id,name)=>say({type:'tool_call',toolCallId:id,toolName:name}),end=(id,o)=>say({type:'tool_call_update',toolCallId:id,...o});
-if(mode==='plan'){call('1','image_gen');end('1',{status:'failed',content:[{type:'content',content:{type:'text',text:'Image generation is a SuperGrok feature and is not available on the free or X Basic tier.'}}]});say({type:'end',stopReason:'end_turn'});process.exit(0);}
-if(mode==='again'){call('1','image_gen');end('1',{status:'failed',content:[]});call('2','image_gen');setTimeout(()=>{},9e4);return;}
-if(mode==='other'){call('1','run_terminal_cmd');setTimeout(()=>{},9e4);return;}
-if(mode==='two'||mode==='lost'){const f=path.join(process.env.GROK_HOME,'agent-host','projects','my game','1.png');fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,Buffer.from('${PNG}','base64'));call('1','GenerateImage');end('1',{status:'completed',content:[{type:'content',content:{type:'text',text:mode==='two'?'Saved to '+f+'.':'Done.'}}]});setTimeout(()=>{},9e4);return;}
-const tools=a[a.indexOf('--tools')+1].split(',');for(const [i,t] of tools.entries()){const f=mode==='away'?a[1]:path.join(home,t==='image_gen'?'1.png':'1.mp4');if(mode!=='away')fs.writeFileSync(f,t==='image_gen'?Buffer.from('${PNG}','base64'):Buffer.concat([Buffer.from([0,0,0,24]),Buffer.from('ftypmp42video')]));call(String(i),t);end(String(i),{status:'completed',rawOutput:{path:f}});}setTimeout(()=>{},9e4);`;
+const fs=require('fs'),path=require('path'),out=o=>console.log(JSON.stringify({jsonrpc:'2.0',...o})),a=process.argv.slice(2),mode=process.env.FAKE||'',seen={a,texts:[],answers:[],key:process.env.XAI_API_KEY||'',off:process.env.GROK_DISABLE_API_KEY_AUTH},note=()=>fs.writeFileSync(path.join(process.env.GROK_HOME,'asked.json'),JSON.stringify(seen));
+const up=u=>out({method:'session/update',params:{sessionId:'s',update:u}}),meta=name=>({'x.ai/tool':{name,kind:name}}),wait=new Map();let n=100,turn;
+const call=(id,name,rawInput={})=>up({sessionUpdate:'tool_call',toolCallId:id,title:name,rawInput,_meta:meta(name)}),end=(id,o)=>up({sessionUpdate:'tool_call_update',toolCallId:id,...o}),stop=stopReason=>out({id:turn,result:{stopReason}});
+const ask=toolCall=>new Promise(r=>{const id=n++;wait.set(id,r);out({id,method:'session/request_permission',params:{sessionId:'s',toolCall,options:[{optionId:'web-allow',kind:'allow_once'},{optionId:'web-reject',kind:'reject_once'}]}});}).then(o=>{seen.answers.push(o.optionId);note();return o.optionId==='web-allow';});
+const file=name=>{const f=mode==='away'?path.join(process.cwd(),'x.jpg'):path.join(process.env.GROK_HOME,'agent-host','projects','my game','assets',name==='image_gen'?'ball.png':'ball.mp4');fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,name==='image_gen'?Buffer.from('${PNG}','base64'):Buffer.concat([Buffer.from([0,0,0,24]),Buffer.from('ftypmp42video')]));return f;};
+async function work(text){
+  if(mode==='talk'){up({sessionUpdate:'agent_message_chunk',content:{type:'text',text:'I cannot draw that.'}});return stop('end_turn');}
+  if(mode==='quiet'){call('q','run_terminal_command');return end('q',{status:'completed'});}
+  if(mode==='nosy'&&seen.texts.length===1){for(const c of [{kind:'read',rawInput:{variant:'ReadFile',target_file:'/etc/passwd'},_meta:meta('read_file')},{kind:'edit',rawInput:{file_path:'x'},_meta:meta('search_replace')},{kind:'edit',_meta:meta('image_gen')},{title:'Generate image: x'}])await ask({toolCallId:'n'+n,...c});return stop('cancelled');}
+  call('look','search_tool');end('look',{status:'completed'});
+  if(mode==='start')await ask({toolCallId:'r',kind:'read',rawInput:{variant:'ReadFile',target_file:'start.png'},_meta:meta('read_file')});
+  for(const name of /Make one video/.test(text)?['image_to_video']:/First make/.test(text)?['image_gen','image_to_video']:['image_gen']){
+    call(name,name,{prompt:'x'});if(!await ask({toolCallId:name,title:'Generate image: x'}))return stop('cancelled');
+    if(mode==='plan'){end(name,{status:'failed',content:[{type:'content',content:{type:'text',text:'Image generation is a SuperGrok feature and is not available on the free or X Basic tier.'}}]});return stop('end_turn');}
+    if(mode==='again'){end(name,{status:'failed'});return call('second',name);}
+    end(name,{status:'completed',rawOutput:mode==='lost'?{}:{type:'ImageGen',path:file(name)},_meta:meta(name)});
+  }
+}
+require('readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l);if(!m.method){const w=wait.get(m.id);wait.delete(m.id);return w(m.result.outcome);}
+  if(m.method==='initialize')return out({id:m.id,result:{_meta:{defaultAuthMethodId:mode==='key'?'xai.api_key':'cached'}}});
+  if(m.method==='session/new'){const at=path.join(m.params._meta.pluginDirs[0],'hooks','hooks.json');seen.matcher=JSON.parse(fs.readFileSync(at,'utf8')).hooks.PreToolUse[0].matcher;note();return out(mode==='out'?{id:m.id,error:{code:-32000,message:'Authentication required'}}:{id:m.id,result:{sessionId:'s',models:{currentModelId:mode==='model'?'opus-x':'grok-4.7'}}});}
+  turn=m.id;seen.texts.push(m.params.prompt[0].text);note();work(m.params.prompt[0].text);});setTimeout(()=>{},9e4);`;
 async function program(dir,name,text){const f=path.join(dir,name);await writeFile(f,text,{mode:0o755});const js=path.join(dir,name+'.cjs');await writeFile(js,text);return {exe:f,run:{command:process.execPath,prefix:[js]},spawn:(c,args,o)=>spawn(process.execPath,[js,...args],o)};}
 
 test('Codex makes one picture on a ChatGPT plan, without a key or other tools',async()=>{
@@ -44,14 +57,15 @@ test('Codex makes one picture on a ChatGPT plan, without a key or other tools',a
 test('Grok makes a picture or a video on the plan, tries once, and only its own files are read',async()=>{
   const dir=await temp();try{
     const g=await program(dir,'grok',GROK),go=(FAKE,o={})=>grokMedia('grok',{cwd:dir,kind:'picture',prompt:'a barrel',signal:still(),...o},{env:{...process.env,FAKE,GROK_HOME:dir,XAI_API_KEY:'secret'},spawn:g.spawn}),asked=async()=>JSON.parse(await readFile(path.join(dir,'asked.json'),'utf8'));
-    assert.equal((await go('')).type,'png');let a=await asked();assert.equal(a.key,'');assert.equal(a.off,'1');assert.equal(a.a[a.a.indexOf('--tools')+1],'image_gen');assert.ok(!a.a.includes('--always-approve'));
-    assert.equal((await go('',{kind:'video',seconds:10})).type,'mp4');a=await asked();assert.equal(a.a[a.a.indexOf('--tools')+1],'image_gen,image_to_video');assert.match(a.ask,/duration 10/);
-    assert.equal((await go('two')).type,'png','version 2 names and folder');
-    const first=path.join(dir,'My art.png');await writeFile(first,Buffer.from(PNG,'base64'));assert.equal((await go('',{kind:'video',first})).type,'mp4');a=await asked();assert.equal(a.a[a.a.indexOf('--tools')+1],'image_to_video');assert.ok(a.ask.includes(path.join(dir,'start.png'))&&!a.ask.includes('My art'));
-    for(const [mode,why] of [['out',/sign in/],['plan',/SuperGrok/],['again',/before a second one/],['other',/other than making this/],['lost',/did not say where/]])await assert.rejects(go(mode),why);
+    assert.equal((await go('')).type,'png');let a=await asked();assert.equal(a.key,'');assert.equal(a.off,'1');assert.deepEqual(a.answers,['web-allow']);assert.match(a.texts[0],/16:9[\s\S]*a barrel$/);assert.doesNotMatch(a.a.join(' '),/always-approve|yolo|--allow/);
+    const asks=n=>new RegExp(a.matcher).test(n);assert.deepEqual(['GenerateImage','GetDynamicTools','GenerateVideo','GenerateImages','Generate','Shell',''].map(asks),[false,false,true,true,true,true,true]);
+    assert.equal((await go('',{kind:'video',seconds:10})).type,'mp4');a=await asked();assert.deepEqual(a.answers,['web-allow','web-allow']);assert.match(a.texts[0],/duration 10/);assert.ok(!asks('GenerateVideo'));
+    const first=path.join(dir,'My art.png');await writeFile(first,Buffer.from(PNG,'base64'));assert.equal((await go('start',{kind:'video',first})).type,'mp4');a=await asked();assert.deepEqual(a.answers,['web-allow','web-allow'],'the start picture may be read');assert.ok(a.texts[0].includes(path.join(dir,'start.png'))&&!a.texts[0].includes('My art'));
+    assert.equal((await go('nosy')).type,'png');a=await asked();assert.deepEqual(a.answers,['web-reject','web-reject','web-reject','web-reject','web-allow'],'anything else is refused, and Grok goes on');
+    for(const [mode,why] of [['out',/sign in/],['plan',/SuperGrok/],['again',/before a second one/],['quiet',/without asking/],['lost',/did not say where/],['talk',/I cannot draw that/],['key',/cost money/],['model',/another company/]]){await rm(path.join(dir,'asked.json'),{force:true});await assert.rejects(go(mode),why,mode);if(['key','model'].includes(mode))assert.equal((await asked().catch(()=>({texts:[]}))).texts.length,0,mode+' starts nothing');}
     const out=await temp();try{await assert.rejects(go('away',{cwd:out}),/could not read the file/);}finally{await rm(out,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
   }finally{await rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
-  assert.equal(grokEnv({XAI_API_KEY:'x',GROK_XAI_API_BASE_URL:'y'}).XAI_API_KEY,undefined);assert.ok(grokMediaArgs('f',['image_gen']).join(' ').includes('--deny MCPTool'));
+  assert.equal(grokEnv({XAI_API_KEY:'x',GROK_XAI_API_BASE_URL:'y'}).XAI_API_KEY,undefined);assert.match(grokMediaArgs('p.md').join(' '),/--deny MCPTool --deny Bash --disable-web-search agent/);
 });
 const FLOW={3:{class_type:'KSampler',inputs:{seed:5,positive:['6',0],negative:['7',0]}},7:{class_type:'CLIPTextEncode',inputs:{text:'blurry'}},6:{class_type:'CLIPTextEncode',inputs:{text:'a cat'},_meta:{title:'Words'}},9:{class_type:'SaveImage',inputs:{images:['3',0],filename_prefix:'x'}}};
 test('a ComfyUI workflow is read, and the words go in the right box',()=>{

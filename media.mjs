@@ -2,12 +2,13 @@
 // Codex and Grok Build use the person's own plan, never a key. ComfyUI is free and runs on this computer.
 import {spawn as launch} from 'node:child_process';
 import {createReadStream} from 'node:fs';
-import {copyFile,mkdir,open,realpath,rm,writeFile} from 'node:fs/promises';
+import {copyFile,mkdir,open,realpath,rm} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import {Readable} from 'node:stream';
 import {reason} from './failures.mjs';
+import {grokEnv as taskEnv,grokKit} from './grok.mjs';
 import {codexWindows,outOfUsage} from './limits.mjs';
 import {killTree} from './processes.mjs';
 import {grokKey} from './reviewers.mjs';
@@ -81,34 +82,51 @@ export async function codexPicture(exe,{cwd,prompt,shape='square',clear=false,si
 }
 
 // ---- Grok Build: its own picture and video tools, and nothing else. A video always starts from a picture.
-// Names checked against Grok Build 1.0.122. What is not allowed here is refused, because nobody can be asked.
-// Version 2 can keep its files elsewhere in its own folder and, by its guide, show other tool names. That part is untried.
-const GROK_NAMES={GenerateImage:'image_gen',GenerateVideo:'image_to_video'};
+// It speaks the same protocol as in tasks, because Grok Build 2 makes nothing in a run that cannot be asked. Its one question
+// about the picture or video is answered here, since the person already pressed Make. Everything else is refused.
+const GROK_NAMES={GenerateImage:'image_gen',GenerateVideo:'image_to_video',video_gen:'image_to_video',generate_video:'image_to_video'};
 const grokFile=e=>e.rawOutput?.path||JSON.stringify([e.rawOutput??'',e.content??'']).match(/(?:[A-Za-z]:(?:\\\\|\/)|\/)[^"\n]*?\.(?:png|jpe?g|webp|mp4)\b/i)?.[0].replace(/\\\\/g,'\\');
-export const grokEnv=env=>({...without(env,k=>grokKey(k)||/^GROK_CONFIG(?:_PATH)?$/.test(k)),GROK_DISABLE_API_KEY_AUTH:'1'});
-export const grokMediaArgs=(file,tools)=>['--prompt-file',file,'--verbatim','--output-format','streaming-json','--tools',tools.join(','),...tools.flatMap(t=>['--allow',t]),'--disallowed-tools','search_tool,use_tool','--deny','MCPTool','--max-turns','4','--no-subagents','--no-memory','--no-plan','--disable-web-search','--no-auto-update'];
+export const grokEnv=env=>({...taskEnv(without(env,grokKey),null),GROK_DISABLE_API_KEY_AUTH:'1'});
+export const grokMediaArgs=profile=>['--no-memory','--deny','MCPTool','--deny','Bash','--disable-web-search','agent','--no-leader','--agent-profile',profile,'stdio'];
 export async function grokMedia(exe,{cwd,kind,prompt,shape='wide',seconds=6,first=null,signal},{env=process.env,spawn=launch,stop=killTree,wait=25*60e3}={}){
-  const video=kind==='video',tools=!video?['image_gen']:first?['image_to_video']:['image_gen','image_to_video'],want=video?'image_to_video':'image_gen',ask=path.join(cwd,'ask.txt'),ratio=SHAPES[shape].ratio;let start='';
+  const video=kind==='video',tools=!video?['image_gen']:first?['image_to_video']:['image_gen','image_to_video'],want=video?'image_to_video':'image_gen',ratio=SHAPES[shape].ratio,NOT='Do not read any file or skill, and do nothing else. ';let start='';
   if(first){start=path.join(cwd,'start'+path.extname(first).toLowerCase());await copyFile(first,start);}
-  await writeFile(ask,!video?'Call the image_gen tool once with aspect_ratio "'+ratio+'" and the description below, word for word. Then stop.\n\n'+prompt
-    :(first?'':'First call the image_gen tool once with aspect_ratio "'+ratio+'" to make the first frame of the video described below. Then c')+(first?'C':'')+'all the image_to_video tool once with '+(first?'image "'+start+'"':'that image')+', duration '+seconds+', and the description below as the motion. Then stop. Never try a tool twice.\n\n'+prompt);
-  const child=spawn(exe,grokMediaArgs(ask,tools),{cwd,env:grokEnv(env),windowsHide:true,stdio:['ignore','pipe','pipe'],shell:false}),calls=new Map(),used={};let noise='',buffer='',why='',finish,failed;
+  const ask=!video?'Make one picture with your image tool (image_gen, also called GenerateImage), aspect ratio "'+ratio+'", from the description below, word for word. '+NOT+'Then stop.\n\n'+prompt
+    :(first?'':'First make one picture with your image tool (image_gen, also called GenerateImage), aspect ratio "'+ratio+'", as the first frame of the video described below. Then m')+(first?'M':'')+'ake one video with your video tool (image_to_video, also called GenerateVideo) from '+(first?'the picture "'+start+'"':'that picture')+', duration '+seconds+', with the description below as the motion. '+NOT+'Never try a tool twice. Then stop.\n\n'+prompt;
+  const {plugin,profile}=await grokKit(path.join(cwd,'grok-kit'),null,false,false,{tools,unasked:['GenerateImage',...(video?['GenerateVideo']:[])]});
+  const child=spawn(exe,grokMediaArgs(profile),{cwd,env:grokEnv(env),windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false}),calls=new Map(),used={},asked=new Set();let noise='',why='',words='',live=false,refused=false,finish,failed;
   const made=new Promise((r,j)=>{finish=r;failed=j;});void made.catch(()=>{});
-  child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);});child.stdout.setEncoding('utf8');
-  const read=l=>{
-    let e;try{e=JSON.parse(l);}catch{return;}
-    if(e.type==='tool_call'){const name=GROK_NAMES[e.toolName]||e.toolName;calls.set(e.toolCallId,name);used[name]=(used[name]||0)+1;if(!tools.includes(name))failed(fail('Grok tried something other than making this, so it was stopped.'));else if(used[name]>1)failed(fail('Grok’s first try did not work, so it was stopped before a second one'+(why?'. '+why:'.')));}
-    if(e.type==='tool_call_update'){
-      const name=calls.get(e.toolCallId),text=(Array.isArray(e.content)?e.content:[]).map(c=>c?.content?.text).filter(t=>typeof t==='string').join(' ');
-      if(e.status==='completed'&&name===want){const at=grokFile(e);if(at)finish(at);else failed(fail('Grok made it, but did not say where. Look in the .grok folder in your user folder.'));}
-      if(e.status==='failed')why=/SuperGrok|free or X Basic/i.test(text)?'Your Grok plan does not include this. It needs SuperGrok or another plan with pictures and video.':reason('Grok',text)||'Grok said: '+text.replace(/\s+/g,' ').slice(0,240);
-    }
-    if(e.type==='error')failed(fail(reason('Grok',e.message)||'Grok stopped before this was done.'));
-    if(e.type==='end')failed(fail(why||'Grok made nothing. Try other words. Some requests are refused.'));
+  child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);});
+  const nameOf=c=>{const n=c?._meta?.['x.ai/tool']?.name;return n?GROK_NAMES[n]||n:'';};
+  const update=e=>{
+    if(!live||!e)return;if(e.sessionUpdate==='agent_message_chunk'&&typeof e.content?.text==='string')words=(words+e.content.text).slice(-600);
+    if(!/^tool_call/.test(e.sessionUpdate))return;
+    const name=nameOf(e)||calls.get(e.toolCallId)||'';
+    if(name&&!calls.has(e.toolCallId)){calls.set(e.toolCallId,name);if(tools.includes(name)){used[name]=(used[name]||0)+1;if(used[name]>1)return failed(fail('Grok’s first try did not work, so it was stopped before a second one'+(why?'. '+why:'.')));}}
+    const text=(Array.isArray(e.content)?e.content:[]).map(c=>c?.content?.text).filter(t=>typeof t==='string').join(' ');
+    if(e.status==='completed'&&name===want){const at=grokFile(e);if(at)finish(at);else failed(fail('Grok made it, but did not say where. Look in the .grok folder in your user folder.'));}
+    else if(e.status==='completed'&&name!=='search_tool'&&!tools.includes(name)&&!asked.has(e.toolCallId))failed(fail('Grok did something other than making this without asking, so it was stopped.'));
+    if(e.status==='failed'&&tools.includes(name))why=/SuperGrok|free or X Basic/i.test(text)?'Your Grok plan does not include this. It needs SuperGrok or another plan with pictures and video.':reason('Grok',text)||(text.trim()?'Grok said: '+text.replace(/\s+/g,' ').slice(0,240):'');
   };
-  child.stdout.on('data',s=>{buffer+=s;let i;while((i=buffer.indexOf('\n'))>=0){read(buffer.slice(0,i));buffer=buffer.slice(i+1);}if(buffer.length>32*1024*1024)failed(fail('Grok sent more than the app can read.'));});
-  child.once('close',()=>failed(fail(/not signed in/i.test(noise)?'Grok needs you to sign in first. Open Settings, then Agents.':reason('Grok',noise)||why||'Grok stopped before this was done. If this happens every time, update it.')));child.once('error',()=>failed(fail('Grok could not start.')));
-  const abort=()=>failed(fail('You stopped this. It may still count toward your plan.'));signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();const clock=setTimeout(()=>failed(fail('Grok took too long, so it was stopped.')),wait);
+  // The question may hold no more than a title, so the step it belongs to says what it is about.
+  const permission=p=>{
+    const call=p.toolCall||{},name=calls.get(call.toolCallId)||nameOf(call),own=nameOf(call),pick=k=>(p.options||[]).find(o=>o.kind===k)?.optionId,once=pick('allow_once'),file=call.rawInput?.target_file;
+    const ok=!asked.has(call.toolCallId)&&(tools.includes(name)&&(!own||own===name)&&!['edit','execute','delete','move'].includes(call.kind)||!!start&&own==='read_file'&&typeof file==='string'&&path.resolve(cwd,file)===start);
+    if(ok&&once){asked.add(call.toolCallId);return {outcome:{outcome:'selected',optionId:once}};}
+    refused=true;const no=pick('reject_once');return {outcome:no?{outcome:'selected',optionId:no}:{outcome:'cancelled'}};
+  };
+  const line=talk(child,{name:'Grok',tell:(m,p)=>{if(m==='session/update')update(p.update);},asked:(m,p)=>{if(m!=='session/request_permission')throw Error();return permission(p);}});
+  const abort=()=>failed(fail('You stopped this.'+(live?' It may still count toward your plan.':'')));signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();const clock=setTimeout(()=>failed(fail('Grok took too long, so it was stopped.')),wait);
+  const go=async()=>{
+    const hello=await line.ask('initialize',{protocolVersion:1,clientInfo:{name:'blockdevstudio',version:'1'},clientCapabilities:{}});
+    if(hello._meta?.defaultAuthMethodId==='xai.api_key')throw fail('Grok Build is signed in with a key, which can cost money per use. Sign in with your Grok or Cursor account instead.');
+    const {sessionId,models}=await line.ask('session/new',{cwd,mcpServers:[],_meta:{pluginDirs:[plugin]}}),model=models?.currentModelId;
+    if(model&&!/^(?:grok|composer)(?:$|[-_.\d])/i.test(model))throw fail('Grok Build would use the model '+model+' from another company, which can cost money on top of your plan. Choose a Grok model in Grok Build first.');
+    if(signal.aborted)return;live=true;let text=ask;
+    for(let turn=0;turn<3;turn++){refused=false;await line.ask('session/prompt',{sessionId,prompt:[{type:'text',text}]});if(!refused||why||Object.keys(used).length)break;text='That step was not allowed. Go on without it, and make only what was asked for.';}
+    throw fail(why||(words.trim()?'Grok made nothing. It said: '+words.trim().replace(/\s+/g,' ').slice(-240):'Grok made nothing. Try other words. Some requests are refused.'));
+  };
+  go().catch(e=>failed(e.status?e:fail(e.code===-32000||/not signed in/i.test(noise)?'Grok needs you to sign in first. Open Settings, then Agents.':reason('Grok',e.message)||reason('Grok',noise)||why||'Grok stopped before this was done. If this happens every time, update it.')));
   try{
     const file=await ownFile(await made,env.GROK_HOME||path.join(os.homedir(),'.grok'),video?['mp4']:['png','jpg','webp']);
     if(!file)throw fail('Grok made it, but the app could not read the file. Look in the .grok folder in your user folder.');return file;

@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, `README.md` is the short introduction, and `docs/PAGES.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: December 30, 2026, for version 0.10.2._
+_Last updated: December 30, 2026, for version 0.10.3._
 
 ## What it is
 
@@ -93,7 +93,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Gemini, Grok Build and Cursor in their own windows, with real sessions on Windows. Their file names and fields were checked against a real PC (agy 1.6.6, grok 2.0.25), the page itself only with made-up sessions.
 - Tasks with Grok Build 2: reading, a follow-up, an edit, a refused command, the web settings and `grok usage --json` were tried on Block's PC with 2.0.25 on December 30, 2026. Not tried there: other models, helpers that a person allowed, pictures handed to a task, and repairing or checking a pull request.
 - Making images with Codex on a real account. The real program (0.180.0) was run on Linux against a pretend service.
-- **Images and video with Grok do not work with Grok Build 2.** A run without a person refuses the picture tool there ("cannot ask for approval"), and no `--allow` rule names it. Seen on Block's PC with 2.0.25; nothing was made or paid. The way forward is `agent stdio`, where the app can answer the question.
+- Making video with Grok, and pictures in more than one shape or two at once. A script on Block's PC made one picture with Grok Build 2.0.25 the way the app now does it. Whether Grok asks before a video the same way is not known.
 - Goose, OpenCode, Qwen Code and Aider: web pages, added files and shared notes with a real model. Reading, changing files, a yes and a no to a command, answering a question and stopping were tried on Windows with qwen3.5:9b.
 - A real ComfyUI. Only a stand-in was used.
 - Playing a TikTok video on the Research page. On a real PC the player only showed TikTok’s own cover, as it does on TikTok’s site there. Steam and YouTube work with the real sites, except that finding a channel by its @ address was added after that.
@@ -124,7 +124,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Copilot names a connector only in the first message about a step. Its own settings can hold a connector the project brought along, so `acp.mjs` lists the allowed ones by name.
 - A website tool is a native view above the page, so nothing on the page can cover it. The Tools page hides it while a dialog is open, and `desktop/tools.mjs` shows it only while the window is at `/tools`. It cannot open inside a frame or a panel.
 - A website tool saves through a normal download because direct file access is switched off for it (`FileSystemAccessLocal`). With it on, files would skip the library.
-- Grok Build refuses a tool in a run without a person unless `--allow` names it, and the name there is the tool's own (`image_gen`, not `GenerateImage`). Its results carry a watermark that may not be removed.
+- Grok Build 2 makes no picture or video in a run without a person, and no `--allow` rule names those tools. So `media.mjs` talks to it through `agent stdio` too. The hook must leave out `GenerateImage` and `GenerateVideo`, because they fail when a hook asks, and `--deny Edit` forbids them as well. Grok then asks by itself, with only a title, so the app finds the step by its id. Results carry a watermark that may not be removed.
 - Codex offers its picture tool only with a ChatGPT sign-in, never with a key, and goes on with bought credits when the plan is used up. `media.mjs` checks both before it starts.
 - A notification goes through `tell()` in `server.mjs` with a kind from `notices.mjs`. The page it opens must listen for `hashchange`, or a press does nothing when that page is already open.
 - `harmless.mjs` finds commands that never need a question: chains that only look, and deletes of link-free things inside the agent’s own copy. It lets through only what Bash and PowerShell read the same way, so anything odd still asks. It never applies to `cmd`, to a connection to the internet, or to Git started in a folder below the copy, where another repository’s settings could name a program.
