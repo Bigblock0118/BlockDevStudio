@@ -93,7 +93,8 @@ function keepPlace(){try{writeFileSync(placeFile,JSON.stringify({...placeKept(wi
 async function start(){
   menu();session.defaultSession.setPermissionRequestHandler((_,__,done)=>done(false));session.defaultSession.setPermissionCheckHandler(()=>false);
   await firstStart();mkdirSync(dataDir,{recursive:true});
-  const port=await free(4317)||await free(0);await startServer(port);origin='http://127.0.0.1:'+port;
+  const port=await free(app.isPackaged?4317:4318)||await free(0); // What pages remember is kept per port, so a copy run from source leaves the installed app its own.
+  await startServer(port);origin='http://127.0.0.1:'+port;
   const {maximized,...size}=placed();win=new BrowserWindow({...size,minWidth:420,minHeight:500,show:false,backgroundColor:paint(),title:'BlockDevStudio',icon:path.join(root,'desktop','icon.png'),webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false}});
   asked=size;came=win.getNormalBounds();win.once('ready-to-show',()=>{if(maximized)win.maximize();win.show();if(!maximized)came=win.getNormalBounds();});win.on('close',keepPlace);win.on('focus',()=>win.flashFrame(false));
   win.on('close',e=>{

@@ -68,7 +68,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 ## Not tested yet
 
 - The Chat page with real agents, above all going on with a finished task in the same session, and on Windows. Only a stand-in for Claude was used.
-- The secretary passing work on with a real model. Only a stand-in was used, so how well a small local model fills in the steps is not known.
+- The one chat with the real Claude, above all writing on in a finished thread. Local models and Goose were tried there on Windows, and so were the secretary passing work on, moving rooms and the task box.
 - Repairing and merging pull requests on the real GitHub with a real agent. Only reading the list was tried there. Conflicts, repairs and merges were tried with real Git and a stand-in for GitHub and the agent.
 - Ollama on a real second computer, its firewall steps, and downloading a model onto it. Only a stand-in was used, on one computer.
 - A full update from one installed version to the next through the button.

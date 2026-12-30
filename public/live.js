@@ -194,13 +194,19 @@ function usage(){
 function times(){for(const x of document.querySelectorAll('.time'))x.textContent=x.dataset.start?clock((x.dataset.end?Date.parse(x.dataset.end):Date.now())-Date.parse(x.dataset.start)):'';}
 const press=(on,off,fn)=>{$(on).onclick=()=>{$(on).setAttribute('aria-pressed','true');$(off).setAttribute('aria-pressed','false');fn();usage();};};
 press('by-provider','by-project',()=>group='provider');press('by-project','by-provider',()=>group='project');press('day','week',()=>days=1);press('week','day',()=>days=7);
-// Name tags move with their people, and one is lifted when two would cover each other.
+// Name tags move with their people. In a full room some names show only when you point at the person, so that none covers another one or the name of the room.
+let boards={at:0,list:[]};
 function spread(){
-  const box=$('stage'),w=box.clientWidth,h=box.clientHeight,put=[];
-  for(const [id,tag] of [...tags].sort((a,b)=>!!STAFF[a[0]]-!!STAFF[b[0]])){const at=building.at(id);if(!at)continue;const text=tag.textContent;if(tag.sizeOf!==text){tag.sizeOf=text;tag.wide=tag.offsetWidth;}
+  const box=$('stage'),w=box.clientWidth,h=box.clientHeight,now=performance.now();
+  if(now-boards.at>700){const o=box.getBoundingClientRect();boards={at:now,list:[...box.querySelectorAll('.sign')].map(s=>s.getBoundingClientRect()).filter(r=>r.width).map(r=>({x:r.left-o.left+r.width/2,y:r.bottom-o.top,w:r.width}))};}
+  const put=[...boards.list],first=(id,tag)=>tag.classList.contains('on')||tag.classList.contains('out')?0:STAFF[id]?2:1;
+  for(const [id,tag] of [...tags].sort((a,b)=>first(...a)-first(...b))){const at=building.at(id);if(!at)continue;const text=tag.textContent;if(tag.sizeOf!==text){tag.sizeOf=text;tag.classList.remove('tight');tag.wide=tag.offsetWidth;}
     let x=at.left*w/100,y=at.top*h/100;
     // A tag that would cover another one first moves a little to the side, then up.
-    if(!tag.classList.contains('sub')){const hits=(a,b)=>put.some(o=>Math.abs(o.x-a)<(o.w+tag.wide)/2+1&&Math.abs(o.y-b)<21),spot=[0,1,2,3].flatMap(n=>[0,8,-8,15,-15].map(d=>[x+d,y-n*22])).find(([a,b])=>!hits(a,b));if(spot)[x,y]=spot;put.push({x,y,w:tag.wide});}
+    if(!tag.classList.contains('sub')){
+      const free=(a,b,wide)=>!put.some(o=>Math.abs(o.x-a)<(o.w+wide)/2+1&&Math.abs(o.y-b)<21),spots=[0,1,2].flatMap(n=>[0,8,-8,15,-15].map(d=>[x+d,y-n*22])),spot=spots.find(([a,b])=>free(a,b,tag.wide));
+      if(!spot)tag.full=now;const tight=!!first(id,tag)&&now-(tag.full??-1e9)<1200;tag.classList.toggle('tight',tight); // It waits a moment before it comes back, so that it does not flicker.
+      if(!tight){if(spot)[x,y]=spot;put.push({x,y,w:tag.wide});}}
     tag.style.left=x+'px';tag.style.top=y+'px';}
 }
 let last=performance.now();
