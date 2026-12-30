@@ -99,8 +99,9 @@ export function moveBoard(from,to,me,{copy,now=Date.now()}={}){
 }
 export const boardPlace=(vault,name)=>({root:vault,rel:PROJECTS+'/'+name+'/Board'});
 
-// ---- Who is around. Each computer says so once a minute in a small file of its own.
-export const BEAT=60e3,AROUND=4*60e3;
+// ---- Who is around. Each computer says so in a small file of its own: when something changed, and otherwise every five minutes,
+// because a sync program may keep an old copy each time the file is written.
+export const BEAT=60e3,QUIET=5*60e3,AROUND=12*60e3;
 const TEAM=EVERYONE+'/Team',short=(v,n)=>typeof v==='string'?v.replace(/\s+/g,' ').trim().slice(0,n):'',names=v=>(Array.isArray(v)?v:[]).filter(x=>typeof x==='string'&&x&&x.length<=400).slice(0,200);
 export async function beat(vault,me,{work=[],edits=[],off=false}={},now=Date.now()){
   if(!await there(vault))return;await put(await folder(vault,TEAM),me.id+'.json',JSON.stringify({v:1,name:me.name,at:new Date(now).toISOString(),off,work,edits}));

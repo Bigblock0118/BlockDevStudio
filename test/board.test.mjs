@@ -50,7 +50,7 @@ test('who is online follows this computer’s clock, not the other one',async()=
     await beat(root,kyle,{work:[{card:'',agent:'claude',title:'Terrain',project:'Game',state:'running',files:['a.gd',7]}],edits:[{project:'Game',files:['b.gd']}]},t-3600e3);
     let [k]=await readTeam(root,t);assert.equal(k.online,false);assert.deepEqual(k.work[0].files,['a.gd']);
     await beat(root,kyle,{},t-3600e3+60e3);[k]=await readTeam(root,t+60e3);assert.equal(k.online,true,'a clock an hour behind still counts as here');
-    [k]=await readTeam(root,t+10*60e3);assert.equal(k.online,false);await beat(root,kyle,{off:true},t+11*60e3);[k]=await readTeam(root,t+11*60e3);assert.equal(k.online,false);
+    [k]=await readTeam(root,t+20*60e3);assert.equal(k.online,false);await beat(root,kyle,{off:true},t+21*60e3);[k]=await readTeam(root,t+21*60e3);assert.equal(k.online,false);
     await beat(path.join(root,'gone'),kyle);assert.deepEqual(await readTeam(path.join(root,'gone')),[]);
   }finally{await clear(root);}
 });

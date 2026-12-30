@@ -30,7 +30,7 @@ import {backUp,checkUpdate,fetchUpdate} from './updates.mjs';
 import {createMeshy} from './meshy.mjs';
 import {badName,keepNote,layOut,logBuild,notesFor,shareProject} from './hub.mjs';
 import {checkFolder,saveBuild,saved} from './testfolder.mjs';
-import {BEAT,beat,boardPlace,loose,moveBoard,newId,overlaps,readBoard,readPrs,readTeam,saveCard,teamFile} from './board.mjs';
+import {BEAT,QUIET,beat,boardPlace,loose,moveBoard,newId,overlaps,readBoard,readPrs,readTeam,saveCard,teamFile} from './board.mjs';
 import {draftPr,gameFile,ghApi,makeBranch,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
 import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
 import {canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
@@ -174,13 +174,14 @@ function localWork(p){
   })()};localReads.set(p.id,read);return read.result;
 }
 const atWork=t=>['running','cancelling','waiting','answered','review'].includes(t.status)||t.status==='queued'&&!!t.go;
+let told={at:0,said:''};
 async function sayAround(){
   const v=hub(),me=state.me;if(!v||!me)return;
   try{
-    if(!settings().around){if(me.told){await beat(v.path,me,{off:true});delete me.told;await save();}return;}
+    if(!settings().around){if(me.told){told={at:0,said:''};await beat(v.path,me,{off:true});delete me.told;await save();}return;}
     const shared=state.projects.filter(p=>p.notes),work=[],edits=[];
     for(const p of shared){const l=await localWork(p);if(l.edits.length)edits.push({project:p.notes,files:l.edits});for(const t of state.tasks.filter(t=>t.projectId===p.id&&atWork(t)).slice(0,20))work.push({card:t.card||'',agent:t.provider,title:t.title,project:p.notes,state:t.status,files:l.work.get(t.id)||[]});}
-    if(!settings().around)return;await beat(v.path,me,{work:work.slice(0,20),edits});if(!me.told){me.told=true;await save();}
+    const said=JSON.stringify([v.path,me.name,work,edits]);if(!settings().around||said===told.said&&Date.now()-told.at<QUIET-5e3)return;await beat(v.path,me,{work:work.slice(0,20),edits});told={at:Date.now(),said};if(!me.told){me.told=true;await save();}
   }catch{} // The vault's drive may be away. The next minute tries again.
 }
 setInterval(()=>{if(ready)void sayAround();},BEAT).unref();
