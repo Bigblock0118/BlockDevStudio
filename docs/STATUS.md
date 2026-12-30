@@ -50,13 +50,20 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Saving a build with the button on the page, and syncing it to a second computer.
 - Opening Godot from the app, and making a real Meshy model.
 
+## What agents cannot do from the app yet
+
+- Claude: run commands, or use skills, plugins, connectors, the web or subagents.
+- Gemini and Copilot: change files or run commands.
+- Everyone: work at the same time as another agent, or get a picture with a message.
+
 ## Next
 
 1. Tasks for Grok Build, which includes Cursor's agent.
-2. Let an agent use add-ons that a person picked for a task.
+2. Let an agent use add-ons that a person picked for a task, and let Claude run a project's tests.
 3. Several agents at once.
-4. Make images, audio and video with connected tools, with the cost shown first.
-5. A shared task board, and handoffs from a co-developer in the building.
+4. Pictures in messages, and file changes for Gemini and Copilot.
+5. Make images, audio and video with connected tools, with the cost shown first.
+6. A shared task board, and handoffs from a co-developer in the building.
 
 ## Traps
 

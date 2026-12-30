@@ -64,7 +64,7 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 - **Connectors**: searches the public MCP registry when you press Search, and sends only your words. Anyone can list a connector there, so check the maker. A line to paste appears only when the address is plain and needs no key.
 - **Models**: downloads a model into Ollama on this computer after you confirm. Cloud models are refused.
 
-Claude tasks started here still run without plugins and connectors.
+Claude tasks started here still run without plugins and connectors. They also do not load `CLAUDE.md` by themselves, so each task tells Claude to read `CLAUDE.md` and `AGENTS.md` first.
 
 ## Letting an agent change files
 Turn on **Let it change files** on the home page before you start a Claude or Codex task. It is off for every new task.

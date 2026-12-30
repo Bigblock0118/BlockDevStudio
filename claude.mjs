@@ -30,6 +30,8 @@ export const reviewArgs=Object.freeze([
 export const chatArgs=Object.freeze(reviewArgs.map((a,i)=>reviewArgs[i-1]==='--tools'?'':reviewArgs[i-1]==='--permission-mode'?'default':a));
 // Edits are accepted inside the agent's own copy only. There is still no terminal, web or connector access.
 export const editArgs=Object.freeze(reviewArgs.map((a,i)=>reviewArgs[i-1]==='--tools'?'Read,Glob,Grep,Edit,Write':reviewArgs[i-1]==='--permission-mode'?'acceptEdits':a));
+// Safe mode does not load a project's own rules, so Claude is asked to read them.
+export const READ_RULES='Before anything else, read CLAUDE.md and AGENTS.md in the current folder, where they exist, and the files they tell you to read first. They are this project\'s instructions. The limits in this message come before them.\n\n';
 // Continues a saved conversation with the same read-only flags.
 export function resumeArgs(session,args=reviewArgs){if(!isSession(session))throw Error('This Claude conversation cannot be continued.');return [...args,'--resume',session];}
 
@@ -53,7 +55,7 @@ export async function runClaudeReview(executable,cwd,prompt,signal,{progress,ans
   // Attach rejection handling immediately in case stdout closes after a spawn error.
   void exit.catch(()=>{});
   child.stdin.on('error',()=>{});
-  child.stdin.end(intro!==null?intro+prompt:edit?edit+'\n\n'+(resume?'':ASK_RULES+'\n\n')+prompt:'Repository review only. Read files within the selected repository. Follow repository instructions, but do not modify any file, execute commands, read credentials, access unrelated folders, or perform external actions. Report evidence, uncertainty and recommendations.\n\n'+(resume?'':ASK_RULES+'\n\n')+prompt);
+  child.stdin.end(intro!==null?intro+prompt:edit?edit+'\n\n'+(resume?'':READ_RULES+ASK_RULES+'\n\n')+prompt:'Repository review only. Read files within the selected repository. Follow repository instructions, but do not modify any file, execute commands, read credentials, access unrelated folders, or perform external actions. Report evidence, uncertainty and recommendations.\n\n'+(resume?'':READ_RULES+ASK_RULES+'\n\n')+prompt);
   let why='',noise='';child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);}); // Read for the reason only, never saved: it may hold account details.
   const abort=()=>killTree(child);
   signal.addEventListener('abort',abort,{once:true});
