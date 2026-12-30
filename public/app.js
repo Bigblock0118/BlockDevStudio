@@ -45,10 +45,11 @@ let needs='';
 function draft(){let d=null;try{d=JSON.parse(sessionStorage.getItem('draft'));sessionStorage.removeItem('draft');}catch{}if(!d||typeof d.text!=='string')return;$('prompt').value=d.text;$('prompt').rows=9;const p=state.projects.find(p=>p.name.toLowerCase()===String(d.project).toLowerCase());needs=p||!d.project?'':String(d.project).slice(0,80);if(p)$('project').value=p.id;$('edit').checked=d.edit===true;picks();$('prompt').focus();$('prompt').setSelectionRange(0,0);}
 // Model and effort for this one task. They start at what is set for the agent.
 const levels={none:'None',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',persistent:'Persistent',max:'Maximum',ultra:'Ultra'};let tuned='';
+const modelNow=()=>($('model-name').hidden?$('model').value:$('model-name').value.trim());
 function tune(who){
-  const a=agents?.find(a=>a.provider===who),k=a?.offered,show=!!k&&(k.models.length>0||k.efforts.length>0&&!k.effortNeedsModel);$('tune').hidden=!show;if(!show){tuned='';return;}
-  const key=JSON.stringify([who,k,a.now]);if(key!==tuned){tuned=key;$('model').replaceChildren(new Option(a.now.model?'As in Settings ('+(k.models.find(m=>m.id===a.now.model)?.name||a.now.model)+')':'As in Settings',''),...k.models.map(m=>new Option(m.name,m.id)));$('model').parentNode.hidden=!k.models.length;$('effort').value='';}
-  const m=$('model').value,was=$('effort').value,list=k.models.find(x=>x.id===(m||a.now.model))?.efforts||k.efforts;$('effort').replaceChildren(new Option(m?'The model’s own standard':a.now.effort?'As in Settings ('+(levels[a.now.effort]||a.now.effort)+')':'As in Settings',''),...list.map(e=>new Option(levels[e]||e,e)));$('effort').value=list.includes(was)?was:'';
+  const a=agents?.find(a=>a.provider===who),k=a?.offered,show=!!k&&(k.models.length>0||k.typed||k.efforts.length>0);$('tune').hidden=!show;if(!show){tuned='';return;}
+  const key=JSON.stringify([who,k,a.now]);if(key!==tuned){tuned=key;$('model').replaceChildren(new Option(a.now.model?'As in Settings ('+(k.models.find(m=>m.id===a.now.model)?.name||a.now.model)+')':'As in Settings',''),...k.models.map(m=>new Option(m.name,m.id)));$('model').hidden=!!k.typed;$('model-name').hidden=!k.typed;$('model-name').value='';$('model-name').placeholder=a.now.model?'As in Settings ('+a.now.model+')':'As in Settings';$('model').parentNode.hidden=!k.models.length&&!k.typed;$('effort').value='';}
+  const m=modelNow(),was=$('effort').value,list=k.effortNeedsModel&&!m&&!a.now.model?[]:k.models.find(x=>x.id===(m||a.now.model))?.efforts||k.efforts;$('effort').parentNode.hidden=!list.length;$('effort').replaceChildren(new Option(m?'The model’s own standard':a.now.effort?'As in Settings ('+(levels[a.now.effort]||a.now.effort)+')':'As in Settings',''),...list.map(e=>new Option(levels[e]||e,e)));$('effort').value=list.includes(was)?was:'';
   const say=[k.models.find(x=>x.id===(m||a.now.model))?.name||m||a.now.model,$('effort').value?levels[$('effort').value]||$('effort').value:!m&&a.now.effort?levels[a.now.effort]||a.now.effort:''].filter(Boolean);$('tune').querySelector('summary').textContent='Model and effort: '+(say.length?say.join(', '):'standard');
 }
 const saved=k=>{try{return localStorage.getItem(k)||'';}catch{return '';}},store=(k,v)=>{try{localStorage.setItem(k,v);}catch{}};
@@ -69,7 +70,7 @@ function picks(){
 async function add(start){
   const text=$('prompt').value.trim();if(!text){$('prompt').focus();return;}const [provider,model]=$('agent').value.split('|'),line=text.split('\n')[0].trim(),title=line.length>90?line.slice(0,88).replace(/\s+\S*$/,'')+'…':line;say('');
   for(const b of $('buttons').children)b.disabled=true;
-  try{const t=await api('/api/tasks',{title,prompt:text,projectId:$('project').value||null,provider,model,edit:$('edit').checked&&canEdit(provider),...(!$('tune').hidden&&($('model').value||$('effort').value)?{use:{model:$('model').value,effort:$('effort').value}}:{})});tuned='';$('prompt').value='';$('edit').checked=false;if(start)await api('/api/tasks/'+t.id+'/run',{confirm:true});}catch(e){say(e.message);}
+  try{const t=await api('/api/tasks',{title,prompt:text,projectId:$('project').value||null,provider,model,edit:$('edit').checked&&canEdit(provider),...(!$('tune').hidden&&(modelNow()||$('effort').value)?{use:{model:modelNow(),effort:$('effort').value}}:{})});tuned='';$('prompt').value='';$('edit').checked=false;if(start)await api('/api/tasks/'+t.id+'/run',{confirm:true});}catch(e){say(e.message);}
   await load().catch(()=>{});picks();
 }
 const remove=t=>{if(confirm('Delete “'+t.title+'” and its answer?'))return act(t,'delete');};
@@ -100,7 +101,7 @@ function plans(){
 async function load(){const d=await api('/api/state'),now=JSON.stringify(d)+Math.floor(Date.now()/6e4);if(now===was)return;was=now;state=d.state;active=d.active;activity=d.activity;render();}
 async function status(){if(!programs)programs=await api('/api/tools').catch(()=>null);await Promise.all(state.projects.map(async p=>{try{git.set(p.id,await api('/api/project-status?id='+encodeURIComponent(p.id)));}catch{}}));render();}
 $('task-form').onsubmit=e=>{e.preventDefault();add(true);};$('later').onclick=()=>add(false);$('prompt').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('task-form').requestSubmit();}};
-$('project').onchange=()=>{needs='';store('project',$('project').value);picks();};$('edit').onchange=picks;$('model').onchange=$('effort').onchange=picks;$('agent').onchange=()=>{store('agent',$('agent').value);picks();};
+$('project').onchange=()=>{needs='';store('project',$('project').value);picks();};$('edit').onchange=picks;$('model').onchange=$('effort').onchange=$('model-name').oninput=picks;$('agent').onchange=()=>{store('agent',$('agent').value);picks();};
 $('clear').onclick=async()=>{for(const t of [...failed])if(!await act(t,'dismiss'))break;};$('more').onclick=()=>{many+=20;render();};$('d-close').onclick=()=>$('detail').close();$('detail').onclose=()=>{opened='';};$('detail').onclick=e=>{if(e.target===$('detail'))$('detail').close();};
 (async()=>{
   let lost=false;const poll=async()=>{try{await load();if(lost){lost=false;say('');}}catch{lost=true;say('BlockDevStudio is not responding. Check that it is still running.');}setTimeout(poll,1500);};await poll();draft();const direct=()=>{const id=location.hash.slice(1);if(state.tasks.some(t=>t.id===id))open(id);};direct();addEventListener('hashchange',direct);

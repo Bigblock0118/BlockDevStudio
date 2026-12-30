@@ -70,7 +70,7 @@ function agents(){
     if(a.state!=='ready'&&a.docs){const l=el('a','','Official instructions');l.href=a.docs;l.target='_blank';l.rel='noopener noreferrer';row.append(l);}
     const own=controlsFor(a);if(controls?.now[a.id]?.off)card.className='agent';
     [...row.children].forEach((x,i)=>x.dataset.key='s'+a.id+i);
-    card.append(face,el('b','',a.name),el('span','st',waitingFor===a.id&&!['ready','unchecked'].includes(a.state)?'Waiting for the terminal':says[a.state]),el('p','',text));if(row.children.length)card.append(row);if(own)card.append(own);return card;}));
+    card.append(face,el('b','',a.name),el('span','st',waitingFor===a.id&&!['ready','unchecked','found'].includes(a.state)?'Waiting for the terminal':says[a.state]),el('p','',text));if(row.children.length)card.append(row);if(own)card.append(own);return card;}));
   if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus({preventScroll:true});
 }
 // ---- The person's own settings for each agent.

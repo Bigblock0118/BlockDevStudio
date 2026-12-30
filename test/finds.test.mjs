@@ -42,7 +42,7 @@ test('model downloads report progress, refuse odd names and stop when asked',asy
 test('notes in a Reference folder are for people, not agents',async()=>{
   const root=await mkdtemp(path.join(os.tmpdir(),'forge-ref-'));
   try{
-    await mkdir(path.join(root,'Everyone'),{recursive:true});await mkdir(path.join(root,'Projects/Game/Reference/Old'),{recursive:true});await writeFile(path.join(root,'Everyone/Rules.md'),'Rules');await writeFile(path.join(root,'Projects/Game/Start here.md'),'Go');await writeFile(path.join(root,'Projects/Game/Reference/Old/Rights.md'),'Long page');
+    await mkdir(path.join(root,'Everyone'),{recursive:true});await mkdir(path.join(root,'Projects/Game/Reference/Old'),{recursive:true});await writeFile(path.join(root,'Everyone/Rules.md'),'Rules');await mkdir(path.join(root,'Projects/Reference/Reference'),{recursive:true});await writeFile(path.join(root,'Projects/Reference/Start here.md'),'Named so');await writeFile(path.join(root,'Projects/Reference/Reference/Old.md'),'Old');assert.deepEqual((await notesFor(root,'Reference','x')).given.sort(),['Everyone/Rules.md','Projects/Reference/Start here.md']);await writeFile(path.join(root,'Projects/Game/Start here.md'),'Go');await writeFile(path.join(root,'Projects/Game/Reference/Old/Rights.md'),'Long page');
     const r=await notesFor(root,'Game','rights page');assert.deepEqual(r.given.sort(),['Everyone/Rules.md','Projects/Game/Start here.md']);assert.deepEqual(r.left,[]);assert.doesNotMatch(r.text,/Long page/);
   }finally{await rm(root,{recursive:true,force:true});}
 });

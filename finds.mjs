@@ -1,4 +1,4 @@
-import {readFile,statfs} from 'node:fs/promises';
+import {open,readFile,statfs} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {OLLAMA} from './providers.mjs';
@@ -41,9 +41,16 @@ export async function findConnectors(q,{get=fetch}={}){
 export const goodModel=n=>typeof n==='string'&&n.length<=120&&/^[a-z0-9][\w.-]*(\/[a-z0-9][\w.-]*)?(:[\w][\w.-]*)?$/i.test(n)&&!/cloud|remote/i.test(n);
 // The folder for models can be set inside Ollama, and then only its own log names it. Nothing else is read from the log.
 export function modelFolder(log){const all=[...String(log).matchAll(/OLLAMA_MODELS:(.+?) OLLAMA_[A-Z_]+:/g)].at(-1)?.[1];return all?all.replaceAll('\\\\','\\'):'';}
+// Ollama writes its settings each time it starts, so only the end and the beginning of the log are read, and the answer is kept a while.
+const PART=1024*1024;let logged=null;
+async function loggedFolder(file){
+  if(logged?.file===file&&Date.now()-logged.at<60000)return logged.dir;let dir='',f;
+  try{f=await open(file,'r');const {size}=await f.stat(),read=async at=>{const b=Buffer.alloc(Math.min(PART,size)),{bytesRead}=await f.read(b,0,b.length,at);return b.toString('utf8',0,bytesRead);};dir=modelFolder(await read(Math.max(0,size-PART)));if(!dir&&size>PART)dir=modelFolder(await read(0));}catch{}finally{await f?.close().catch(()=>{});}
+  logged={file,dir,at:Date.now()};return dir;
+}
 // Free space where Ollama keeps its models, in GB, with the drive it was measured on.
 export async function freeSpace({env=process.env,home=os.homedir(),space=statfs}={}){
-  let dir=env.OLLAMA_MODELS||'';if(!dir&&env.LOCALAPPDATA)try{dir=modelFolder((await readFile(path.join(env.LOCALAPPDATA,'Ollama','server.log'),'utf8')).slice(0,2e6));}catch{}
+  let dir=env.OLLAMA_MODELS||'';if(!dir&&env.LOCALAPPDATA)dir=await loggedFolder(path.join(env.LOCALAPPDATA,'Ollama','server.log'));
   dir||=home;try{const s=await space(dir);return {gb:Math.floor(s.bavail*s.bsize/1e9),place:dir.match(/^[a-z]:/i)?.[0].toUpperCase()||''};}catch{return null;}
 }
 let pull=null;

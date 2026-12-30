@@ -224,7 +224,7 @@ async function startTask(task){
   if(active)throw error('One agent is already running. Wait or cancel it.',409);
   const from=task.status;if(!['queued','answered','failed'].includes(from))throw error('This task cannot run now',409);
   const resume=!!(task.reply&&task.session&&task.ask); // Carries on the same conversation with the person's answer.
-  const project=state.projects.find(p=>p.id===task.projectId);
+  const project=state.projects.find(p=>p.id===task.projectId),folder=project?.path;
   if(!['codex','claude','gemini','copilot','ollama'].includes(task.provider)) throw error('This provider is not enabled yet');
   let exe=null;
   if(task.provider==='codex'){
@@ -244,7 +244,11 @@ async function startTask(task){
     const models=await getModels().catch(()=>{throw error('Ollama is not responding at localhost:11434');});
     if(!models.some(m=>m.name===task.model))throw error('Choose a locally listed model.');
   }
-  const bar=taskBar(task);if(bar)throw error(bar,409);const wait=await holdBack(task.provider);if(wait)throw error(wait,409);
+  const wait=await holdBack(task.provider);if(wait)throw error(wait,409);const offered=await choices();
+  // Nothing below waits, so what is checked here is what starts.
+  const bar=taskBar(task);if(bar)throw error(bar,409);if(project&&(project.path!==folder||!state.projects.includes(project)))throw error('This project’s folder was changed just now. Start the task again to use the new one.',409);
+  let use=task.provider==='ollama'?{}:useFor(control(task.provider),task.use),dropped='';
+  try{pickUse(offered[task.provider],use);}catch(e){const model={model:use.model};try{pickUse(offered[task.provider],model);}catch{throw error('The model '+use.model+' is not offered any more. Choose another in Settings or for this task.',409);}dropped=use.effort;use=use.model?model:{};}
   if(task.edit&&holding.has(task.id))throw error('Another step on this change is still running.',409);
   const looksAt=task.checkOf&&state.tasks.find(t=>t.id===task.checkOf);if(task.checkOf&&(!looksAt||looksAt.work?.state!=='review'))throw error('That change is no longer waiting for a look.',409);if(looksAt&&holding.has(looksAt.id))throw error('Another step on that change is still running.',409);
   if(active||task.status!==from||!state.tasks.includes(task))throw error('Task state changed; try again.',409);
@@ -252,7 +256,8 @@ async function startTask(task){
   active={id:task.id,copy:looksAt?.id||null,controller,activity:{kind:'think',detail:''},crew:new Map()};
   delete task.go;task.status='running';task.answer='';task.finishedAt=null;
   if(resume)append(task,'Continuing with your answer.\n');else{task.startedAt=now();task.log='';task.usageBefore=task.usage;}
-  const use=useFor(control(task.provider),task.use);if(task.provider!=='ollama'&&(use.model||use.effort)){task.ran=use;append(task,'Using '+[use.model,use.effort&&use.effort+' effort'].filter(Boolean).join(', ')+'.\n');}else delete task.ran;
+  if(dropped)append(task,'The effort level '+dropped+' is not offered for this model, so the model’s own standard is used.\n');
+  if(use.model||use.effort){task.ran=use;append(task,'Using '+[use.model,use.effort&&use.effort+' effort'].filter(Boolean).join(', ')+'.\n');}else delete task.ran;
   if(control(task.provider).stopAt&&!limits[task.provider]?.windows.some(w=>w.used!=null))append(task,NAMES[task.provider]+' has not reported how much is used, so your stop point could not be checked.\n');
   try {await save();}
   catch(e){active=null;task.status='failed';task.finishedAt=now();append(task,'Task was not started because it could not be saved: '+e.message+'\n');throw e;}
@@ -263,7 +268,7 @@ async function startTask(task){
 const CODEX_EDIT=['workspace-write','-c','sandbox_workspace_write.network_access=false','-c','sandbox_workspace_write.writable_roots=[]','-c','sandbox_workspace_write.exclude_tmpdir_env_var=true','-c','sandbox_workspace_write.exclude_slash_tmp=true'];
 // Runs one turn of one agent. A chat brings its own words. A task uses the review rules.
 async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,prompt='',files=false,messages=null,notes='',edit=false}){
-  const use=useFor(control(task.provider),task.use);
+  const use=chat?useFor(control(task.provider)):task.ran||{}; // A task uses exactly what was checked and recorded when it started.
   if(task.provider==='codex'){
     const instruction=chat?prompt:(resume?'':ASK_RULES+'\n\n')+(edit?EDIT_RULES:'Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.')+'\n\n'+(resume?replyPrompt(task.ask.question,task.reply):notes+task.prompt);
     if(resume&&!isSession(task.session))throw Error('This Codex conversation cannot be continued.');
@@ -485,7 +490,7 @@ const server=http.createServer(async(req,res)=>{
       state.settings=next;await save();desktop?.postMessage({type:'theme',theme:settings().theme});return json(res,200,settings());
     }
     if(req.method==='GET'&&route==='/api/controls')return json(res,200,{offered:await choices(),now:state.settings?.agents||{}});
-    if(req.method==='POST'&&route==='/api/controls'){const b=await body(req),agents=setControl(state.settings?.agents,b.id,b.change,await choices());state.settings={...state.settings,agents};await save();return json(res,200,agents);}
+    if(req.method==='POST'&&route==='/api/controls'){const b=await body(req),offered=await choices(),agents=setControl(state.settings?.agents,b.id,b.change,offered);state.settings={...state.settings,agents};await save();return json(res,200,agents);}
     if(req.method==='POST'&&route==='/api/look'){
       const b=await body(req);state.look={...state.look,...(b.sky!==undefined?{sky:oneOf(b.sky,looksNow('skies'))}:{}),...(b.office!==undefined?{office:oneOf(b.office,looksNow('styles'))}:{})};await save();return json(res,200,state.look);
     }
@@ -588,6 +593,7 @@ const server=http.createServer(async(req,res)=>{
         const raw=textField(b.path,2000);if(!path.isAbsolute(raw))throw error('Use a full folder path.');let dir;try{dir=await realpath(raw);if(!(await stat(dir)).isDirectory())throw Error();}catch{throw error('That folder was not found on this computer.');}
         if(state.projects.some(x=>x!==p&&x.path===dir))throw error('Another project already uses that folder.',409);
         if(state.tasks.some(t=>t.projectId===p.id&&(openWork(t)||['running','cancelling','waiting','answered'].includes(t.status)||t.status==='queued'&&t.go))||(state.chats||[]).some(c=>c.place?.project===p.id&&['running','queued'].includes(c.status)))throw error('An agent’s work on this project is still open. Finish it first, then change the folder.',409);
+        if(state.chats?.some(c=>c.place?.project===p.id&&c.messages.some(m=>m.cards?.some(k=>k.status==='busy'))))throw error('Files in this project are being moved right now. Try again in a moment.',409);
         moved=dir;
       }
       if(change[2]==='update'){const next={...(b.name!==undefined?{name:textField(b.name,120)}:{}),...(b.style!==undefined?{style:oneOf(b.style,looksNow('styles'))}:{}),...(b.layout!==undefined?{layout:oneOf(b.layout,LOOKS.layouts)}:{})};Object.assign(p,next);if(moved&&moved!==p.path)moveFolder(p,moved);}

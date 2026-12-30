@@ -8,7 +8,7 @@ const pick=(name,list,value,fn)=>{const s=el('select');s.setAttribute('aria-labe
 let seek=null,token='',place='',kind='model',asked='',items=[],shown=PAGE,from='',current=null,kept=null,turn=0;
 async function api(url,method='GET',body){if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;const r=await fetch(url,{method,body,headers:{'X-Forge-Token':token}}),d=await r.json();if(!r.ok)throw Error(d.error||'That did not work.');return d;}
 const types={model:/\.glb$/i,picture:/\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i,sound:/\.(mp3|wav|ogg|m4a|flac)$/i,video:/\.(mp4|webm|mov|m4v|ogv)$/i},isLibrary=()=>from.startsWith('library/');
-const fileUrl=i=>'/studio-files/'+i.from+'?path='+encodeURIComponent(i.path);
+const fileUrl=i=>'/studio-files/'+i.from+'?path='+encodeURIComponent(i.path)+'&v='+Math.round(i.changed||0); // A saved edit gets a new address, so an old copy is never shown.
 const clock=s=>!Number.isFinite(s)?'':s<10?s.toFixed(2)+' s':Math.floor(s/60)+':'+String((s%60).toFixed(1)).padStart(4,'0');
 
 // Each viewer fills a pane and gives back a function that stops it.
@@ -47,6 +47,9 @@ const views={
     p.facts([['Size',w&&h?w+' × '+h+' px':'Set by the page'],...(w&&h&&[w,h].every(n=>(n&(n-1))===0)?[['Texture','Sides are powers of two']]:[])]);
   },
   async sound(item,p){
+    // Long music is played as it loads. Unpacking all of it to draw the sound would take hundreds of megabytes.
+    const probe=el('audio');probe.preload='metadata';const long=await new Promise(r=>{probe.onloadedmetadata=()=>r(probe.duration);probe.onerror=()=>r(0);probe.src=fileUrl(item);});if(p.gone){probe.removeAttribute('src');return;}
+    if(long>480||item.size>80e6){probe.controls=true;p.view.classList.add('plain');p.view.append(probe,el('p','note','This one is long, so it is played without drawing it.'));p.hush=()=>probe.pause();p.stop(()=>{probe.pause();probe.removeAttribute('src');probe.load();});p.tools.append(tick('Loop',false,v=>probe.loop=v));p.facts([['Length',clock(probe.duration)]]);return;}probe.removeAttribute('src');
     p.view.classList.add('sound');const res=await fetch(fileUrl(item));if(!res.ok)throw Error('This sound could not be opened.');const ctx=new AudioContext();p.stop(()=>ctx.close().catch(()=>{}));let data;try{data=await ctx.decodeAudioData(await res.arrayBuffer());}catch{throw Error('This sound could not be read.');}if(p.gone)return;
     const canvas=el('canvas'),c=canvas.getContext('2d'),len=data.duration;p.view.append(canvas);canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Waveform of '+item.title);
     let src=null,began=0,at=0,loop=false,peak=0;const tracks=Array.from({length:data.numberOfChannels},(_,i)=>data.getChannelData(i));for(const t of tracks)for(let i=0;i<t.length;i++){const v=Math.abs(t[i]);if(v>peak)peak=v;}
