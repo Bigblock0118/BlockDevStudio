@@ -89,7 +89,7 @@ function talk(){
   if(step){box.replaceChildren(who,Steps.show(step,names[t.provider]||'The agent',body=>act(t.id,'allow',body)),err);return;}
   if(t.status==='review'){const a=el('a','go','Look at the changes');a.href='/#'+t.id;foot.append(a);box.replaceChildren(who,el('p','ask','I changed '+t.work.files+(t.work.files===1?' file':' files')+' in my own copy. Will you take a look?'),...more('What I did',(t.answer||'').slice(-3000)),foot);return;}
   if(t.status==='failed'){
-    const out=outOf(t.provider);const can=['claude','codex','gemini','copilot','ollama'].includes(t.provider);if(can)foot.append(button('go','Try again',()=>send('retry',{confirm:true})),' ');foot.append(button('quiet','Dismiss',()=>send('dismiss',{})));
+    const out=outOf(t.provider);const can=['claude','codex','gemini','copilot','grok','ollama'].includes(t.provider);if(can)foot.append(button('go','Try again',()=>send('retry',{confirm:true})),' ');foot.append(button('quiet','Dismiss',()=>send('dismiss',{})));
     box.replaceChildren(who,el('p','ask',out?'I ran out of usage. I will be '+backAt(out)+'.':can?'I stopped with an error. Should I try again?':'BlockDevStudio cannot run '+(names[t.provider]||'this agent')+' yet, so you can dismiss this.'),...more('What happened',(t.log||'').trim().slice(-3000)),foot,err);if(can)foot.firstChild.style.marginRight='18px';return;
   }
   const cards=el('div','cards'),form=el('form'),input=el('textarea'),go=el('button','go','Send');
@@ -160,7 +160,7 @@ function render(){
 }
 function plans(){
   if(!limits)return;
-  $('plans').replaceChildren(...['claude','codex'].map(id=>{
+  $('plans').replaceChildren(...['claude','codex',...(limits.grok?['grok']:[])].map(id=>{
     const card=el('div','plan'),info=limits[id]||{windows:[],message:'Not available.'};const out=outOf(id);card.classList.toggle('out',!!out);card.append(el('h3','',names[id]+(out?' is out of usage':'')));
     for(const w of info.windows){
       const line=el('div','limit'),track=el('div','track'),bar=el('i'),known=w.used!==null&&w.used!==undefined,past=w.resetsAt&&w.resetsAt<Date.now();

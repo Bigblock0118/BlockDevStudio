@@ -31,7 +31,7 @@ test('agent states come from the official status commands and keep no account de
 });
 test('Grok Build tells a plan from a key and keeps no account details',async()=>{
   const at=async(out,env={},ok=true)=>{const list=await agentStates({env,launch:id=>id==='grok'?{command:id,prefix:[]}:null,models:async()=>[],exec:async(file,args)=>{assert.deepEqual([file,...args],['grok','models']);return {ok,out,err:''};}});assert.doesNotMatch(JSON.stringify(list),/SECRET/);return list.find(a=>a.id==='grok').state;};
-  assert.equal(await at('You are logged in with SECRET.\n'),'found');assert.equal(await at('You are using XAI_API_KEY.\n'),'other');assert.equal(await at('You are not authenticated.\n'),'signin');assert.equal(await at('',{},false),'signin');assert.equal(await at('You are logged in with SECRET.',{xai_api_key:'x'}),'other');
+  assert.equal(await at('You are logged in with SECRET.\n'),'ready');assert.equal(await at('You are using XAI_API_KEY.\n'),'other');assert.equal(await at('You are not authenticated.\n'),'signin');assert.equal(await at('',{},false),'signin');assert.equal(await at('You are logged in with SECRET.',{xai_api_key:'x'}),'other');
 });
 test('terminal steps are fixed commands and refuse unsafe paths',()=>{
   const at=command=>({launch:()=>({command,prefix:[]})});

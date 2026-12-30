@@ -3,7 +3,7 @@
 const Chat=(()=>{
 const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
-const names={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Local model'};
+const names={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',grok:'Grok',ollama:'Local model'};
 const starters={
   secretary:['What needs me right now?','What should we work on next?','Which agent has usage left?'],
   designer:['A mossy stone dungeon','A cozy bakery with a warm oven','A warehouse with dusty shelves','A stormy purple sky'],

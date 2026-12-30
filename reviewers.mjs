@@ -22,7 +22,8 @@ export const copilotChatArgs=Object.freeze([...copilotArgs.filter(a=>!/^--(avail
 const set=(env,test)=>Object.keys(env).some(k=>env[k]&&test(k.toUpperCase()));
 export const paidRoute={
   gemini:env=>set(env,k=>['GEMINI_API_KEY','GOOGLE_API_KEY','GOOGLE_GEMINI_BASE_URL'].includes(k)),
-  copilot:env=>set(env,k=>/^COPILOT_PROVIDERS?_/.test(k))
+  copilot:env=>set(env,k=>/^COPILOT_PROVIDERS?_/.test(k)),
+  grok:env=>set(env,k=>/^(?:XAI_API_KEY|GROK_CODE_XAI_API_KEY|GROK_DEPLOYMENT_KEY)$|^(?:GROK|XAI)_\w*BASE_URL$/.test(k))
 };
 // Gemini has no tool that lists files, so it gets the names. Text files come first, because a long list is cut.
 export function fileList(files,max=60000){

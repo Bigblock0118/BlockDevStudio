@@ -63,8 +63,8 @@ export async function agentStates({env=process.env,exec=run,launch=launchOf,mode
     if(p.id==='ollama'){const list=await models().catch(()=>null);return {...base,state:!list?'missing':list.length?'ready':'empty',models:list?.map(m=>m.name)||[]};}
     const go=launch(p.id);if(!go)return {...base,state:'missing'};
     if(p.id==='grok'){
-      if(Object.keys(env).some(k=>k.toUpperCase()==='XAI_API_KEY'&&env[k]))return {...base,state:'other'};
-      const r=await exec(go.command,[...go.prefix,'models']),said=r.out+r.err;return {...base,state:/api[ _]key/i.test(said)?'other':r.ok&&/you are logged in/i.test(said)?'found':'signin'};
+      if(paidRoute.grok(env))return {...base,state:'other'};
+      const r=await exec(go.command,[...go.prefix,'models']),said=r.out+r.err;return {...base,state:/api[ _]key/i.test(said)?'other':r.ok&&/you are logged in/i.test(said)?'ready':'signin'};
     }
     if(!p.runnable)return {...base,state:'found'};
     if(p.id==='claude'){
