@@ -40,7 +40,7 @@ const kinds=[['tools','Game tools'],['plugins','Plugins'],['skills','Skills'],['
 let plugins=null,shown=24,turn=0,timer=0;
 const link=(text,to,cls)=>{const a=el('a',cls,text);a.href=to;return a;},lead=(title,text)=>[el('h2','',title),el('p','lead',text)],cards=list=>{const c=el('div','cards');c.append(...list);return c;},tip=(text,care=true)=>el('p','tip'+(care?' care':''),text);
 function card({name,about,by,cmd,here,actions=[]}){const c=el('article'),d=el('div','do');c.append(el('b','',name));if(by)c.append(el('small','',by));if(about)c.append(el('p','',about));if(cmd)c.append(el('code','',cmd));if(here)c.append(el('span','on',here));d.append(...actions.filter(Boolean));if(d.childNodes.length)c.append(d);return c;}
-const plan=(name,url)=>button('Plan it with an agent',()=>{try{sessionStorage.setItem('draft',JSON.stringify({text:'Look at how this game is built and tell me how to add '+name+' ('+url+'). Say whether it fits our Godot version, which files would change, what could break and the steps in order. Do not change anything.',edit:false}));}catch{}location.href='/';});
+const plan=(name,url)=>button('Plan it with an agent',()=>{try{sessionStorage.setItem('draft',JSON.stringify({text:'Look at how this game is built and tell me how to add '+name+' ('+url+'). Say whether it fits our Godot version, which files would change, what could break and the steps in order. Do not change anything.',edit:false}));}catch{}goTo('/');});
 const search=(label,fn,value='')=>{const f=el('form','say'),i=el('input'),b=el('button','go','Search');i.type='search';i.placeholder=label;i.setAttribute('aria-label',label);i.value=value;i.maxLength=80;b.type='submit';f.append(i,b);f.onsubmit=e=>{e.preventDefault();fn(i.value.trim(),b);};return f;};
 const views={
   tools(){let q='';const box=el('div'),fill=()=>{const w=q.toLowerCase().split(/\s+/).filter(Boolean),all=tools.map(([group,list])=>[group,list.filter(([n,a])=>w.every(x=>(group+' '+n+' '+a).toLowerCase().includes(x)))]).filter(x=>x[1].length);
@@ -72,7 +72,7 @@ const views={
       tip('Installing an agent does not connect it here by itself. Some plans charge extra once their allowance is used, so look for a spending limit in your account.')];}
 };
 // Honest about what add-ons do here today.
-function limits(){return tip('Add-ons work when you use Claude Code or Codex yourself. Claude tasks started in BlockDevStudio do not use them yet.',false);}
+function limits(){return tip('Agents can use what you add in tasks you start here. Under Settings, Roles and permissions, “Use your skills, plugins and connectors” decides if they ask you first. Each agent has the add-ons of its own program, and models on your PC read skills only. The chat room does not use add-ons yet.',false);}
 function show(){clearTimeout(timer);turn++;say('');const want=location.hash.slice(1),now=kinds.some(k=>k[0]===want)?want:'tools';document.title=kinds.find(k=>k[0]===now)[1]+' · Get more';$('kinds').replaceChildren(...kinds.map(([id,name])=>{const a=link(name,'#'+id);if(id===now)a.setAttribute('aria-current','page');return a;}));$('shop').replaceChildren(...views[now]());}
 addEventListener('hashchange',()=>{show();$('shop').focus({preventScroll:true});});show();
 }

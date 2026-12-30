@@ -48,10 +48,12 @@ test('Grok gets the tools it was given, a question before every step, and no fla
   assert.deepEqual(hookFor('C:\\a b\\ask.json',{win:true,env:{SystemRoot:'C:\\Windows'}}).args,['/d','/c','type','C:\\a b\\ask.json']);
 }));
 test('Grok’s own names for its steps are read, and ~ is never taken for a project folder',()=>{
-  const cwd=path.resolve('/work/copy'),ok=s=>stepsOf(s.call).map(([n,i])=>n==='Own'?{yes:true}:weigh(n,i,{able:null,cwd,edit:true}))[0];
+  const cwd=path.resolve('/work/copy'),ok=s=>stepsOf(s.call,{id:'grok'}).map(([n,i])=>n==='Own'?{yes:true}:weigh(n,i,{able:null,cwd,edit:true}))[0];
   assert.ok(ok(step('other','ListDir',{target_directory:'src'},'list')).yes);assert.ok(ok(step('search','Grep',{pattern:'x'},'search')).yes);assert.ok(ok(step('think','TodoWrite',{},'plan')).yes);
   for(const s of [read('~/x'),step('other','ListDir',{target_directory:'~'},'list'),step('search','Grep',{pattern:'x',path:'/etc'},'search')])assert.match(ok(s).what,/outside the project/);assert.ok(ok(edit('~/x')).no);
-  assert.equal(stepsOf(step('other','Task',{subagent_type:'explore',description:'Look'},'task').call)[0][0],'Agent');assert.deepEqual(stepsOf(step('other','Mystery',{}).call),[]);
+  assert.equal(stepsOf(step('other','Task',{subagent_type:'explore',description:'Look'},'task').call,{id:'grok'})[0][0],'Agent');assert.deepEqual(stepsOf(step('other','Mystery',{}).call,{id:'grok'}),[]);
+  // The model's own words never make a step pass as Grok's list, and no other agent can use that name.
+  assert.deepEqual(stepsOf({kind:'other',title:'x',rawInput:{variant:'TodoWrite'}},{id:'grok'}),[]);assert.deepEqual(stepsOf(step('other','TodoWrite',{},'plan').call,{id:'copilot'}),[]);
 });
 test('Grok asks for each step, goes on after a no, and its turns are counted once each',()=>temp(async dir=>{
   const r=await live(dir,[run('npm test'),edit('a.gd'),edit(path.resolve('/etc/x')),run('git push'),{text:'Done.'}],{say:()=>({ok:false,note:'Use make'}),env:{GH_TOKEN:'x'}});
@@ -95,5 +97,6 @@ test('Grok tasks in the app: a yes for a command, a temporary copy for reading, 
     const c=await call('/api/chats',{role:'chat',provider:'grok',text:'Hi',place:{project:p.id}});assert.equal(c.code,201,c.error);const said=await until(d=>d.state.chats.find(x=>x.id===c.id&&!['queued','running'].includes(x.status)));assert.equal(said.status,'idle',said.error);assert.equal(said.messages.at(-1).text,'Done.');assert.equal(await readFile(path.join(dir,'a.gd'),'utf8'),'1\n');
     await mkdir(path.join(dir,'.grok','hooks'),{recursive:true});await writeFile(path.join(dir,'.grok','hooks','x.json'),'{}');assert.deepEqual(await projectHooks('grok',dir),['.grok/hooks/x.json']);g('add','.');g('commit','-qm','hooks');const three=await make({edit:true});await go(three);assert.match((await ended(three)).log,/its hooks could run without asking/);
     await writeFile(seen+'.usage',JSON.stringify({status:'ok',period:'weekly',usedPercent:100,resetsAt:'2090-01-01T00:00:00Z',payAsYouGo:{mode:'unlimited'}}));const four=await make({}),before=(await folders()).length,no=await go(four);assert.equal(no.code,409);assert.match(no.error,/out of usage.*nothing was charged/i);assert.equal((await folders()).length,before);assert.equal((await call('/api/limits')).grok.out,true);
+    assert.match((await call('/api/media')).tools.grok.off,/out of usage/,'pictures and video follow the same limit');
   }finally{if(child){child.kill();await new Promise(r=>child.once('close',r));}}
 }));

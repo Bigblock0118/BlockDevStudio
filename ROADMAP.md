@@ -46,6 +46,7 @@
 - [x] Live agents page: one building with shared rooms and the manager's office in the center, a wing per project, subagents, subscription limits, out-of-usage display, and token usage.
 - [x] Set up page: find and add projects, connect agents, room styles and layouts.
 - [x] Move building rooms, switch them off, and open a workspace from each room.
+- [x] The building as the hub: a shelf of tools, every page in a tab on top of it, and rooms for the board, testing and add-ons.
 - [x] Vaults page: pictures, videos, notes and sounds, read-only.
 - [x] Chat room, a secretary that suggests task steps, and a janitor limited to cleanup.
 - [x] Character options, new projects, and copying in saved Claude Code and Codex chats.
@@ -70,12 +71,19 @@
 - [x] File library in the studio vault, listed for agents and able to supply files to their changes.
 - [x] Reviews for library files: approval, license, source, credits, and checks before a game uses them.
 - [x] Studio page: make 3D models with Meshy, with the cost shown first.
+- [x] Studio page: make images (Codex, Grok, ComfyUI), sound effects, and sound, music and video, with what it uses shown first.
+- [ ] Voices, and music without a graphics card. The services for it need an API key.
+- [ ] Turn finished videos into OGV for Godot.
 - [x] Open installed game tools from projects, Studio files and Settings.
 - [ ] Studio page: make images, audio and video with connected tools, with the cost shown first.
-- [ ] Control panel, next part: add-ons in tasks.
+- [x] Add-ons in tasks: skills and connectors for Codex, Copilot and Gemini, skills for local models.
+- [ ] Connectors for local models, and add-ons in the chat room.
+- [x] Game tools page: website tools inside the window that save into the library, one-press installs, your own programs and websites.
+- [x] Connect agents to Graphify, a map of the code.
 - [ ] Shared vault plus a vault per project, with read access per agent; talk between projects.
 - [x] Show Claude Code, Codex and Copilot sessions started outside BlockDevStudio, without their words.
-- [ ] The same for Gemini, Grok Build and Cursor, where they save something readable.
+- [x] The same for Gemini, Grok Build and Cursor.
+- [ ] Show Gemini's subagents next to it; its files link them only in the conversation's words.
 - [x] Claude: commands and tests, the web, subagents and add-ons, with a live yes or no for each step.
 - [x] Pictures and files in tasks and chats.
 - [x] Several agents at once, one to six.

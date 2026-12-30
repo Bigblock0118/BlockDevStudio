@@ -10,7 +10,7 @@ import {LICENSES,readReview,stateOf,view,whyNot,writeReview} from './assets.mjs'
 
 export const FOLDERS=Object.freeze({
   Models:['glb','gltf','fbx','obj','mtl','stl','ply','dae','3mf','usdz','blend','bbmodel','max','ma','mb','ztl','vox'],
-  Pictures:['png','jpg','jpeg','gif','webp','avif','bmp','svg','tga','tif','tiff','exr','hdr','dds','psd','kra','xcf','aseprite','ase','clip'],
+  Pictures:['png','jpg','jpeg','gif','webp','avif','bmp','svg','tga','tif','tiff','exr','hdr','dds','psd','kra','xcf','aseprite','ase','clip','pxo'],
   Sounds:['wav','ogg','mp3','m4a','flac','opus','aif','aiff','mid','midi','aup3','aup4'],
   Videos:['mp4','webm','mov','m4v','ogv','mkv','avi'],
   Documents:['md','txt','pdf','docx','doc','odt','rtf','csv','xlsx','ods','json','pptx','html'],

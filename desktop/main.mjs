@@ -5,12 +5,14 @@ import {mkdirSync} from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {copyState,hasState,isAppPage,isAppRoute,isInstaller,isWebLink} from './rules.mjs';
+import {copyState,hasState,isAppPage,isAppRoute,isInstaller,isWebLink,shownPages} from './rules.mjs';
+import {createTools} from './tools.mjs';
 const root=path.join(path.dirname(fileURLToPath(import.meta.url)),'..');
 // A copy run from source keeps using its own data folder, like the browser version.
 const dataDir=process.env.FORGE_DATA_DIR||(app.isPackaged?path.join(app.getPath('userData'),'data'):path.join(root,'.forge-data'));
-let win=null,server=null,origin='',busy=false,closing=false,stderr='';
+let win=null,server=null,origin='',busy=false,closing=false,stderr='',first='/';
 
+const tools=createTools({win:()=>win,post:m=>server?.postMessage(m),dataDir,downloads:app.getPath('downloads')});
 const free=port=>new Promise(resolve=>{const s=net.createServer();s.once('error',()=>resolve(0));s.listen(port,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p));});});
 const paint=()=>nativeTheme.shouldUseDarkColors?'#101214':'#eef0f3'; // Matches theme.css, so the window does not flash.
 const go=route=>{if(win&&origin)win.loadURL(origin+route);};
@@ -22,11 +24,13 @@ function startServer(port){
     server.stderr.on('data',s=>{stderr=(stderr+s).slice(-2000);});
     server.on('message',m=>{
       if(['ready','theme'].includes(m?.type)&&['system','light','dark'].includes(m.theme)){nativeTheme.themeSource=m.theme;win?.setBackgroundColor(paint());}
-      if(m?.type==='ready')resolve();
+      if(m?.type==='ready'){if(isAppRoute(m.open))first=m.open;resolve();}
       if(m?.type==='busy')busy=m.busy===true;
       if(m?.type==='notice')tell(m);
       if(m?.type==='update'&&app.isPackaged&&isInstaller(m.file,dataDir))update(m.file);
-      if(m?.type==='pick')dialog.showOpenDialog(win,{title:'Choose a project folder',properties:['openDirectory']}).then(r=>r.filePaths[0]||'',()=>'').then(path=>server?.postMessage({type:'picked',path}));
+      if(m?.type==='tool')tools.ask(m);
+      if(m?.type==='rescue')tools.rescue(m);
+      if(m?.type==='pick')dialog.showOpenDialog(win,m.what==='program'?{title:'Choose the program',properties:['openFile'],filters:process.platform==='win32'?[{name:'Programs',extensions:['exe']}]:[]}:{title:'Choose a project folder',properties:['openDirectory']}).then(r=>r.filePaths[0]||'',()=>'').then(path=>server?.postMessage({type:'picked',path}));
     });
     server.once('exit',()=>{server=null;busy=false;reject(Error(stderr.trim()||'The local server stopped.'));if(!closing&&origin)failed(stderr.trim()||'The local server stopped.');});
   });
@@ -49,18 +53,19 @@ async function update(file){
 function failed(message){dialog.showErrorBox('BlockDevStudio had to stop',message);app.quit();}
 const notices=new Set(); // Kept until they are gone, or a press on one could be lost.
 function tell({kind,title,question,to,seen}){
-  if(!win||!isAppRoute(to)||win.isFocused()&&seen?.includes(new URL(win.webContents.getURL()).pathname))return;
+  if(!win||!isAppRoute(to)||win.isFocused()&&shownPages(win.webContents.getURL()).some(p=>seen?.includes(p)))return;
   if(['needs','failed'].includes(kind)&&!win.isFocused())win.flashFrame(true);if(!Notification.isSupported())return;
   const n=new Notification({title:String(title).slice(0,100),body:String(question).slice(0,240)}),gone=()=>notices.delete(n);
-  notices.add(n);if(notices.size>50)notices.delete(notices.values().next().value);n.on('close',gone);n.on('click',()=>{gone();show();visit(to);});n.show();
+  notices.add(n);if(notices.size>50)notices.delete(notices.values().next().value);n.on('close',gone);n.on('failed',()=>{gone();if(kind==='try')dialog.showMessageBox(win,{type:'info',message:'Windows did not show the notification',detail:'Open Windows Settings, System, Notifications. Switch notifications on, and check that BlockDevStudio is on in the list below.'}).catch(()=>{});});n.on('click',()=>{gone();show();visit(to);});n.show();
 }
 // Already on that very page? Then the page is only told to open the item again, so nothing you typed is lost.
-function visit(to){if(!win)return;if(win.webContents.getURL()===origin+to)win.webContents.executeJavaScript("dispatchEvent(new Event('hashchange'))").catch(()=>{});else win.loadURL(origin+to).catch(()=>{});}
+// In the building, another page opens on top of it, so its other open pages stay.
+function visit(to){if(!win)return;if(new URL(win.webContents.getURL()).pathname==='/live')win.webContents.executeJavaScript('window.Panel?.open('+JSON.stringify(to)+')===true').catch(()=>false).then(ok=>{if(!ok&&win)win.loadURL(origin+to).catch(()=>{});});else if(win.webContents.getURL()===origin+to)win.webContents.executeJavaScript("dispatchEvent(new Event('hashchange'))").catch(()=>{});else win.loadURL(origin+to).catch(()=>{});}
 function menu(){
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'File',submenu:[{label:'Open data folder',click:()=>shell.openPath(dataDir)},{type:'separator'},{role:'quit'}]},
     {label:'Edit',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},
-    {label:'Go',submenu:[{label:'Dashboard',accelerator:'CmdOrCtrl+1',click:()=>go('/')},{label:'Live agents',accelerator:'CmdOrCtrl+2',click:()=>go('/live')},{label:'Toolbox',accelerator:'CmdOrCtrl+3',click:()=>go('/toolbox')},{label:'Chat room',accelerator:'CmdOrCtrl+4',click:()=>go('/chats')},{label:'Vaults',accelerator:'CmdOrCtrl+5',click:()=>go('/vault')},{label:'Settings',accelerator:'CmdOrCtrl+6',click:()=>go('/settings')}]},
+    {label:'Go',submenu:[{label:'Building',accelerator:'CmdOrCtrl+1',click:()=>go('/live')},{label:'Home',accelerator:'CmdOrCtrl+2',click:()=>go('/')},{label:'Toolbox',accelerator:'CmdOrCtrl+3',click:()=>go('/tools')},{label:'Chat room',accelerator:'CmdOrCtrl+4',click:()=>go('/chats')},{label:'Vaults',accelerator:'CmdOrCtrl+5',click:()=>go('/vault')},{label:'Settings',accelerator:'CmdOrCtrl+6',click:()=>go('/settings')}]},
     {label:'View',submenu:[{role:'reload'},{type:'separator'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'},...(app.isPackaged?[]:[{role:'toggleDevTools'}])]}
   ]));
 }
@@ -83,14 +88,19 @@ async function start(){
   win=new BrowserWindow({width:1440,height:940,minWidth:420,minHeight:500,show:false,backgroundColor:paint(),title:'BlockDevStudio',icon:path.join(root,'desktop','icon.png'),webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false}});
   win.once('ready-to-show',()=>win.show());win.on('focus',()=>win.flashFrame(false));
   win.on('close',e=>{
-    if(closing||!busy)return;
+    if(closing)return;
+    if(tools.count()&&dialog.showMessageBoxSync(win,{type:'question',message:tools.count()>1?'Tools are still open':'A tool is still open',detail:'Work you did not save in it is lost when BlockDevStudio closes.',buttons:['Keep open','Close anyway'],defaultId:0,cancelId:0,noLink:true})===0)return e.preventDefault();
+    if(!busy)return;
     if(dialog.showMessageBoxSync(win,{type:'question',message:'An agent is still working',detail:'Closing BlockDevStudio stops its task.',buttons:['Keep open','Stop and close'],defaultId:0,cancelId:0,noLink:true})===0)e.preventDefault();
   });
-  win.on('closed',()=>{win=null;});
+  // A website tool stays open while you look at other pages, but is only seen on its own.
+  win.webContents.on('did-start-navigation',(_,__,same,main)=>{if(main&&!same)tools.hide();});win.webContents.on('did-navigate',()=>tools.hide());
+  win.on('resize',()=>tools.place());win.on('closed',()=>{win=null;tools.closeAll();});
   // Going to another page before the first one is done is not a failure.
-  await win.loadURL(origin+'/').catch(e=>{if(e.code!=='ERR_ABORTED')throw e;});
+  await win.loadURL(origin+first).catch(e=>{if(e.code!=='ERR_ABORTED')throw e;});
 }
 app.on('web-contents-created',(_,page)=>{
+  if(page.session===tools.session())return; // Website tools have their own rules in tools.mjs.
   page.setWindowOpenHandler(({url})=>{if(isWebLink(url))setImmediate(()=>shell.openExternal(url));return {action:'deny'};});
   const guard=(e,url)=>{if(!isAppPage(url,origin))e.preventDefault();};
   page.on('will-navigate',guard);page.on('will-redirect',guard);page.on('will-attach-webview',e=>e.preventDefault());

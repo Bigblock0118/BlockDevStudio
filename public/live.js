@@ -10,7 +10,7 @@ const clock=ms=>{const s=Math.max(0,Math.floor(ms/1000)),m=Math.floor(s/60);retu
 // Work on a picture, model, sound or video happens in the room made for it.
 const roomFor=a=>{const m=['read','write'].includes(a?.kind)&&/\.(\w+)$/.exec(a.detail||'');return m&&(({glb:'model',gltf:'model',fbx:'model',obj:'model',blend:'model',bbmodel:'model',mp4:'film',webm:'film',mov:'film',ogv:'film',mp3:'sound',wav:'sound',ogg:'sound',flac:'sound',m4a:'sound'})[m[1].toLowerCase()]||(/^(png|jpe?g|gif|webp|svg|bmp|aseprite|kra|psd)$/i.test(m[1])?'art':''))||undefined;};
 // Rooms that open a page.
-const doors={vault:'/vault',research:'/research',chat:'/chats',pr:'/builds',model:'/studio#kind=model',art:'/studio#kind=picture',sound:'/studio#kind=sound',film:'/studio#kind=video'},ownDoor=s=>s.room==='files'&&s.project?'/studio#from='+encodeURIComponent('project/'+s.project):doors[s.room];
+const doors={vault:'/vault',research:'/research',board:'/board',test:'/godot',tools:'/tools',chat:'/chats',pr:'/builds',model:'/studio#kind=model',art:'/studio#kind=picture',sound:'/studio#kind=sound',film:'/studio#kind=video'},ownDoor=s=>s.room==='files'&&s.project?'/studio#from='+encodeURIComponent('project/'+s.project):doors[s.room];
 // Every other room opens its workspace here. Open floors have nothing in them.
 const deskOf=s=>s.key==='wait'||s.key==='you'?'office':s.room==='studio'||s.project&&s.room!=='files'?s.room:'';
 // Tasks as people: running and waiting ones, plus those that ended a moment ago.
@@ -226,7 +226,7 @@ async function boot(){
   if(location.hash==='#arrange')arrange.open(true);
   if(location.hash==='#usage'){const at=$('usage'),stay=new ResizeObserver(()=>at.scrollIntoView()),stop=()=>stay.disconnect();stay.observe(document.body);at.scrollIntoView();for(const e of ['wheel','pointerdown','keydown'])addEventListener(e,stop,{once:true,passive:true});setTimeout(stop,20000);}
   if(location.hash.length>1&&(chatOf(location.hash.slice(1))||model.tasks.some(t=>t.id===location.hash.slice(1))))select(location.hash.slice(1));
-  addEventListener('hashchange',()=>{const id=location.hash.slice(1);if(id&&id!==open&&id!==selected&&(chatOf(id)||model.tasks.some(t=>t.id===id)))select(id);});
+  addEventListener('hashchange',()=>{const id=location.hash.slice(1);if(id==='arrange'){arrange.open(true);return;}if(id==='usage'){$('usage').scrollIntoView();return;}if(id&&id!==open&&id!==selected&&(chatOf(id)||model.tasks.some(t=>t.id===id)))select(id);});
   setInterval(times,1000);requestAnimationFrame(frame);
 }
 boot();

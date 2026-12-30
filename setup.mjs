@@ -1,3 +1,4 @@
+import {graphifyStates,graphifySteps} from './graphify.mjs';
 import {execFile,spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {readFile,readdir,stat} from 'node:fs/promises';
@@ -49,6 +50,9 @@ const installs={claude:['winget','install','--exact','--id','Anthropic.ClaudeCod
   // The official one-line installer, written without a pipe because cmd would read one as its own.
   grok:['powershell.exe','-NoProfile','-Command','iex','(irm','https://x.ai/cli/unified/install.ps1)']};
 installs.meshy=['npm.cmd','install','-g','meshy-cli@'+MESHY_VERSION];
+// Game tools with one-press install. Names from the winget catalog, looked up on 2026-12-30.
+const programs={godot:'GodotEngine.GodotEngine',blender:'BlenderFoundation.Blender',blockbench:'JannisX11.Blockbench',krita:'KDE.Krita',pixelorama:'OramaInteractive.Pixelorama',audacity:'Audacity.Audacity',lmms:'LMMS.LMMS',ldtk:'deepnight.LDtk',tiled:'Tiled.Tiled',obs:'OBSProject.OBSStudio',obsidian:'Obsidian.Obsidian'};
+export const canInstall=id=>Object.hasOwn(programs,id);
 const signIns={meshy:['auth','login'],claude:['auth','login'],codex:['login'],copilot:[],gemini:[],grok:['login']};
 const run=(file,args)=>new Promise(resolve=>execFile(file,args,{timeout:12000,maxBuffer:64*1024,windowsHide:true,shell:false},(e,out='',err='')=>resolve({ok:!e,out,err})));
 function launchOf(id){
@@ -79,10 +83,14 @@ export async function agentStates({env=process.env,exec=run,launch=launchOf,mode
     return {...base,state:!r.ok||/not logged in/i.test(said)?'signin':/chatgpt/i.test(said)?'ready':'other'};
   }));
 }
+const slow=(file,args)=>new Promise(resolve=>execFile(file,args,{cwd:os.homedir(),timeout:40000,maxBuffer:8e6,windowsHide:true,shell:false},(e,out='')=>resolve({ok:!e,out}))); // Claude tries every connector before it answers.
+export const codeMap=(o={})=>graphifyStates(o.launch||launchOf,o.run||slow);
 // Opens a visible terminal, so the person sees and controls the install or sign-in.
 export function terminalArgs(id,step,{launch=launchOf}={}){
   let command;
   if(step==='install'&&Object.hasOwn(installs,id))command=installs[id];
+  const map=step.match(/^graphify-(add|login)$/)?.[1];if(map&&Object.hasOwn(graphifySteps,id)){const go=launch(id);if(go)command=[go.command,...go.prefix,...graphifySteps[id][map]];}
+  if(step==='program'&&canInstall(id))command=['winget','install','--exact','--id',programs[id],'--source','winget'];
   if(step==='signin'&&Object.hasOwn(signIns,id)){const go=launch(id);if(go)command=[go.command,...go.prefix,...signIns[id]];}
   if(!command)return null;
   if(command.some(c=>/["&|<>^%!\r\n]/.test(c)))return null; // cmd would read these as instructions.
@@ -106,7 +114,7 @@ export function cleanDesign(kind,v){
 }
 export const LOOKS=Object.freeze({styles:['classic','cabin','castle','space','arcade','garden','beach'],skies:['night','sunset','day','snow'],layouts:['work-top','files-top','work-top-flip','files-top-flip']});
 // ---- Room labels. Only changed ones are saved. The page has the standard names.
-export const ROOMS=Object.freeze({shared:['chat','vault','studio','model','art','sound','film','research','pr','spare','wait'],project:['work','meeting','files','lounge']});
+export const ROOMS=Object.freeze({shared:['chat','vault','studio','model','art','sound','film','research','board','test','tools','pr','spare','wait'],project:['work','meeting','files','lounge']});
 export function setLabel(labels,room,name,project=false){
   if(!(ROOMS.project.includes(room)||!project&&ROOMS.shared.includes(room))||typeof name!=='string')throw Object.assign(Error('That room label cannot be changed.'),{status:400});
   const next={...labels},text=name.replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,24).replace(/[\uD800-\uDBFF]$/,'').trim();if(text)next[room]=text;else delete next[room];return next;
