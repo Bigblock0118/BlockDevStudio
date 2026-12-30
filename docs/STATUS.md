@@ -95,6 +95,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Gemini: use the web or subagents in a task that only reads, and check another agent's change.
 - Grok: ask before each web search. It can ask once at the start.
 - Grok: a choice for add-ons.
+- Goose can rewrite a whole file for a small change, which changed its line ends from CRLF to LF on Windows. The change shows in the review.
 - Local models: plugins and connectors. They get skills only.
 - Goose, OpenCode, Qwen Code and Aider: chat, check another agent's change, use add-ons or subagents, or post on GitHub. Goose has no web access here, and Aider runs no commands.
 - Any agent in the chat room: add-ons.

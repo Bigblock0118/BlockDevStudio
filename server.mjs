@@ -147,8 +147,9 @@ const offText=id=>(NAMES[id]||'Your local models')+(id==='ollama'?' are':' is')+
 // Says why no new work may start, or nothing. Work that is already running is never cut off by this.
 async function holdBack(id){
   const c=control(id);if(c.off)return offText(id);
-  // Past its limit Grok can go on as paid use, so this looks each time and starts nothing once the limit is used up.
-  if(id==='grok'){const l=(await getLimits(30e3)).grok;if(l?.paid)return l.message+' BlockDevStudio only runs it on your own plan.';if(l?.out)return 'Grok is out of usage.'+(l.until?' It resets '+new Date(l.until).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'})+'.':'')+' Nothing was started, so nothing was charged.';}
+  // Past its limit Grok can go on as paid use, so this looks each time and starts nothing once the limit is used up, or when Grok does not say.
+  if(id==='grok'){const l=(await getLimits(30e3)).grok;if(l?.paid)return l.message+' BlockDevStudio only runs it on your own plan.';if(l?.out)return 'Grok is out of usage.'+(l.until?' It resets '+new Date(l.until).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'})+'.':'')+' Nothing was started, so nothing was charged.';
+    if(!l?.windows?.length)return (l?.message||'Grok Build could not say how much is used.')+' It starts only when it says what is left of your plan, because work past the limit can cost money. Nothing was started.';}
   if(!c.stopAt)return '';
   const w=held(['codex','grok'].includes(id)?(await getLimits())[id]?.windows||[]:limits[id]?.windows||[],c.stopAt);
   return w?NAMES[id]+' reached the stop point you set: '+(w.used??100)+'% of its '+w.label+' limit is used, and you chose '+c.stopAt+'%.'+(w.resetsAt?' It resets '+new Date(w.resetsAt).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'})+'.':'')+' Change it under Settings, Agents.':'';
@@ -438,7 +439,7 @@ const oneOf=(v,list)=>{if(!list.includes(v))throw error('Unknown choice');return
 const looksNow=key=>[...LOOKS[key],...(state.look?.own?.[key]||[]).map(d=>d.id)];
 async function getLimits(fresh=5*60e3){
   const grok=findProviderExecutable(providers.find(p=>p.id==='grok'));if(!nativeExecutable(grok))delete limits.grok;
-  else if(!limits.grok?.checkedAt||Date.now()-Date.parse(limits.grok.checkedAt)>fresh)grokCheck||=readGrokLimits(grok).then(r=>{limits.grok={...r,checkedAt:now()};grokCheck=null;});
+  else if(!limits.grok?.checkedAt||Date.now()-Date.parse(limits.grok.checkedAt)>(limits.grok.windows.length?fresh:Math.min(fresh,2000)))grokCheck||=readGrokLimits(grok).then(r=>{limits.grok={...r,checkedAt:now()};grokCheck=null;});
   if(!limits.codex.checkedAt||Date.now()-Date.parse(limits.codex.checkedAt)>5*60e3){
     codexCheck||=readCodexLimits().then(windows=>({windows,message:windows.length?'':'Codex reported no limits for this account.'}),e=>({windows:[],message:e.message})).then(r=>{limits.codex={...r,checkedAt:now()};codexCheck=null;});
     await codexCheck;
