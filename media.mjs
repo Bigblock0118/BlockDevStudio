@@ -81,6 +81,9 @@ export async function codexPicture(exe,{cwd,prompt,shape='square',clear=false,si
 
 // ---- Grok Build: its own picture and video tools, and nothing else. A video always starts from a picture.
 // Names checked against Grok Build 1.0.122. What is not allowed here is refused, because nobody can be asked.
+// Version 2 can keep its files elsewhere in its own folder and, by its guide, show other tool names. That part is untried.
+const GROK_NAMES={GenerateImage:'image_gen',GenerateVideo:'image_to_video'};
+const grokFile=e=>e.rawOutput?.path||JSON.stringify([e.rawOutput??'',e.content??'']).match(/(?:[A-Za-z]:(?:\\\\|\/)|\/)[^"\n]*?\.(?:png|jpe?g|webp|mp4)\b/i)?.[0].replace(/\\\\/g,'\\');
 export const grokEnv=env=>({...without(env,k=>/^(XAI_API_KEY|GROK_CODE_XAI_API_KEY|GROK_XAI_API_BASE_URL|GROK_CONFIG|GROK_CONFIG_PATH)$/.test(k)),GROK_DISABLE_API_KEY_AUTH:'1'});
 export const grokMediaArgs=(file,tools)=>['--prompt-file',file,'--verbatim','--output-format','streaming-json','--tools',tools.join(','),...tools.flatMap(t=>['--allow',t]),'--disallowed-tools','search_tool,use_tool','--deny','MCPTool','--max-turns','4','--no-subagents','--no-memory','--no-plan','--disable-web-search','--no-auto-update'];
 export async function grokMedia(exe,{cwd,kind,prompt,shape='wide',seconds=6,first=null,signal},{env=process.env,spawn=launch,stop=killTree,wait=25*60e3}={}){
@@ -93,10 +96,10 @@ export async function grokMedia(exe,{cwd,kind,prompt,shape='wide',seconds=6,firs
   child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);});child.stdout.setEncoding('utf8');
   const read=l=>{
     let e;try{e=JSON.parse(l);}catch{return;}
-    if(e.type==='tool_call'){calls.set(e.toolCallId,e.toolName);used[e.toolName]=(used[e.toolName]||0)+1;if(!tools.includes(e.toolName))failed(fail('Grok tried something other than making this, so it was stopped.'));else if(used[e.toolName]>1)failed(fail('Grok’s first try did not work, so it was stopped before a second one'+(why?'. '+why:'.')));}
+    if(e.type==='tool_call'){const name=GROK_NAMES[e.toolName]||e.toolName;calls.set(e.toolCallId,name);used[name]=(used[name]||0)+1;if(!tools.includes(name))failed(fail('Grok tried something other than making this, so it was stopped.'));else if(used[name]>1)failed(fail('Grok’s first try did not work, so it was stopped before a second one'+(why?'. '+why:'.')));}
     if(e.type==='tool_call_update'){
       const name=calls.get(e.toolCallId),text=(Array.isArray(e.content)?e.content:[]).map(c=>c?.content?.text).filter(t=>typeof t==='string').join(' ');
-      if(e.status==='completed'&&name===want&&e.rawOutput?.path)finish(e.rawOutput.path);
+      if(e.status==='completed'&&name===want){const at=grokFile(e);if(at)finish(at);else failed(fail('Grok made it, but did not say where. Look in the .grok folder in your user folder.'));}
       if(e.status==='failed')why=/SuperGrok|free or X Basic/i.test(text)?'Your Grok plan does not include this. It needs SuperGrok or another plan with pictures and video.':reason('Grok',text)||'Grok said: '+text.replace(/\s+/g,' ').slice(0,240);
     }
     if(e.type==='error')failed(fail(reason('Grok',e.message)||'Grok stopped before this was done.'));
@@ -106,8 +109,8 @@ export async function grokMedia(exe,{cwd,kind,prompt,shape='wide',seconds=6,firs
   child.once('close',()=>failed(fail(/not signed in/i.test(noise)?'Grok needs you to sign in first. Open Settings, then Agents.':reason('Grok',noise)||why||'Grok stopped before this was done. If this happens every time, update it.')));child.once('error',()=>failed(fail('Grok could not start.')));
   const abort=()=>failed(fail('You stopped this. It may still count toward your plan.'));signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();const clock=setTimeout(()=>failed(fail('Grok took too long, so it was stopped.')),wait);
   try{
-    const file=await ownFile(await made,path.join(env.GROK_HOME||path.join(os.homedir(),'.grok'),'sessions'),video?['mp4']:['png','jpg','webp']);
-    if(!file)throw fail('Grok made it, but the app could not read the file. Look in the sessions folder of Grok.');return file;
+    const file=await ownFile(await made,env.GROK_HOME||path.join(os.homedir(),'.grok'),video?['mp4']:['png','jpg','webp']);
+    if(!file)throw fail('Grok made it, but the app could not read the file. Look in the .grok folder in your user folder.');return file;
   }finally{clearTimeout(clock);signal.removeEventListener('abort',abort);stop(child);}
 }
 
