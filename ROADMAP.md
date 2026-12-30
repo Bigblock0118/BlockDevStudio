@@ -77,7 +77,8 @@
 - [x] Connect agents to Graphify, a map of the code.
 - [ ] Shared vault plus a vault per project, with read access per agent; talk between projects.
 - [x] Show Claude Code, Codex and Copilot sessions started outside BlockDevStudio, without their words.
-- [ ] The same for Gemini, Grok Build and Cursor, where they save something readable.
+- [x] The same for Gemini, Grok Build and Cursor.
+- [ ] Show Gemini's subagents next to it; its files link them only in the conversation's words.
 - [x] Claude: commands and tests, the web, subagents and add-ons, with a live yes or no for each step.
 - [x] Pictures and files in tasks and chats.
 - [x] Several agents at once, one to six.
@@ -85,6 +86,8 @@
 - [ ] Run and test page, next part: a host and a guest at once for co-op, performance capture, and testing an agent’s copy with the full tests.
 - [x] Search across tasks, chats, notes and files from every page.
 - [x] Desktop notifications per kind: needs you, failed, finished, chat answers.
+- [x] Research page: Steam games, YouTube channels and videos, TikTok videos and accounts, with notes per project.
+- [ ] Try the Research page against the real sites.
 - [ ] Search inside code files.
 
 ## Milestone 4 — distribution

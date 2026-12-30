@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn,execFileSync} from 'node:child_process';
-import {mkdir,mkdtemp,readFile,rm,stat,symlink,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,realpath,rm,stat,symlink,writeFile} from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
@@ -24,6 +24,9 @@ test('a local model reads, searches and changes files only inside the project',a
     await fails('write_file',{path:'new.gd',content:'x'},/only reads/,{edit:false});await fails('run_command',{program:'node',args:[]},/switched off/);
     // A small change keeps the file's own line endings, and an unclear one is refused.
     await doStep('replace_text',{path:'player.gd',old:'speed = 5\njump',new:'speed = 9\njump'},o);assert.equal(await readFile(path.join(cwd,'player.gd'),'utf8'),'speed = 9\r\njump = 3\r\n');await fails('replace_text',{path:'player.gd',old:' = ',new:'x'},/more than once/);
+    // Line numbers copied from read_file never reach a file that has none.
+    const was=await readFile(path.join(cwd,'player.gd'),'utf8');await fails('replace_text',{path:'player.gd',old:'speed = 9',new:'1\tspeed = 12\n2\tjump = 3'},/line numbers/);await fails('replace_text',{path:'player.gd',old:'1\tspeed = 9',new:'speed = 12'},/line numbers/);await fails('write_file',{path:'player.gd',content:'1\tspeed = 12\njump = 3'},/line numbers/);assert.equal(await readFile(path.join(cwd,'player.gd'),'utf8'),was);
+    await doStep('write_file',{path:'table.tsv',content:'1\tone\n'},o);await doStep('replace_text',{path:'table.tsv',old:'1\tone',new:'2\ttwo'},o);assert.equal(await readFile(path.join(cwd,'table.tsv'),'utf8'),'2\ttwo\n');await rm(path.join(cwd,'table.tsv'));
     if(process.platform!=='win32'){await symlink(top,path.join(cwd,'link'));await fails('read_file',{path:'link/other.txt'},/out of the project/);await fails('write_file',{path:'link/made.txt',content:'x'},/out of the project/);assert.doesNotMatch(await doStep('list_files',{},o),/other/);}
   }finally{await rm(top,{recursive:true,force:true});}
 });
@@ -36,9 +39,11 @@ test('with every file on the PC open, keys, sign-ins and the app’s own data st
     assert.match(await doStep('read_file',{path:far},o),/one/);
     for(const p of ['.ssh/id_rsa','.ssh/config','.codex/auth.json','data/state.json'])for(const [n,i] of [['read_file',{}],['write_file',{content:'x'}]])await assert.rejects(doStep(n,{path:path.join(top,p),...i},o),/closed/,p);
     const seen=await doStep('list_files',{folder:top},o);assert.match(seen,/notes\.txt/);assert.doesNotMatch(seen,/auth|id_rsa|state\.json/);
+    // The closed folder under its other name, as Windows short names and links give it.
+    const other=path.join(top,'other');await symlink(data,other,'junction');const by={...o,closed:[other]};await assert.rejects(doStep('read_file',{path:path.join(data,'state.json')},by),/closed/);assert.doesNotMatch(await doStep('list_files',{folder:top},by),/state\.json/);
     await doStep('write_file',{path:far,content:'two'},o);await doStep('write_file',{path:far,content:'three'},o);await doStep('write_file',{path:made,content:'new'},o);await doStep('delete_file',{path:later},o);
     assert.equal(list.length,3);const lost=path.join(top,'lost.txt');await writeFile(lost,'a');await doStep('write_file',{path:lost,content:'b'},o);await writeFile(lost,'by the person');
-    const r=await putBack(kept,list);assert.equal(r.done.length,3);assert.deepEqual(r.left,[lost]);assert.equal(await readFile(far,'utf8'),'one');assert.equal(await readFile(later,'utf8'),'one');await assert.rejects(stat(made));assert.equal(await readFile(lost,'utf8'),'by the person');
+    const r=await putBack(kept,list);assert.equal(r.done.length,3);assert.deepEqual(r.left,[await realpath(lost)]);assert.equal(await readFile(far,'utf8'),'one');assert.equal(await readFile(later,'utf8'),'one');await assert.rejects(stat(made));assert.equal(await readFile(lost,'utf8'),'by the person');
   }finally{await rm(top,{recursive:true,force:true});}
 });
 
@@ -63,6 +68,9 @@ test('the conversation goes on until the model answers, and a stuck model is tol
     const messages=[{role:'user',content:'What is in a.txt?'}],answer=await runLocal({model:'m',messages,cwd,signal,usage:u=>use.push(u)},{fetch:async(u,o)=>{sent.push(JSON.parse(o.body));return script.shift();}});
     assert.equal(answer,'It says hello.');assert.deepEqual(use,[{input:30,output:12}]);assert.deepEqual(sent[0].tools.map(t=>t.function.name),['list_files','read_file','search']);
     const got=sent.at(-1).messages.filter(m=>m.role==='tool').map(m=>m.content);assert.match(got[0],/hello/);assert.match(got[1],/There is no nope/);assert.match(got[2],/no step named/);assert.match(got[4],/exactly this before/);
+    // A model that only thinks at the end is asked once more, and finished work is never called failed.
+    const run=async(...s)=>{const m=[{role:'user',content:'x'}],a=await runLocal({model:'m',messages:m,cwd,signal},{fetch:async()=>s.shift()});return [a,m];},step=()=>asks(['read_file',{path:'a.txt'}]);
+    const [a1,m1]=await run(step(),says(''),says('Done.'));assert.equal(a1,'Done.');assert.match(m1.at(-2).content,/what you did/);assert.match((await run(step(),says(''),says('')))[0],/did not say what it did/);await assert.rejects(run(says(''),says('')),/empty answer/);
     await assert.rejects(runLocal({model:'m',messages:[{role:'user',content:'x'}],signal},{fetch:async()=>new Response('{"message":{"content":"ha"},"done":false}\n')}),/stopped in the middle/);
     assert.deepEqual(toolList(true,true).map(t=>t.function.name).slice(3),['replace_text','write_file','delete_file','run_command']);
     const big=[{role:'system',content:'s'},...Array.from({length:20},()=>({role:'tool',content:'x'.repeat(9000)}))];fit(big,50000);assert.ok(big.reduce((n,m)=>n+m.content.length,0)<=50000);assert.equal(big[0].content,'s');assert.equal(big.at(-1).content.length,9000);

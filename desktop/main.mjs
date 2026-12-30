@@ -56,7 +56,7 @@ function tell({kind,title,question,to,seen}){
   if(!win||!isAppRoute(to)||win.isFocused()&&seen?.includes(new URL(win.webContents.getURL()).pathname))return;
   if(['needs','failed'].includes(kind)&&!win.isFocused())win.flashFrame(true);if(!Notification.isSupported())return;
   const n=new Notification({title:String(title).slice(0,100),body:String(question).slice(0,240)}),gone=()=>notices.delete(n);
-  notices.add(n);if(notices.size>50)notices.delete(notices.values().next().value);n.on('close',gone);n.on('click',()=>{gone();show();visit(to);});n.show();
+  notices.add(n);if(notices.size>50)notices.delete(notices.values().next().value);n.on('close',gone);n.on('failed',()=>{gone();if(kind==='try')dialog.showMessageBox(win,{type:'info',message:'Windows did not show the notification',detail:'Open Windows Settings, System, Notifications. Switch notifications on, and check that BlockDevStudio is on in the list below.'}).catch(()=>{});});n.on('click',()=>{gone();show();visit(to);});n.show();
 }
 // Already on that very page? Then the page is only told to open the item again, so nothing you typed is lost.
 function visit(to){if(!win)return;if(win.webContents.getURL()===origin+to)win.webContents.executeJavaScript("dispatchEvent(new Event('hashchange'))").catch(()=>{});else win.loadURL(origin+to).catch(()=>{});}

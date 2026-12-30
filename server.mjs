@@ -38,6 +38,7 @@ import {chooseTool,findTools,godotGap,launch,lookAgain,openTool,shownFile,TOOLS}
 import {brief,createGodot,hasTemplates,readGame} from './godot.mjs';
 import {backUp,checkUpdate,fetchUpdate} from './updates.mjs';
 import {createMeshy} from './meshy.mjs';
+import {findGames,KEEP,lookUp,newItem,NOTE,pageOf,readChannel,readGame as readSteam} from './research.mjs';
 import {decide,inspect,LICENSES,STATUSES} from './assets.mjs';
 import {badName,keepNote,layOut,notesFor,shareProject} from './hub.mjs';
 import {checkFolder,saveBuild,saved} from './testfolder.mjs';
@@ -233,6 +234,12 @@ async function board(){
 function cardStarted(task,p){
   void readBoard(boardOf(p),state.me?.id,boardCopy(p)).then(({cards})=>{const c=cards.find(c=>c.id===task.card);return c&&state.me&&(c.agent!==task.provider||c.column==='later')&&saveCard(boardOf(p),state.me,{id:c.id,change:{agent:task.provider,...(c.who?{}:{who:state.me.id}),...(c.column==='later'?{column:'doing'}:{})},note:(NAMES[task.provider]||'A local model')+' started on it'},{copy:boardCopy(p)});}).catch(e=>append(task,'The card on the board was not updated: '+e.message+'\n'));
 }
+// ---- Games, channels and videos the person keeps an eye on.
+const researchView=()=>(state.research||[]).map(i=>({...i,url:pageOf(i),projectId:state.projects.some(p=>p.id===i.projectId)?i.projectId:''}));
+function researchMore({note,projectId},old={note:'',projectId:''}){
+  if(note!==undefined&&(typeof note!=='string'||note.length>NOTE))throw error('Keep the note under '+NOTE+' letters.');if(projectId&&!state.projects.some(p=>p.id===projectId))throw error('Project not found',404);
+  return {note:note===undefined?old.note:note.trim(),projectId:projectId===undefined?old.projectId:projectId||''};
+}
 const buildReads=new Map(),savings=new Map(); // Builds on their way into the Test builds folder.
 async function buildSetup(p){
   const git=findCommand(['git']),gh=findCommand(['gh']);
@@ -265,7 +272,7 @@ async function sendPost(task,p){
   try{
     const project=state.projects.find(x=>x.id===task.projectId);if(!project)throw error('This project was removed.',409);
     const s=await buildSetup(project),git=needsFiles(p.kind)?await copyGit():null,w=task.work;if(git&&(!w||!['review','added'].includes(w.state)))throw error('This task has no change to post.',409);
-    const done=await post(p,{api:s.api,repo:s.repo,who:NAMES[task.provider],task,head:git?w.head:null,base:project.builds?.main,test:s.where.branch,
+    const done=await post(p,{api:s.api,repo:s.repo,who:nameFor(task.provider),task,head:git?w.head:null,base:project.builds?.main,test:s.where.branch,
       push:async(branch,head)=>{try{await git.at(w.root,['push','--no-verify','origin',head+':refs/heads/'+branch],{timeout:600000,env:{GCM_INTERACTIVE:'never'}});}catch(e){throw error(/rejected|non-fast-forward/i.test(e.stderr||'')?'GitHub has a newer version of this branch, so nothing was posted.':/auth|denied|permission|403/i.test(e.stderr||'')?'Git could not sign in to GitHub, or this account may not add branches there.':'Git could not send the change to GitHub.',502);}}});
     Object.assign(p,{state:'done',url:done.url,said:done.text,at:now(),...(git?{head:w.head}:{})});delete p.problem;append(task,'Posted to GitHub: '+done.text+'\n');if(p.kind==='test')buildReads.delete(project.id);
   }catch(e){p.problem=e.message;throw e;}
@@ -297,8 +304,8 @@ async function withCopy(task,fn){
 // Changes go into one project one after another, so two at once cannot mix.
 const merging=new Map();
 function inTurn(root,fn){const mine=(merging.get(root)||Promise.resolve()).catch(()=>{}).then(fn);merging.set(root,mine);return mine.finally(()=>{if(merging.get(root)===mine)merging.delete(root);});}
-const NAMES={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot'},reviewer=id=>['gemini','copilot'].includes(id);
-const recordWork=(git,task)=>record(git,task.work,{who:NAMES[task.provider],title:task.title});
+const NAMES={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot'},nameFor=id=>NAMES[id]||'Your local model',reviewer=id=>['gemini','copilot'].includes(id);
+const recordWork=(git,task)=>record(git,task.work,{who:nameFor(task.provider),title:task.title});
 // A copy left behind by a stopped task: keep it when it holds changes, tidy it away when it does not.
 async function settle(task){await withCopy(task,async git=>{await recordWork(git,task);if(!task.work.files)await closeWork(git,task,'none');});await save();}
 async function closeWork(git,task,state){await dropCopy(git,task.work);if(state!=='added')await dropBranch(git,task.work);task.work.state=state;}
@@ -429,9 +436,9 @@ async function startTask(task){
     if(!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id==='claude'))))throw error('Claude was not found. Check it in Settings.');
     if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
   } else if(reviewer(task.provider)){
-    if(!project)throw error('Choose a repository for '+NAMES[task.provider]+'.');
-    if(paidRoute[task.provider](process.env))throw error(NAMES[task.provider]+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.');
-    if(!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id===task.provider))))throw error(NAMES[task.provider]+' was not found. Check it in Settings.');
+    if(!project)throw error('Choose a repository for '+nameFor(task.provider)+'.');
+    if(paidRoute[task.provider](process.env))throw error(nameFor(task.provider)+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.');
+    if(!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id===task.provider))))throw error(nameFor(task.provider)+' was not found. Check it in Settings.');
     if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
   } else {
     const models=await getModels().catch(()=>{throw error('Ollama is not responding at localhost:11434');});
@@ -458,7 +465,7 @@ async function startTask(task){
   if(resume)append(task,'Continuing with your answer.\n');else{task.startedAt=now();task.log='';task.usageBefore=task.usage;}
   if(dropped)append(task,'The effort level '+dropped+' is not offered for this model, so the model’s own standard is used.\n');
   if(use.model||use.effort){task.ran=use;append(task,'Using '+[use.model,use.effort&&use.effort+' effort'].filter(Boolean).join(', ')+'.\n');}else delete task.ran;
-  if(control(task.provider).stopAt&&!limits[task.provider]?.windows.some(w=>w.used!=null))append(task,NAMES[task.provider]+' has not reported how much is used, so your stop point could not be checked.\n');
+  if(control(task.provider).stopAt&&!limits[task.provider]?.windows.some(w=>w.used!=null))append(task,nameFor(task.provider)+' has not reported how much is used, so your stop point could not be checked.\n');
   try {await save();}
   catch(e){running.delete(task.id);task.status='failed';task.finishedAt=now();append(task,'Task was not started because it could not be saved: '+e.message+'\n');throw e;}
   showBusy();if(task.card&&project&&!resume)cardStarted(task,project);
@@ -472,7 +479,7 @@ function askStep(task,step,signal){
       done:r=>{run.asks=run.asks.filter(x=>x!==a);append(task,(r.ok?'You allowed: ':'Not allowed: ')+step.what+(step.text?': '+step.text.replace(/\s+/g,' ').slice(0,300):'')+'\n');resolve(r);}};
     if(!run||signal.aborted)return resolve({ok:false});
     run.asks.push(a);signal.addEventListener('abort',()=>{if(run.asks.includes(a))a.done({ok:false});},{once:true});
-    tell(stepNotice(task,NAMES[task.provider],step));
+    tell(stepNotice(task,nameFor(task.provider),step));
   });
 }
 // Some abilities start without a question of their own. With "ask me", the person says yes or no before the agent starts.
@@ -492,9 +499,9 @@ async function savedCard(task,id,cwd,signal){
 async function canAsk(task,cwd,edit,signal){
   if(!edit&&task.provider==='gemini')return false; // It reads a throwaway copy in its plan mode, as before.
   const hooks=await projectHooks(task.provider,task.work?.dir||cwd,cwd);
-  if(hooks.length&&edit)throw Error(NAMES[task.provider]+' cannot change files in this project, because its hooks could answer questions meant for you: '+hooks.join(', ')+'. Use Claude or Codex here, or remove the hooks from the project.');
-  if(hooks.length){append(task,'This project has hooks for '+NAMES[task.provider]+', so it only reads, without the web or subagents.\n');return false;}
-  const own=await ownHooks(task.provider);if(own.length)append(task,'Your own '+NAMES[task.provider]+' hooks run too: '+own.join(', ')+'.\n');
+  if(hooks.length&&edit)throw Error(nameFor(task.provider)+' cannot change files in this project, because its hooks could answer questions meant for you: '+hooks.join(', ')+'. Use Claude or Codex here, or remove the hooks from the project.');
+  if(hooks.length){append(task,'This project has hooks for '+nameFor(task.provider)+', so it only reads, without the web or subagents.\n');return false;}
+  const own=await ownHooks(task.provider);if(own.length)append(task,'Your own '+nameFor(task.provider)+' hooks run too: '+own.join(', ')+'.\n');
   if(edit)await savedCard(task,task.provider,cwd,signal);return !signal.aborted;
 }
 const carryOn=task=>task.ask.by?passOn(task.ask,task.reply):replyPrompt(task.ask.question,task.reply);
@@ -573,7 +580,7 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
     else if(resume){talk=await readTalk(talksDir,task.session);talk.push({role:'user',content:reply,...pics});}
     else talk=[{role:'system',content:tools?LOCAL_RULES+'\n\n'+(edit?EDIT_RULES:direct?DIRECT_RULES:RULES)+'\n\n'+words+ASK_RULES:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:extra+notes+task.prompt,...pics}];
     const keep=direct?keeper(path.join(undoDir,task.id),task.changed||=[]):null;
-    await runLocal({model:task.model,messages:talk,cwd:tools?root:null,edit:edit||direct,able:able||{},skills:tools&&able?.addons&&able.addons!=='never'?await findSkills():[],all:pc&&!edit,closed:pc&&!edit?[dataDir]:[],...(keep?{before:async f=>{await keep.before(f);await save();},after:keep.after}:{}),approve:step=>askStep(task,step,controller.signal),signal:controller.signal,godot:await godotProgram(),
+    await runLocal({model:task.model,messages:talk,cwd:tools?root:null,edit:edit||direct,able:able||{},skills:tools&&able?.addons&&able.addons!=='never'?await findSkills():[],all:pc&&!edit,closed:pc&&!edit?[dataDir]:[],...(keep?{before:async f=>{await keep.before(f);await save();},after:keep.after}:{}),approve:step=>askStep(task,step,controller.signal),signal:controller.signal,godot:godotProgram,
       progress:m=>append(task,m),answer:m=>{task.answer=m.slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u)});
     if(tools&&!chat&&!controller.signal.aborted){const id=isSession(task.session)?task.session:randomUUID();await keepTalk(talksDir,id,talk);task.session=id;}
   }
@@ -642,14 +649,14 @@ function unsend(task){if(task.ask?.by){task.status='review';delete task.ask;dele
 function stopFlow(task,why,state='stopped'){const f=task.flow;f.state=state;f.why=why;delete f.checkId;if(state!=='off')note(f,'',why);}
 // Takes a check that has not started out of the line.
 function dropCheck(task){const id=task.flow?.checkId;if(id)state.tasks=state.tasks.filter(t=>t.id!==id||t.status!=='queued');}
-const flowTell=task=>tell(flowNotice(task,NAMES[task.provider]));
+const flowTell=task=>tell(flowNotice(task,nameFor(task.provider)));
 // A step that was stopped, deleted or taken out of the line ends the handoff, so nothing waits forever.
 const starting=new Set(); // Checks between being made and getting a place or a turn in the line.
 function mendFlows(){
   let any=false;for(const task of state.tasks.filter(moving)){
     const f=task.flow,c=f.checkId&&state.tasks.find(t=>t.id===f.checkId),live=t=>['running','cancelling','answered','waiting','completed'].includes(t.status)||t.status==='queued'&&!!t.go;
-    if(f.state==='check'&&f.checkId&&!starting.has(f.checkId)&&(!c||!live(c))){any=true;stopFlow(task,!c?'The check was deleted.':c.status==='queued'?'The check was taken out of the line.':c.status==='failed'?NAMES[c.provider]+' could not check it.':'The check was stopped.');}
-    else if(['build','fix'].includes(f.state)&&['failed','cancelled','interrupted'].includes(task.status)){any=true;stopFlow(task,task.status==='failed'?NAMES[task.provider]+' stopped with an error.':'You stopped '+NAMES[task.provider]+'.');}
+    if(f.state==='check'&&f.checkId&&!starting.has(f.checkId)&&(!c||!live(c))){any=true;stopFlow(task,!c?'The check was deleted.':c.status==='queued'?'The check was taken out of the line.':c.status==='failed'?nameFor(c.provider)+' could not check it.':'The check was stopped.');}
+    else if(['build','fix'].includes(f.state)&&['failed','cancelled','interrupted'].includes(task.status)){any=true;stopFlow(task,task.status==='failed'?nameFor(task.provider)+' stopped with an error.':'You stopped '+nameFor(task.provider)+'.');}
   }
   return any;
 }
@@ -658,12 +665,12 @@ async function stepEnded(task){
   if(task.checkOf){
     const of=state.tasks.find(t=>t.id===task.checkOf);if(!of?.flow||of.flow.state!=='check'||of.flow.checkId!==task.id||task.status!=='completed'){if(mendFlows())await save();return;}
     if(task.checked!==of.work?.head)return advance(of,{type:'built'});
-    const v=verdict(task.answer);note(of.flow,NAMES[task.provider],v==='good'?'Looks good':v==='fix'?'Needs work':'Gave no clear verdict',v?v==='good':undefined);
-    return advance(of,{type:'checked',verdict:v,report:task.answer,by:NAMES[task.provider]});
+    const v=verdict(task.answer);note(of.flow,nameFor(task.provider),v==='good'?'Looks good':v==='fix'?'Needs work':'Gave no clear verdict',v?v==='good':undefined);
+    return advance(of,{type:'checked',verdict:v,report:task.answer,by:nameFor(task.provider)});
   }
   if(!task.flow||task.flow.state==='off')return;const f=task.flow;
   if(task.status==='completed'){f.state='done';f.why='It changed no files, so there was nothing to check.';return save();}
-  if(task.status==='review'){const fixed=f.state==='fix',same=fixed&&f.sentHead===task.work.head;f.state='build';note(f,NAMES[task.provider],same?'Changed nothing more':fixed?'Sent a new version':'Made the change');return advance(task,{type:'built',same});}
+  if(task.status==='review'){const fixed=f.state==='fix',same=fixed&&f.sentHead===task.work.head;f.state='build';note(f,nameFor(task.provider),same?'Changed nothing more':fixed?'Sent a new version':'Made the change');return advance(task,{type:'built',same});}
   if(mendFlows())await save();
 }
 const goesOn=task=>state.tasks.includes(task)&&moving(task)&&task.status==='review'&&task.work?.state==='review';
@@ -757,7 +764,7 @@ async function startChat(chat){
       if(chat.provider==='gemini')cwd=path.join(dataDir,'chat-room-gemini'); // It is not held to reading only, so it gets a folder of its own.
       if(place)cwd=place.path;else await mkdir(cwd,{recursive:true}); // An empty folder, so plain chats see no project.
       if(chat.provider==='codex'&&!(exe=resolveCodexLaunch()))throw Error('Codex was not found. Check it in Settings.');
-      if(reviewer(chat.provider)&&!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id===chat.provider))))throw Error(NAMES[chat.provider]+' was not found. Check it in Settings.');
+      if(reviewer(chat.provider)&&!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id===chat.provider))))throw Error(nameFor(chat.provider)+' was not found. Check it in Settings.');
       if(chat.provider==='claude'&&!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id==='claude'))))throw Error('Claude was not found. Check it in Settings.');
       const library=chat.role==='chat'&&allowed(chat.provider,'notes')&&chat.place?.project?await sharedNotes(place,chat.title+' '+chat.messages.at(-1).text):null,shared=chat.session?null:library;if(shared?.given.length)say(chat,'note','Given '+shared.given.length+(shared.given.length===1?' note':' notes')+' from the studio vault: '+shared.given.slice(0,12).join(', ')+(shared.given.length>12?' and more':'')+'.');
       const prompt=chatPrompt(chat,shared?.text||facts(chat.role,state,chat.role==='secretary'?await getLimits():null),where),said=chat.messages.filter(m=>m.from!=='note');
@@ -815,6 +822,7 @@ Object.assign(staticRoutes,TOOLS_PAGE);
 Object.assign(staticRoutes,{'/godot':['godot.html','text/html; charset=utf-8'],'/godot.css':['godot.css','text/css; charset=utf-8'],'/godot.js':['godot.js','text/javascript; charset=utf-8']});
 for(const [name,type] of [['rooms.js','text/javascript'],['rooms.css','text/css'],['review.js','text/javascript']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];
 Object.assign(staticRoutes,{'/board':['board.html','text/html; charset=utf-8'],'/board.css':['board.css','text/css; charset=utf-8'],'/board.js':['board.js','text/javascript; charset=utf-8']});
+for(const [name,type] of [['research.js','text/javascript'],['research.css','text/css']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];Object.assign(staticRoutes,{'/research':['research.html','text/html; charset=utf-8']});
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('X-Frame-Options','DENY');
@@ -830,7 +838,9 @@ const server=http.createServer(async(req,res)=>{
       res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/studio-files; HttpOnly; SameSite=Strict');
       // Pictures packed inside a 3D model reach the page as blob addresses, which it makes itself.
       res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' blob: data:; img-src 'self' blob: data:; frame-ancestors 'none'; base-uri 'none'");
-    }if(['/','/live','/chats','/settings','/setup'].includes(route))res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/added; HttpOnly; SameSite=Strict');if(route==='/vault')res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/vault-files; HttpOnly; SameSite=Strict');const [name,mime]=staticRoutes[route];res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store'});const file=await readFile(path.join(base,'public',name));return res.end(name.endsWith('.html')&&settings().theme!=='system'?String(file).replace('<html lang="en">','<html lang="en" data-theme="'+settings().theme+'">'):file);}
+    }if(route==='/research') // Pictures from Steam and YouTube, and the two official players, on this page only.
+      res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' https://*.steamstatic.com https://i.ytimg.com; frame-src https://www.youtube-nocookie.com https://www.tiktok.com; frame-ancestors 'none'; base-uri 'none'");
+    if(['/','/live','/chats','/settings','/setup'].includes(route))res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/added; HttpOnly; SameSite=Strict');if(route==='/vault')res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/vault-files; HttpOnly; SameSite=Strict');const [name,mime]=staticRoutes[route];res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store'});const file=await readFile(path.join(base,'public',name));return res.end(name.endsWith('.html')&&settings().theme!=='system'?String(file).replace('<html lang="en">','<html lang="en" data-theme="'+settings().theme+'">'):file);}
     const media=req.method==='GET'&&route.match(/^\/(?:vault-files|studio-files\/(project|vault|library))\/([\w-]+)$/);
     if(media){
       if(!String(req.headers.cookie||'').split(/;\s*/).includes('forge_media='+mediaToken)||req.headers['sec-fetch-site']==='cross-site')throw error('Unauthorized',403);
@@ -1042,6 +1052,19 @@ const server=http.createServer(async(req,res)=>{
       }
       await save();return json(res,200,{ok:true});
     }
+    if(req.method==='GET'&&route==='/api/research')return json(res,200,{items:researchView(),projects:state.projects.map(p=>({id:p.id,name:p.name}))});
+    if(req.method==='GET'&&route==='/api/research/find')return json(res,200,await findGames(url.searchParams.get('q')));
+    const looked=req.method==='GET'&&route.match(/^\/api\/research\/(game|channel)\/([\w-]+)$/);if(looked)return json(res,200,await (looked[1]==='game'?readSteam:readChannel)(looked[2]));
+    if(req.method==='POST'&&route==='/api/research'){
+      const b=await body(req),more=researchMore(b),found=await lookUp(textField(b.link,500)),list=state.research||[];
+      if(list.some(i=>i.kind===found.kind&&i.ref===found.ref))throw error('You already keep this one.',409);if(list.length>=KEEP)throw error('The list is full. Remove something you no longer need first.',409);
+      state.research=[newItem(found,more),...list];await save();return json(res,201,{ok:true});
+    }
+    const noted=req.method==='POST'&&route.match(/^\/api\/research\/([\w-]+)$/);
+    if(noted){
+      const b=await body(req),i=(state.research||[]).findIndex(x=>x.id===noted[1]);if(i<0)throw error('That one is not in the list any more.',404);
+      if(b.remove===true)state.research.splice(i,1);else Object.assign(state.research[i],researchMore(b,state.research[i]));await save();return json(res,200,{ok:true});
+    }
     if(req.method==='GET'&&route==='/api/more/plugins'){const have=(await getToolbox().catch(()=>({items:[]}))).items.filter(i=>i.app==='Claude Code').flatMap(i=>i.kind==='plugin'?[i.name]:i.plugin?[i.plugin]:[]);return json(res,200,await marketPlugins({have}));}
     if(req.method==='GET'&&route==='/api/more/connectors')return json(res,200,await findConnectors(url.searchParams.get('q')));
     if(req.method==='GET'&&route==='/api/more/models')return json(res,200,{models:await getModels().catch(()=>null),pull:pulling(),free:await freeSpace()});
@@ -1147,7 +1170,7 @@ const server=http.createServer(async(req,res)=>{
       const task=state.tasks.find(t=>t.id===posting[1]),p=task?.posts?.find(p=>p.id===posting[2]),b=await body(req);if(!p)throw error('That request was not found.',404);if(p.state!=='open')throw error('That was answered already.',409);
       if(b.do==='skip'){p.state='skipped';await save();return json(res,200,p);}
       if(b.do!=='post'||b.confirm!==true)throw error('Confirm first.');if(['running','cancelling','answered','waiting'].includes(task.status))throw error('The agent is not done yet.',409);
-      if(postLevel(task,p.kind)==='never')throw error('You switched this off for '+NAMES[task.provider]+'. Change it under Settings, Roles and permissions.',403);
+      if(postLevel(task,p.kind)==='never')throw error('You switched this off for '+nameFor(task.provider)+'. Change it under Settings, Roles and permissions.',403);
       if(needsFiles(p.kind)&&b.head!==task.work?.head)throw error('The change is different from the one you looked at. Look at it again first.',409);
       if(b.title!==undefined&&p.title!==undefined)p.title=textField(b.title,200);if(b.body!==undefined&&p.body!==undefined)p.body=textField(b.body,20000);
       await sendPost(task,p);return json(res,200,p);
