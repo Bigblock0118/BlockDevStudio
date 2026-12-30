@@ -54,6 +54,7 @@
 - [x] Move building rooms, switch them off, and open a workspace from each room.
 - [x] The building as the hub: a shelf of tools, every page in a tab on top of it, and rooms for the board, testing and add-ons.
 - [x] Vaults page: pictures, videos, notes and sounds, read-only.
+- [x] Give tasks from the building, and have the secretary pass prompts and answers on to any agent.
 - [x] Chat room, a secretary that suggests task steps, and a janitor limited to cleanup.
 - [x] Widescreen layouts for every page, and a desktop window that remembers its size and place.
 - [x] Character options, new projects, and copying in saved Claude Code and Codex chats.

@@ -94,7 +94,7 @@ const Rooms=(()=>{
 
   // ---- The workspace of a room that has no page of its own.
   // deps: data() gives {projects, look, main: everyone in the building, tasks, chats, doing(p), names}. pick(id) shows someone in the building.
-  function workspace({dialog,data,pick,arrange}){
+  function workspace({dialog,data,pick,arrange,give}){
     let at=null,was='';
     const DONE=['completed','failed','cancelled'];
     const line=(key,title,small,to,cls)=>{const x=el(typeof to==='string'?'a':'button','item');if(typeof to==='string')x.href=to;else{x.type='button';x.onclick=()=>{dialog.close();to();};}x.dataset.key=key;x.append(el('b','',title),el('small',cls,small));return x;};
@@ -102,13 +102,13 @@ const Rooms=(()=>{
     const link=(text,href,cls)=>{const a=el('a','btn'+(cls?' '+cls:''),text);a.href=href;return a;};
     function fill(){
       const d=data(),{room,project:id}=at,p=id&&d.projects.find(x=>x.id===id),here=d.main.filter(x=>!id||x.floor===id),needs=x=>['waiting','failed'].includes(x.status),head=x=>x.name+': '+x.task.title,person=x=>line(x.id,(id?'':(d.projects.find(q=>q.id===x.floor)?.name||'No project')+' · ')+head(x),d.doing(x),()=>pick(x.id),needs(x)?'needs':'');
-      const task=text=>{const a=link(text,'/','go');a.onclick=()=>{if(id)try{localStorage.setItem('project',id);}catch{}};return a;};
+      const task=(text,cls='go')=>button(text,()=>{dialog.close();give(id);},cls);
       const tasks=d.tasks.filter(t=>!id||t.projectId===id),queued=tasks.filter(t=>t.status==='queued').map(t=>line(t.id,t.title,(d.names[t.provider]||t.provider)+' · '+(t.go?'Waits for its turn':'Saved for later'),'/#'+t.id)),chats=(d.chats||[]).filter(c=>c.role==='chat'&&c.place?.project===id).sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt)).slice(0,6);
       if(room==='work')return [[part('Working now',here.filter(x=>x.status==='running').map(person),'Nobody is working here right now.'),part('Up next',queued,'No tasks are waiting.')],[task('Give an agent a task'),link('Board','/board#'+id),link('Files','/studio#from='+encodeURIComponent('project/'+id)),...(programs()?.projects[id]?.includes('godot')?[link('Run and test','/godot#'+id)]:[]),link('Test builds','/builds#'+id),...opens(id)]];
       if(room==='meeting')return [[part('Questions for you',here.filter(needs).map(person),'Nobody here needs you.'),part('Working with subagents',here.filter(x=>x.crew?.length).map(x=>line(x.id,head(x),x.crew.map(s=>s.name).join(', '),()=>pick(x.id))),'No agent is using subagents right now.'),part('Chats about '+(p?.name||'this project'),chats.map(c=>line(c.id,c.title,d.names[c.provider]||c.provider,'/chats#'+c.id)),'No chats about this project yet.')],[link('Open the chat room','/chats','go')]];
       if(room==='lounge')return [[part('Taking a break',here.filter(x=>['done','out'].includes(x.status)).map(person),'Nobody is on a break.'),part('Finished lately',tasks.filter(t=>DONE.includes(t.status)&&t.finishedAt).sort((a,b)=>Date.parse(b.finishedAt)-Date.parse(a.finishedAt)).slice(0,8).map(t=>line('d'+t.id,t.title,(d.names[t.provider]||t.provider)+' · '+({completed:'Finished',failed:'Failed',cancelled:'Stopped'})[t.status]+' '+new Date(t.finishedAt).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),'/#'+t.id)),'No finished tasks yet.')],[task('Give an agent a task')]];
-      if(room==='studio')return [d.projects.map(q=>{const mine=d.main.filter(x=>x.floor===q.id&&x.status!=='done'),n=d.tasks.filter(t=>t.projectId===q.id&&t.status==='queued').length;return part(q.name+(n?' · '+n+' queued':''),mine.map(x=>line(x.id,head(x),d.doing(x),()=>pick(x.id),needs(x)?'needs':'')),'Nobody is working on it.');}),[secretary(),link('Give an agent a task','/')]];
-      return [[part('Needs you',here.filter(needs).map(person),'Nobody needs you right now.'),part('Working now',here.filter(x=>x.status==='running').map(person),'Nobody is working right now.'),part('Up next',queued,'No tasks are waiting.')],[secretary(),link('Team and supervisor','/team'),link('Give an agent a task','/'),link('Usage','#usage')]];
+      if(room==='studio')return [d.projects.map(q=>{const mine=d.main.filter(x=>x.floor===q.id&&x.status!=='done'),n=d.tasks.filter(t=>t.projectId===q.id&&t.status==='queued').length;return part(q.name+(n?' · '+n+' queued':''),mine.map(x=>line(x.id,head(x),d.doing(x),()=>pick(x.id),needs(x)?'needs':'')),'Nobody is working on it.');}),[secretary(),task('Give an agent a task','')]];
+      return [[part('Needs you',here.filter(needs).map(person),'Nobody needs you right now.'),part('Working now',here.filter(x=>x.status==='running').map(person),'Nobody is working right now.'),part('Up next',queued,'No tasks are waiting.')],[secretary(),link('Team and supervisor','/team'),task('Give an agent a task',''),link('Usage','#usage')]];
     }
     // Programs on this computer that open the whole project. A failed or doubtful start is said in the workspace.
     const programs=()=>window.Panel?.programs;let said='';
