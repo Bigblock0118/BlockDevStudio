@@ -67,3 +67,10 @@ test('Copilot between two turns still counts as working, and a detached copy has
 test('a stopped Codex turn counts as finished',()=>{
   assert.equal(codexState([{type:'event_msg',payload:{type:'turn_started'}},{type:'event_msg',payload:{type:'turn_aborted'}},{type:'event_msg',payload:{type:'token_count'}}]).step.kind,'end');
 });
+test('a Codex file with an old date still counts while it grows, and an old one stays hidden',()=>home(async(dir,put)=>{
+  const meta=()=>({type:'session_meta',payload:{cwd:dir,source:'exec'}}),say=(min,type)=>({timestamp:new Date(Date.now()-min*60e3).toISOString(),type:'event_msg',payload:{type}}),of=async()=>(await outsideAgents({home:dir,projects:[]})).map(o=>[o.id.slice(-2),o.status]);
+  const live=await put(codex(1),264,meta(),say(264,'task_started'),say(1,'agent_reasoning'));await put(codex(2),264,meta(),say(200,'task_started'));
+  assert.deepEqual(await of(),[['01','running']]);
+  const old=new Date(Date.now()-264*60e3);await writeFile(live,[meta(),say(264,'task_started'),say(1,'agent_reasoning'),say(0,'task_complete')].map(x=>JSON.stringify(x)).join('\n')+'\n');await utimes(live,old,old);
+  assert.deepEqual(await of(),[['01','idle']]);
+}));

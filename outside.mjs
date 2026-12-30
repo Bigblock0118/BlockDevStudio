@@ -81,7 +81,15 @@ async function codexHead(f){
   const r={cwd:typeof p.cwd==='string'?p.cwd:'',branch:typeof p.git?.branch==='string'?p.git.branch:'',helper:isObj(p.source),parent:typeof spawn?.parent_thread_id==='string'?spawn.parent_thread_id:'',name:typeof spawn?.agent_nickname==='string'?spawn.agent_nickname:'',exec:p.source==='exec',started:Date.parse(p.timestamp||v.timestamp)||null};
   if(v.type==='session_meta')heads.set(f.file,r);return r;
 }
-const look=async(out,file,since,more)=>{try{const s=await stat(file);if(s.mtimeMs>=since&&s.size)out.push({file,size:s.size,at:s.mtimeMs,began:s.birthtimeMs||null,...more});}catch{}};
+// Windows keeps an old date on a file for as long as a program holds it open and writes to it, as Codex does.
+// So the time comes from the newest entry inside, read again only when the file grew.
+const stamps=new Map(),OLDEST=30*24*60*MIN;
+async function lastWrite(file,s){
+  const was=stamps.get(file);if(was?.size===s.size)return Math.max(was.at,s.mtimeMs);let at=0;
+  for(const n of [HEAD,HEAD*16]){for(const v of rows(await part(file,s.size,Math.max(0,s.size-n),n)).reverse()){at=Date.parse(v.timestamp)||0;if(at)break;}if(at||n>=s.size)break;}
+  at=Math.min(at,Date.now());stamps.set(file,{size:s.size,at});return Math.max(at,s.mtimeMs);
+}
+const look=async(out,file,since,more)=>{try{const s=await stat(file),held=more.provider!=='claude'&&s.mtimeMs>since-OLDEST;if(!s.size||s.mtimeMs<since&&!held)return;const at=held?await lastWrite(file,s):s.mtimeMs;if(at>=since)out.push({file,size:s.size,at,began:s.birthtimeMs||null,...more});}catch{}};
 async function recent(home,since){
   const out=[],root=path.join(home,'.claude','projects');
   for(const d of await readdir(root,{withFileTypes:true}).catch(()=>[]))if(d.isDirectory()){
@@ -162,6 +170,6 @@ export async function outsideAgents({home=os.homedir(),projects=[],skip=()=>fals
     }
     out.push({id:f.provider+'-'+f.id,provider:f.provider,projectId:place?.id||null,copy:!!place?.copy,folder:cwd,branch:(r.branch||h?.branch||'').replace(/^HEAD$/,'').slice(0,120),status,kind:['ask','end'].includes(r.step.kind)?'think':r.step.kind,detail:r.step.detail||'',at:new Date(f.at).toISOString(),crew});
   }
-  for(const m of [heads,states])if(m.size>500)m.clear();
+  for(const m of [heads,states])if(m.size>500)m.clear();if(stamps.size>5000)stamps.clear();
   return out;
 }
