@@ -22,6 +22,7 @@ import {draftPr,ghApi,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
 import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
 import {canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
 import {agentStates,findProjects,LOOKS,openTerminal,setCharacter,setLabel} from './setup.mjs';
+import {findConnectors,freeSpace,marketPlugins,pulling,startPull,stopPull} from './finds.mjs';
 import {acquireLock,replaceFile} from './storage.mjs';
 import { detect, findCommand, nativeExecutable, getModels, OLLAMA, resolveCodexLaunch,findProviderExecutable,providers } from './providers.mjs';
 const exec=promisify(execFile);
@@ -393,7 +394,7 @@ async function undoStep(chat,card){
   else throw error('This step cannot be undone here.',409);
   delete card.undo;return 'Put back.';
 }
-const staticRoutes={'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
+const staticRoutes={'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('X-Frame-Options','DENY');
@@ -412,6 +413,7 @@ const server=http.createServer(async(req,res)=>{
       const v=state.vaults?.find(v=>v.id===media[1]),found=v&&await vaultFile(v.path,url.searchParams.get('path'));if(!found||found.kind==='note')throw error('File not found',404);
       return sendFile(req,res,found);
     }
+    if(req.method==='GET'&&!route.startsWith('/api/')&&String(req.headers.accept||'').includes('text/html')){res.writeHead(404,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});return res.end(await readFile(path.join(base,'public','missing.html')));}
     if(req.method==='GET'&&route==='/api/bootstrap')return json(res,200,{token,state,active:active?.id||null});
     if(!route.startsWith('/api/')||req.headers['x-forge-token']!==token)throw error('Unauthorized',403);
     if(req.method==='GET'&&route==='/api/state')return json(res,200,{state,active:active?.id||null,activity:active?.activity||null,crew:active?[...active.crew.values()]:[]});
@@ -515,6 +517,12 @@ const server=http.createServer(async(req,res)=>{
     const change=req.method==='POST'&&route.match(/^\/api\/projects\/([\w-]+)\/(update|move|remove)$/);
     if(change){
       const b=await body(req),i=state.projects.findIndex(p=>p.id===change[1]),p=state.projects[i];if(!p)throw error('Project not found',404);
+      if(change[2]==='update'&&b.path!==undefined){
+        const raw=textField(b.path,2000);if(!path.isAbsolute(raw))throw error('Use a full folder path.');let dir;try{dir=await realpath(raw);if(!(await stat(dir)).isDirectory())throw Error();}catch{throw error('That folder was not found on this computer.');}
+        if(state.projects.some(x=>x!==p&&x.path===dir))throw error('Another project already uses that folder.',409);
+        if(state.tasks.some(t=>t.projectId===p.id&&(openWork(t)||['running','cancelling','waiting','answered'].includes(t.status)))||(state.chats||[]).some(c=>c.place?.project===p.id&&['running','queued'].includes(c.status)))throw error('An agent’s work on this project is still open. Finish it first, then change the folder.',409);
+        p.path=dir;buildReads.delete(p.id);
+      }
       if(change[2]==='update'){const next={...(b.name!==undefined?{name:textField(b.name,120)}:{}),...(b.style!==undefined?{style:oneOf(b.style,looksNow('styles'))}:{}),...(b.layout!==undefined?{layout:oneOf(b.layout,LOOKS.layouts)}:{})};Object.assign(p,next);}
       if(change[2]==='move'){const to=i+(b.by===-1?-1:1);if(to>=0&&to<state.projects.length){state.projects.splice(i,1);state.projects.splice(to,0,p);}}
       if(change[2]==='remove'){
@@ -525,6 +533,10 @@ const server=http.createServer(async(req,res)=>{
       }
       await save();return json(res,200,{ok:true});
     }
+    if(req.method==='GET'&&route==='/api/more/plugins')return json(res,200,await marketPlugins());
+    if(req.method==='GET'&&route==='/api/more/connectors')return json(res,200,await findConnectors(url.searchParams.get('q')));
+    if(req.method==='GET'&&route==='/api/more/models')return json(res,200,{models:await getModels().catch(()=>null),pull:pulling(),free:await freeSpace()});
+    if(req.method==='POST'&&route==='/api/more/models'){const b=await body(req);if(b.stop===true)stopPull();else{if(b.confirm!==true)throw error('Confirm first.');void startPull(typeof b.model==='string'?b.model.trim():'');}return json(res,200,{ok:true});}
     if(req.method==='GET'&&route==='/api/toolbox')return json(res,200,await getToolbox());
     if(req.method==='GET'&&route==='/api/providers')return json(res,200,await detect());
     if(req.method==='GET'&&route==='/api/project-status'){const p=state.projects.find(p=>p.id===url.searchParams.get('id'));if(!p)throw error('Project not found',404);return json(res,200,await gitInfo(p.path));}

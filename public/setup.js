@@ -22,7 +22,8 @@ function projects(){
     pair.append(picker('Room style',Office.styles.map(s=>[s.id,s.name]),p.style||'classic',style=>change({style})),picker('Layout',layouts,p.layout||'work-top',layout=>change({layout})));
     pair.querySelectorAll('select').forEach((s,k)=>s.dataset.key=k+p.id);
     const up=button('Move earlier',()=>go('/api/projects/'+p.id+'/move',{by:-1})),down=button('Move later',()=>go('/api/projects/'+p.id+'/move',{by:1}));up.disabled=!i;down.disabled=i===state.projects.length-1;
-    tools.append(up,down,button('Remove',()=>{if(confirm('Remove '+p.name+' from BlockDevStudio? Its folder and files stay where they are.'))go('/api/projects/'+p.id+'/remove',{}).then(find);}));
+    const other=button('Change folder',async()=>{if(!setup?.desktop){const v=prompt('Paste the full path of the folder this project should use.',p.path);if(v?.trim())await change({path:v.trim().replace(/^"|"$/g,'')});return;}const r=await go('/api/projects/pick',{});if(r?.path)await change({path:r.path});});
+    tools.append(up,down,other,button('Remove',()=>{if(confirm('Remove '+p.name+' from BlockDevStudio? Its folder and files stay where they are.'))go('/api/projects/'+p.id+'/remove',{}).then(find);}));
     box.append(name,el('small','',p.path));if(gitless.get(p.id)){const g=el('div','nogit'),b=button('Start using Git',async()=>{if(await go('/api/projects/'+p.id+'/git',{confirm:true})){gitless.delete(p.id);gitCheck();}},'go');g.append(el('p','','Agents only work in folders that use Git. This starts it here and changes none of your files.'),b);box.append(g);}box.append(pair,tools);card.append(wingShot(p),box);return card;}));
   if(!state.projects.length)$('mine').append(el('p','note','No projects yet. Add your first one below and it gets its own wing.'));
   if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus();
@@ -113,6 +114,8 @@ function characters(){
 }
 // ---- One part of Settings at a time, kept in the address so other pages can link to it.
 const parts=[['general','General'],['projects','Projects'],['agents','Agents'],['notes','Shared notes'],['tests','Tests and builds'],['look','Building style'],['labels','Room labels'],['characters','Characters'],['history','Bring in chats'],['about','About and your data']];
+const helps={projects:'add-project',agents:'add-agent',notes:'studio-vault',tests:'builds',look:'style',labels:'labels',characters:'characters',history:'bring-chats',general:'settings',about:'data'};
+for(const [id,to] of Object.entries(helps)){const h=$(id).querySelector('h2'),a=el('a','how','How this works');a.href='/guide#'+to;h.after(a);}
 function part(){const want=location.hash.slice(1),now=parts.some(p=>p[0]===want)?want:'general';for(const [id] of parts)$(id).hidden=id!==now;$('parts').replaceChildren(...parts.map(([id,name])=>{const a=el('a','',name);a.href='#'+id;if(id===now)a.setAttribute('aria-current','true');return a;}));const on=$('parts').querySelector('[aria-current]');$('parts').scrollLeft=on.offsetLeft-$('parts').clientWidth/2+on.offsetWidth/2;document.title=parts.find(p=>p[0]===now)[1]+' · Settings';if(now==='look')look();if(now==='labels')labels();}
 addEventListener('hashchange',()=>{part();scrollTo(0,0);});
 let prefs=null;

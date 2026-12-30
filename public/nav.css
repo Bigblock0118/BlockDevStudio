@@ -4,3 +4,5 @@
 #back.top-nav{flex-wrap:nowrap;gap:4px;margin:0}
 
 #theme{flex:none;margin-left:auto;position:sticky;right:0;z-index:1;min-height:44px;padding:0 14px;border:1px solid var(--edge);border-radius:9px;background:var(--bar);color:var(--ink);font:inherit;cursor:pointer}#theme:hover{background:var(--btn-hover);color:var(--ink)}
+
+.how,header .how{color:var(--accent);display:inline-flex;align-items:center;min-height:44px;padding:0;white-space:nowrap}section>.how{margin:-12px 0 8px}#ask .how{color:var(--paper-link);justify-self:start;margin-top:-14px;min-height:36px}

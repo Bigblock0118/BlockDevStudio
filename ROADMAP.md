@@ -49,6 +49,8 @@
 - [ ] Sharing with a co-developer.
 - [x] Toolbox page: installed add-ons as cards, with where each is used.
 - [x] Agents wait in the office for an answer, with answer cards and a reply box.
+- [x] Step-by-step guide for every page, and one place to find add-ons, connectors, models and game tools.
+- [ ] Control panel: model, effort, on or off and a usage limit per agent; plugins and connectors on or off; add-ons in tasks; open game tools.
 - [ ] Shared vault plus a vault per project, with read access per agent; Meshy workshop through the official Meshy CLI; talk between projects.
 - [ ] Several agents at once, agents waiting for an answer, and sessions started outside BlockDevStudio.
 

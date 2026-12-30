@@ -49,6 +49,17 @@ The launcher accepts native CLI executables or the official Codex npm JavaScript
 ## Home page
 Describe a task, pick a project and an agent, then choose **Start** or **Save for later**. A task started while another agent is busy waits its turn. After a restart, nothing starts by itself. Below are the tasks that need you, the ones running, and finished answers. Every page has the same menu at the top.
 
+## Guide and Get more
+**Guide** (http://127.0.0.1:4317/guide) has numbered steps for every part, with a button to the right place. **How this works** on each page opens its steps. When you change a page, change its steps in `public/guide.js`; a test checks that every link in it leads somewhere.
+
+**Get more** (http://127.0.0.1:4317/more) is where to look for:
+- **Game tools**: a short list with links to official pages. The list is in `public/more.js`.
+- **Plugins**: read from the lists Claude Code saved on this computer. It shows the line to paste; the app installs nothing.
+- **Connectors**: searches the public MCP registry when you press Search, and sends only your words. Anyone can list a connector there, so check the maker. A line to paste appears only when the address is plain and needs no key.
+- **Models**: downloads a model into Ollama on this computer after you confirm. Cloud models are refused.
+
+Claude tasks started here still run without plugins and connectors.
+
 ## Letting an agent change files
 Turn on **Let it change files** on the home page before you start a Claude or Codex task. It is off for every new task.
 - The agent works in its own copy (a Git worktree in the data folder). Your unsaved changes are not in that copy.
@@ -64,7 +75,7 @@ Open **Settings** in the menu, or http://127.0.0.1:4317/settings. It has one par
 Every page has a light and a dark mode. It follows your computer until you choose one, in Settings or with the button in the menu. All colors live in `public/theme.css`.
 
 - **New project**: give a name and a place. It makes the folder with a README and starts Git, without a commit.
-- **Projects**: pick a folder (desktop app), paste a path, or add one of the projects found on this computer: Git folders, and Godot, Unity, Unreal and GameMaker folders that are not in Git yet. Agents need Git, so those get a **Start using Git** button, which changes no files. It looks next to the folders Claude Code and Codex already use and in common places such as Documents. Several copies of one repository are grouped, newest first. Removing a project never touches its folder.
+- **Projects**: pick a folder (desktop app), paste a path, or add one of the projects found on this computer: Git folders, and Godot, Unity, Unreal and GameMaker folders that are not in Git yet. Agents need Git, so those get a **Start using Git** button, which changes no files. It looks next to the folders Claude Code and Codex already use and in common places such as Documents. Several copies of one repository are grouped, newest first. **Change folder** points a project at another copy and keeps its tasks. Removing a project never touches its folder.
 - **Agents**: each card shows whether the agent is connected. **Install** and **Sign in** open a visible terminal with the official command, and the card updates by itself. Sign-in status comes from the official CLIs; account details are not kept. An agent that uses an API key is marked as not using your subscription.
 - **Bring in your chats**: lists conversations saved by Claude Code and Codex in your home folder and copies one to the chat room. The original is only read. When you carry on, the copied words are sent to the agent as a new conversation.
 - **Characters**: change the manager (name, skin, hair, beard, glasses, hat, outfit, colors, desk and chair), the secretary, the janitor, and each agent's color and head.
@@ -120,7 +131,7 @@ Suggestions are cards. The app checks each one against that role's fixed list, d
 Open **Vaults**, or http://127.0.0.1:4317/vault, to browse the pictures, videos, notes and sounds in an Obsidian vault or any folder. Search, filter by type or folder, and open notes with working links. Hidden folders are left out, nothing is written, pictures from the web are not loaded, and canvases and bases are not shown.
 
 ### Studio vault
-One vault can be the studio vault, shared by several projects. It has an `Everyone` folder and a folder per project under `Projects`. Choose the projects that share it on the Vaults page. A task or a project chat is then given the notes in `Everyone` and in its own project's folder, up to about 40,000 characters, with the most related notes first. The task shows which notes it was given. This decides what an agent is handed; it does not stop a read-only agent from opening other files on the computer. A finished answer can be kept as a new note, and existing notes are never replaced.
+Notes in a folder named `Reference` are for people: the app does not hand them to agents. One vault can be the studio vault, shared by several projects. It has an `Everyone` folder and a folder per project under `Projects`. Choose the projects that share it on the Vaults page. A task or a project chat is then given the notes in `Everyone` and in its own project's folder, up to about 40,000 characters, with the most related notes first. The task shows which notes it was given. This decides what an agent is handed; it does not stop a read-only agent from opening other files on the computer. A finished answer can be kept as a new note, and existing notes are never replaced.
 
 ## Test builds page
 Watches a shared test branch (`playtest` unless changed) of a project hosted on GitHub. It lists each tested version, its updates and who added them, its check results and its download. Mark a build as working or as having a problem; the mark is also added to `Test builds.md` in the studio vault. Reading uses the official GitHub CLI (`gh`) with its own sign-in.
