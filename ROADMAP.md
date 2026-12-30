@@ -73,3 +73,9 @@
 - [ ] Accessibility and cross-platform UI verification.
 - [ ] Trademark/domain clearance before public launch.
 - [ ] Optional secure remote access only after threat modeling and authentication.
+
+## Android companion
+
+- [ ] Set up a private `BlockDevStudio-Android` repository for the companion.
+- [ ] Start app development once the desktop `v0.7.0` release is published with its Windows installer. Use that release as the desktop compatibility baseline.
+- [ ] Build an installable Android debug APK with a read-only task list backed by sample data. Add authenticated desktop pairing in a later change after a threat model, keeping the desktop server loopback-only by default.
