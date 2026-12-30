@@ -11,7 +11,7 @@ const PICTURES={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/w
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
 export function fileName(v){
   let n=String(v||'').split(/[\\/]/).pop().normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069<>:"|?*`]/g,'').replace(/^[.\s-]+|[.\s]+$/g,'');const ext=path.extname(n).slice(0,12);
-  n=n.slice(0,n.length-path.extname(n).length).slice(0,80).trim()+ext;if(/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(n))n='file-'+n;return n&&n!==ext?n:'file'+ext;
+  n=n.slice(0,n.length-path.extname(n).length).slice(0,80).trim()+ext;if(/^(con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³]|conin\$|conout\$)(\.|$)/i.test(n))n='file-'+n;return n&&n!==ext?n:'file'+ext;
 }
 const extension=n=>path.extname(n).slice(1).toLowerCase();
 export const isPicture=f=>!!PICTURES[extension(f.name)];
