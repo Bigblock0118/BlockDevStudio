@@ -20,9 +20,9 @@ test('each ending of a task has its own notice, and stopping it yourself has non
 test('the app is told once for each thing, and only about the kinds that are on',{skip:process.platform==='win32'},async()=>{
   const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-notice-'))),bin=path.join(tmp,'bin'),dir=path.join(tmp,'game');let child;
   try{
-    await mkdir(bin);await mkdir(dir);execFileSync('git',['init','-q',dir]);
+    await mkdir(bin);await mkdir(dir);const g=(...a)=>execFileSync('git',['-C',dir,...a]);g('init','-q');g('config','user.name','T');g('config','user.email','t@t.invalid');await writeFile(path.join(dir,'a.gd'),'1');g('add','.');g('commit','-qm','one');
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
-if(process.argv[2]==='app-server')process.exit(1);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{if(p.includes('BREAK'))process.exit(3);console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Done'}}));});`,{mode:0o755});
+if(process.argv[2]==='app-server')process.exit(1);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{if(p.includes('BREAK'))process.exit(3);const check=p.includes('Check it independently');if(p.includes('EDIT')&&!check)require('fs').writeFileSync('b.gd','2');console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:check?'looks good':'Done'}}));});`,{mode:0o755});
     // Stands in for the desktop window: what the server tells it is printed.
     await writeFile(path.join(tmp,'desk.mjs'),"process.parentPort={on(){},postMessage:m=>console.log('SENT '+JSON.stringify(m))};");
     const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const url='http://127.0.0.1:'+port;
@@ -34,6 +34,8 @@ if(process.argv[2]==='app-server')process.exit(1);let p='';process.stdin.on('dat
     assert.equal((await call('/api/settings',{notices:{finished:false}})).notices.finished,false);await run('quiet');assert.equal(sent().length,2);assert.equal((await call('/api/settings')).notices.failed,true);
     assert.ok((await call('/api/settings',{notices:{other:true}})).error);assert.ok((await call('/api/settings',{notices:{failed:'no'}})).error);
     const c=await call('/api/chats',{role:'chat',provider:'codex',text:'hello'});await until('the chat',()=>sent().length===3);assert.deepEqual([sent()[2].kind,sent()[2].to],['chats','/chats#'+c.id]);
-    await call('/api/settings',{notify:false});await run('BREAK again');assert.equal(sent().length,3);await call('/api/settings/try-notice',{});await until('the test',()=>sent().length===4);
+    // A handoff speaks once, at its end, and not for each step on the way.
+    await call('/api/settings',{notices:{finished:true}});const h=await call('/api/tasks',{title:'Hand on',prompt:'EDIT',provider:'codex',projectId:p.id,edit:true,flow:{check:'codex',tests:'auto'}});await call('/api/tasks/'+h.id+'/run',{confirm:true});await until('the handoff',async()=>(await call('/api/state')).state.tasks.find(t=>t.id===h.id).flow.state==='done');await until('its notice',()=>sent().length>3);assert.deepEqual(sent().slice(3).map(m=>[m.kind,m.to]),[['needs','/#'+h.id]]);assert.match(sent()[3].title,/checked and ready/);
+    await call('/api/settings',{notify:false});await run('BREAK again');assert.equal(sent().length,4);await call('/api/settings/try-notice',{});await until('the test',()=>sent().length===5);
   }finally{if(child){child.kill();await new Promise(r=>child.exitCode===null?child.once('close',r):r());}await rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
 });

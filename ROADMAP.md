@@ -36,7 +36,8 @@
 
 ## Milestone 3 — game development coordination
 - [ ] GitHub read-only project/PR/issue discovery and task assignment.
-- [ ] Agent handoff documents and evidence-based review workflow.
+- [x] Hand a change from its author to a reviewer, back for fixes, and to the project's tests by itself. Tested with stand-ins only.
+- [ ] Agent handoff documents.
 - [ ] Scoped Obsidian knowledge access and per-provider sharing controls.
 - [ ] Game-specific task templates: graphics, animation, progression, multiplayer, QA.
 - [ ] Resource-aware scheduling and local GPU telemetry.

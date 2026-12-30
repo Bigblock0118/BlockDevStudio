@@ -12,6 +12,7 @@ export function taskNotice(task,who,posts=0){
   return null; // You stopped it yourself.
 }
 export function stepNotice(task,who,step){return {kind:'needs',title:who+' wants to '+step.what,question:(step.text||task.title).slice(0,200),to:'/#'+task.id,seen:['/live']};}
+export function flowNotice(task,who){return {kind:'needs',title:who+(task.flow.state==='done'?'’s change is checked and ready':'’s change needs you'),question:(task.title+(task.flow.why?': '+task.flow.why:'')).slice(0,240),to:'/#'+task.id,seen:['/live']};}
 export function chatNotice(chat,who){
   const last=chat.messages.at(-1),name={secretary:'Your secretary',janitor:'The janitor'}[chat.role]||who,steps=last?.cards?.filter(c=>c.status==='open').length||0;
   const seen=['/chats',...(['secretary','janitor'].includes(chat.role)?['/live']:chat.role==='designer'?['/settings']:[])],more={kind:'chats',to:'/chats#'+chat.id,seen};
