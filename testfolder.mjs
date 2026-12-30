@@ -1,6 +1,6 @@
 // Keeps finished test builds in one folder with a section per game, so a sync program can share them.
 import {execFile} from 'node:child_process';
-import {lstat,mkdir,readdir,rename,rm,stat,writeFile} from 'node:fs/promises';
+import {lstat,mkdir,readdir,rename,rm,stat,statfs,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {download} from './downloads.mjs';
 const fail=(message,status=409)=>Object.assign(Error(message),{status}),MAX=5e9;
@@ -26,6 +26,8 @@ export async function saveBuild(gh,repo,root,game,b,file,{progress,get=download}
   root=await checkFolder(root);const sum=/^sha256:([0-9a-f]{64})$/.exec(file?.digest||'')?.[1];
   if(!Number.isInteger(file?.id)||!sum||!(file.size>0&&file.size<MAX))throw fail('GitHub does not list a checksum for this build, so it cannot be saved from here. Use Get the build.');
   const old=await saved(root,game,b);if(old)return old;
+  // A game often unpacks to several times its download.
+  const disk=await statfs(root).catch(()=>null);if(disk&&disk.bavail*disk.bsize<file.size*8)throw fail('There is not enough free space for this build. Clear out some old builds first.');
   const home=path.join(root,section(game)),dir=path.join(home,nameOf(b)),work=path.join(home,'.saving-'+b.sha.slice(0,7));await mkdir(home,{recursive:true});await rm(work,{recursive:true,force:true});await mkdir(work);
   try{
     const zip=path.join(work,'build.zip');await get(gh,'repos/'+repo+'/actions/artifacts/'+file.id+'/zip',zip,{size:file.size,sum,progress});

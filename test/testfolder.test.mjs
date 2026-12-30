@@ -4,6 +4,10 @@ import {mkdir,mkdtemp,readFile,readdir,realpath,rm,writeFile} from 'node:fs/prom
 import os from 'node:os';
 import path from 'node:path';
 import {crc32} from 'node:zlib';
+import {EventEmitter} from 'node:events';
+import {Readable} from 'node:stream';
+import {createHash} from 'node:crypto';
+import {download} from '../downloads.mjs';
 import {checkFolder,saveBuild,saved,section} from '../testfolder.mjs';
 // A small zip without packing, enough for the unpacker that comes with the system.
 function zip(files){
@@ -22,6 +26,12 @@ test('a build is unpacked into its game section, also when it was zipped twice',
     assert.equal(dir,path.join(root,'D.U.S.T','2026-12-30 abcdef1'));assert.equal(await readFile(path.join(dir,'Game.exe'),'utf8'),'play');assert.match(await readFile(path.join(dir,'About this build.txt'),'utf8'),/Bigger broom \(kyle\)/);
     assert.deepEqual(await readdir(path.join(root,'D.U.S.T')),['2026-12-30 abcdef1']);assert.equal(await saved(root,'D.U.S.T.',b),dir);
     assert.equal(await saveBuild('gh','o/r',root,'D.U.S.T.',b,file,{get:()=>assert.fail('downloaded twice')}),dir);
+  }finally{await rm(root,{recursive:true,force:true});}
+});
+test('a file kept by a check is asked for without the header that GitHub refuses',async()=>{
+  const root=await temp();try{
+    let sent;const start=(exe,args)=>{sent=args;const c=new EventEmitter();c.stdout=Readable.from([Buffer.from('zip')]);c.kill=()=>{};c.stdout.once('end',()=>setImmediate(()=>c.emit('close',0)));return c;};
+    await download('gh','repos/o/r/actions/artifacts/5/zip',path.join(root,'a.zip'),{size:3,sum:createHash('sha256').update('zip').digest('hex'),start});assert.deepEqual(sent,['api','repos/o/r/actions/artifacts/5/zip']);
   }finally{await rm(root,{recursive:true,force:true});}
 });
 test('unsafe or unverifiable builds leave nothing behind',async()=>{

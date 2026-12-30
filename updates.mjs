@@ -23,7 +23,7 @@ export async function checkUpdate(gh,now,{api=ghApi(gh)}={}){
 }
 export async function fetchUpdate(gh,file,dir,o={}){
   await mkdir(dir,{recursive:true});for(const n of await readdir(dir))await rm(path.join(dir,n),{force:true,recursive:true});
-  return download(gh,'repos/'+HOME+'/releases/assets/'+file.id,path.join(dir,file.name),{...o,size:file.size,sum:file.sum});
+  return download(gh,'repos/'+HOME+'/releases/assets/'+file.id,path.join(dir,file.name),{...o,asset:true,size:file.size,sum:file.sum});
 }
 // A copy of the saved projects, tasks and chats from just before an update. The last five are kept.
 export async function backUp(dataFile,dir,version,now=new Date()){

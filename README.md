@@ -144,7 +144,7 @@ Watches a shared test branch (`playtest` unless changed) of a project hosted on 
 
 For a build that passed its checks and was marked as working, **Open one pull request** shows the text first. After you confirm, it creates a `test-build/...` branch at exactly that version and opens one pull request. Nothing is merged. It does not create the test branch, add updates to it, or take updates out.
 
-**Test builds folder.** Choose a folder, and **Save to Test builds** downloads a passed build, compares it with GitHub's checksum and unpacks it into a section for that game, in a folder named by date and version. Sync the folder with a program such as Syncthing to share playable builds. It must be outside every Git project. If Syncthing is used, ignore `.saving-*`, the short-lived folder of a build that is still being unpacked.
+**Test builds folder.** Choose a folder, and **Save to Test builds** downloads a passed build, compares it with GitHub's checksum and unpacks it into a section for that game, in a folder named by date and version. A Stone and Embers build takes about 1.4 GB unpacked. Sync the folder with a program such as Syncthing to share playable builds. It must be outside every Git project. If Syncthing is used, ignore `.saving-*`, the short-lived folder of a build that is still being unpacked.
 
 ## File library
 
