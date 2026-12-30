@@ -8,13 +8,13 @@ import {blankTeam,colleaguePrompt,ended,isLocal,jobPrompt,jobState,jobWait,local
 
 const fail=(message,status=409)=>Object.assign(Error(message),{status}),REPORTS=8,ASKS=3,now=()=>new Date().toISOString();
 export function createDispatch(app){
-  const {getState,save,running,full,startTask,holdBack,barred,getLimits,append,reach,tellTask,tell,nameFor,facts,sendOn,talkToSupervisor,talking,boardCards=async()=>[]}=app;
+  const {getState,save,running,full,startTask,holdBack,barred,getLimits,append,reach,tellTask,tell,nameFor,facts,sendOn,talkToSupervisor,talking,boardCards=async()=>[],missing=async()=>''}=app;
   let last={away:null,gpu:null};const look=async()=>last=await facts();
   const team=()=>({...blankTeam(),...getState().team}),position=id=>team().positions.find(p=>p.id===id),plans=()=>getState().plans||=[];
   const localWorking=()=>[...running.keys()].filter(id=>!running.get(id).paused&&[...getState().tasks,...getState().chats||[]].some(t=>t.id===id&&onThisPc(t.provider,t.model))).length;
   // Why this agent cannot start now, or nothing. Work that starts by itself also follows the rules for local models.
   async function wait({agent,model='',projectId='',what='task'},seen){
-    const no=barred(agent,what,projectId);if(no)return no;
+    const no=barred(agent,what,projectId)||await missing(agent,model);if(no)return no;
     if(isLocal(agent))return onThisPc(agent,model)?localWait(team().local,{...seen,working:localWorking()}):'';
     const l=(await getLimits())[agent];if(l){const o=outOfUsage(l.windows);if(o.out)return nameFor(agent)+' is out of usage'+(o.until?' until '+new Date(o.until).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'}):'')+'.';}
     return holdBack(agent);

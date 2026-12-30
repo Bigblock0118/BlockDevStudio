@@ -164,9 +164,9 @@ A failed task says why in plain words when the agent gave a known reason: no usa
 
 Goose, OpenCode, Qwen Code and Aider are open coding agents. Here they work with the models in Ollama on this PC and cost nothing.
 
-1. Install Ollama and download a model that can use tools, such as `qwen3.5:9b`, under **Get more**, **Models**.
-2. Open **Settings**, **Agents** and choose **Install** on the agent's card.
-3. Pick a model on the card, or leave it on **Standard**, then pick the agent on the home page.
+1. Install Ollama and download a model that can use tools under **Get more**, **Models**.
+2. Open **Settings**, **Agents**, then **Add a free agent**, and choose **Install**. None is set up before that.
+3. Choose a model on the card, then pick the agent on the home page.
 
 - They read a temporary copy of your last saved version, or change files in a separate copy that you look through first.
 - **Goose, OpenCode and Qwen Code** ask before a command, unless you choose otherwise. Plain looks at files inside the project need no yes. OpenCode and Qwen Code can open web pages, which you can switch off.
