@@ -69,6 +69,9 @@
 - [x] File library in the studio vault, listed for agents and able to supply files to their changes.
 - [x] Reviews for library files: approval, license, source, credits, and checks before a game uses them.
 - [x] Studio page: make 3D models with Meshy, with the cost shown first.
+- [x] Studio page: make images (Codex, Grok, ComfyUI), sound effects, and sound, music and video, with what it uses shown first.
+- [ ] Voices, and music without a graphics card. The services for it need an API key.
+- [ ] Turn finished videos into OGV for Godot.
 - [x] Open installed game tools from projects, Studio files and Settings.
 - [ ] Studio page: make images, audio and video with connected tools, with the cost shown first.
 - [x] Add-ons in tasks: skills and connectors for Codex, Copilot and Gemini, skills for local models.

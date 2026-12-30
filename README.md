@@ -237,6 +237,19 @@ Agents with the shared notes permission get a list of their own project's librar
 
 **Settings, Game tools** lists programs found on this computer, such as Godot, Blender, Blockbench, Krita, Aseprite, Audacity, Obsidian, VS Code and CapCut. They are looked for on PATH, in the list of installed programs that Windows keeps, and where you say they are. A project can be opened in Godot or a code editor from the home page, and a file in a matching tool from the Studio. Only programs in `tools.mjs` can start, with separate arguments and never through a shell. The app asks first when the project's Godot version is different. Agents cannot open them.
 
+## Making images, sound and video
+
+In a library, the Studio page can make files and save each one with its source and license, as "Needs a look". What a tool uses is shown above its button, and nothing starts without that press.
+
+| Tool | Makes | What it needs |
+| --- | --- | --- |
+| Sound effect maker | Sound effects (WAV) | Nothing. It is part of the app (`public/synth.js`) and free |
+| Codex | Images | A ChatGPT plan. Images count toward the Codex limit. A free plan may not include them |
+| Grok Build | Images, and videos of 6 or 10 seconds | SuperGrok or higher. Uses the weekly Grok allowance. Results carry a watermark that may not be removed |
+| ComfyUI | Images, sound, music and video, from workflows you export and add | A good graphics card. Free. Each model has its own license |
+
+Codex and Grok run without API keys, with every tool but the picture and video ones switched off, and stop after one result. Codex does not start on a key, on a plan billed per use, or once a limit is used up. Grok does not report how much is left, so bought Extra Usage Credits can be used after the weekly allowance. ComfyUI is reached only at `127.0.0.1` on port 8188 or 8000, and workflows with nodes that cost credits are refused. Services that need an API key, such as ElevenLabs, are left out, because the app stores no keys.
+
 ## Making models with Meshy
 
 The Studio page can make a 3D model from words with the official Meshy CLI (`meshy-cli`, installed from npm) and its browser sign-in. Keys and other addresses in the environment are not passed on. The price comes from the tool's own dry run, which sends nothing. Pressing the button with the price starts one model, with that price as the limit. If the start is unclear, the app says so and never sends it again. A model that was paid for but not fetched can be fetched again without a new charge. Agents cannot start one.
