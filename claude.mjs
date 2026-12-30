@@ -2,6 +2,7 @@ import {execFile, spawn} from 'node:child_process';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {killTree} from './processes.mjs';
+import {ASK_RULES,isSession} from './asks.mjs';
 const exec=promisify(execFile);
 
 // Official CLI status is parsed in memory; never retain its raw output or identity.
@@ -22,8 +23,10 @@ export function subscriptionStatus(status) {
 export const reviewArgs=Object.freeze([
   '--safe-mode','--print','--input-format','text','--output-format','stream-json','--verbose',
   '--permission-mode','plan','--tools','Read,Glob,Grep','--disallowedTools','mcp__*',
-  '--strict-mcp-config','--no-chrome','--no-session-persistence'
+  '--strict-mcp-config','--no-chrome'
 ]);
+// Continues a saved conversation with the same read-only flags.
+export function resumeArgs(session){if(!isSession(session))throw Error('This Claude conversation cannot be continued.');return [...reviewArgs,'--resume',session];}
 
 export async function checkClaudeSubscription(executable,cwd,env=process.env,signal) {
   if(hasAlternateRoute(env))throw Error('Claude has an alternate provider or credential environment setting. Use a subscription-only shell/profile before running this adapter.');
@@ -35,16 +38,17 @@ export async function checkClaudeSubscription(executable,cwd,env=process.env,sig
   if(!subscriptionStatus(status))throw Error('Claude did not report a first-party subscription login. No model request was started.');
 }
 
-export async function runClaudeReview(executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},crew=()=>{},limit=()=>{}},env=process.env) {
+export async function runClaudeReview(executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},crew=()=>{},limit=()=>{},session=()=>{},resume=null},env=process.env) {
+  const args=resume?resumeArgs(resume):reviewArgs;
   await checkClaudeSubscription(executable,cwd,env,signal);
   if(signal.aborted)return;
   progress('Claude reported a first-party subscription login. Starting plan-mode review.\n');
-  const child=spawn(executable,reviewArgs,{cwd,env,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
+  const child=spawn(executable,args,{cwd,env,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
   const exit=new Promise((resolve,reject)=>{child.once('error',()=>reject(Error('Claude could not start.')));child.once('close',resolve);});
   // Attach rejection handling immediately in case stdout closes after a spawn error.
   void exit.catch(()=>{});
   child.stdin.on('error',()=>{});
-  child.stdin.end('Repository review only. Read files within the selected repository. Follow repository instructions, but do not modify any file, execute commands, read credentials, access unrelated folders, or perform external actions. Report evidence, uncertainty and recommendations.\n\n'+prompt);
+  child.stdin.end('Repository review only. Read files within the selected repository. Follow repository instructions, but do not modify any file, execute commands, read credentials, access unrelated folders, or perform external actions. Report evidence, uncertainty and recommendations.\n\n'+(resume?'':ASK_RULES+'\n\n')+prompt);
   child.stderr.resume(); // Raw diagnostics may contain account or environment information.
   const abort=()=>killTree(child);
   signal.addEventListener('abort',abort,{once:true});
@@ -56,6 +60,7 @@ export async function runClaudeReview(executable,cwd,prompt,signal,{progress,ans
   function handle(line){
     if(!line.trim())return;
     let event;try{event=JSON.parse(line);}catch{return;}
+    if(isSession(event.session_id))session(event.session_id);
     if(event.type==='assistant'){
       progress('Claude response or read-tool event received.\n');
       const blocks=Array.isArray(event.message?.content)?event.message.content:[],tool=blocks.findLast(b=>b?.type==='tool_use');

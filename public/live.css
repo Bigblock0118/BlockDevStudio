@@ -41,3 +41,13 @@ section{padding-block:30px 10px}section:last-of-type{padding-bottom:40px}.head h
 .track{display:flex;height:14px;background:#24282d;border-radius:3px;overflow:hidden}.track i{display:block;height:100%}
 .note{color:var(--muted);font-size:14px;max-width:70ch}
 :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#scene{position:relative}
+#talk{position:absolute;scroll-margin:14px;z-index:5;width:min(440px,calc(100% - 16px));background:#fbf8f1;color:#1d2126;border-radius:16px;padding:16px;box-shadow:0 10px 40px #000c}
+#talk::after{content:'';position:absolute;left:var(--tip);width:18px;height:18px;margin-left:-9px;background:inherit;transform:rotate(45deg)}#talk.above::after{bottom:-8px}#talk.below::after{top:-8px}
+#talk .who{display:grid;grid-template-columns:32px minmax(0,1fr) 44px;gap:0 10px;align-items:center;margin:-6px -6px 8px 0}#talk .who canvas{width:32px;height:40px}#talk .who b{display:block}#talk .who small{display:block;color:#5b6470;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#talk .ask{font-size:18px;line-height:1.35;font-weight:650;margin:0 0 12px;overflow-wrap:anywhere;max-height:200px;overflow:auto}
+#talk details{margin:0 0 12px;font-size:14px}#talk summary{cursor:pointer;padding:6px 0;color:#48515b}#talk pre{margin:0;max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 Inter,'Segoe UI',system-ui,sans-serif}
+#talk button{font:inherit;cursor:pointer;min-height:44px;border-radius:10px;border:0;padding:8px 14px}#talk button:disabled{opacity:.5;cursor:default}
+#talk .cards{display:grid;gap:8px;margin-bottom:12px}#talk .cards button{display:block;width:100%;text-align:left;background:#fff;color:inherit;border:2px solid #d8cfbb;padding:10px 14px}#talk .cards button:hover:not(:disabled){border-color:#b5651d;background:#fff6ea}#talk .cards small{display:block;color:#5b6470;font-size:14px}
+#talk form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}#talk textarea{min-height:44px;height:64px;max-height:200px;resize:vertical;padding:10px 12px;border:1px solid #a89f8c;border-radius:10px;background:#fff;color:inherit;font:16px/1.4 Inter,'Segoe UI',system-ui,sans-serif}
+#talk .go{background:#a4530f;color:#fff;font-weight:700}#talk .quiet{background:none;color:#5b6470;padding-inline:0;margin-right:18px}#talk .x{background:none;padding:0;font-size:24px;color:#48515b}#talk .err{color:#a32615;margin:8px 0 0}#talk :focus-visible{outline-color:#a4530f;outline-offset:1px}

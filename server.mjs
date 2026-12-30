@@ -8,6 +8,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {runClaudeReview} from './claude.mjs';
 import {killTree} from './processes.mjs';
+import {ASK_RULES,isSession,parseAsk,replyPrompt} from './asks.mjs';
 import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
 import {createPresence} from './presence.mjs';
 import {readToolbox} from './toolbox.mjs';
@@ -36,6 +37,7 @@ async function initialize() {
   ownsLock=true;
   try {state=JSON.parse(await readFile(dataFile,'utf8'));} catch(e){if(e.code!=='ENOENT')throw e;}
   for(const task of state.tasks) if(['running','cancelling'].includes(task.status)){task.status='interrupted';task.finishedAt=new Date().toISOString();}
+    else if(task.status==='answered')task.status='waiting'; // Never start work on its own after a restart.
   await save();
 }
 process.on('exit',()=>{if(ownsLock){try{unlinkSync(lockFile);}catch(e){if(e.code!=='ENOENT')console.error('Could not clear instance lock:',e.message);}}});
@@ -113,7 +115,8 @@ async function getLimits(){
 }
 async function startTask(task){
   if(active)throw error('One agent is already running. Wait or cancel it.',409);
-  if(task.status!=='queued')throw error('Only queued tasks can run',409);
+  const from=task.status;if(!['queued','answered','failed'].includes(from))throw error('This task cannot run now',409);
+  const resume=!!(task.reply&&task.session&&task.ask); // Carries on the same conversation with the person's answer.
   const project=state.projects.find(p=>p.id===task.projectId);
   if(!['codex','claude','ollama'].includes(task.provider)) throw error('This provider is not enabled yet');
   let exe=null;
@@ -129,19 +132,21 @@ async function startTask(task){
     const models=await getModels().catch(()=>{throw error('Ollama is not responding at localhost:11434');});
     if(!models.some(m=>m.name===task.model))throw error('Choose a locally listed model.');
   }
-  if(active||task.status!=='queued'||!state.tasks.includes(task))throw error('Task state changed; try again.',409);
+  if(active||task.status!==from||!state.tasks.includes(task))throw error('Task state changed; try again.',409);
   const controller=new AbortController();
   active={id:task.id,controller,activity:{kind:'think',detail:''},crew:new Map()};
-  task.status='running';task.startedAt=now();task.log='';task.answer='';task.finishedAt=null;
+  task.status='running';task.answer='';task.finishedAt=null;
+  if(resume)append(task,'Continuing with your answer.\n');else{task.startedAt=now();task.log='';}
   try {await save();}
   catch(e){active=null;task.status='failed';task.finishedAt=now();append(task,'Task was not started because it could not be saved: '+e.message+'\n');throw e;}
-  void executeTask(task,project,exe,controller);
+  void executeTask(task,project,exe,controller,resume);
 }
-async function executeTask(task,project,exe,controller){
+async function executeTask(task,project,exe,controller,resume){
   try {
     if(task.provider==='codex'){
-      const instruction='Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.\n\n'+task.prompt;
-      const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox','read-only','--json','-'],{cwd:project.path,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
+      const instruction=(resume?'':ASK_RULES+'\n\n')+'Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.\n\n'+(resume?replyPrompt(task.ask.question,task.reply):task.prompt);
+      if(resume&&!isSession(task.session))throw Error('This Codex conversation cannot be continued.');
+      const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox','read-only','--json',...(resume?['resume',task.session]:[]),'-'],{cwd:project.path,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
       child.stdin.on('error',()=>{});child.stdin.end(instruction);
       let buffer='';
       child.stdout.setEncoding('utf8');
@@ -149,7 +154,7 @@ async function executeTask(task,project,exe,controller){
         buffer+=s;
         let i;while((i=buffer.indexOf('\n'))>=0){
           const line=buffer.slice(0,i);buffer=buffer.slice(i+1);
-          try{const e=JSON.parse(line);if(e.type==='item.started')codexActivity(task,e.item);codexCrew(task,e.item);if(e.type==='item.completed')setActivity(task,'think');
+          try{const e=JSON.parse(line);if(e.type==='thread.started'&&isSession(e.thread_id))task.session=e.thread_id;if(e.type==='item.started')codexActivity(task,e.item);codexCrew(task,e.item);if(e.type==='item.completed')setActivity(task,'think');
           if(e.type==='turn.completed'&&e.usage)addUsage(task,{input:e.usage.input_tokens,cached:e.usage.cached_input_tokens,output:e.usage.output_tokens});
           if(e.type==='item.completed'&&e.item?.type==='agent_message'){task.answer=(task.answer+'\n'+e.item.text).trim().slice(-MAX_LOG);append(task,'Assistant response received.\n');}
           else if(e.item?.type==='error')append(task,'Codex reported: '+(e.item.message||JSON.stringify(e.item))+'\n');
@@ -166,7 +171,8 @@ async function executeTask(task,project,exe,controller){
       if(code!==0&&!controller.signal.aborted)throw Error('Codex exited with code '+code);
       if(!task.answer&&!controller.signal.aborted)throw Error('Codex finished without a response. Check its sign-in and the events above.');
     } else if(task.provider==='claude'){
-      await runClaudeReview(exe,project.path,task.prompt,controller.signal,{
+      await runClaudeReview(exe,project.path,resume?replyPrompt(task.ask.question,task.reply):task.prompt,controller.signal,{
+        resume:resume?task.session:null,session:id=>{task.session=id;},
         progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
         activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u),crew:(id,change)=>setCrew(task,id,change),limit:noteClaudeLimit
       });
@@ -181,10 +187,21 @@ async function executeTask(task,project,exe,controller){
       }
       buffer+=decoder.decode();if(buffer.trim()){const event=JSON.parse(buffer);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);if(event.done)addUsage(task,{input:event.prompt_eval_count,output:event.eval_count});}
     }
-    task.status=controller.signal.aborted?'cancelled':'completed';
+    if(controller.signal.aborted)task.status='cancelled';
+    else{
+      if(resume)(task.talk||=[]).push({question:task.ask.question,answer:task.reply,at:now()});
+      delete task.reply;delete task.ask;
+      const ask=task.provider!=='ollama'&&isSession(task.session)?parseAsk(task.answer):null;
+      if(ask){task.ask={...ask,at:now()};task.status='waiting';append(task,'Waiting for your answer.\n');}else task.status='completed';
+    }
   }catch(e){task.status=controller.signal.aborted?'cancelled':'failed';append(task,e.message+'\n');}
-  finally{task.finishedAt=now();active=null;if(task.provider==='codex')limits.codex.checkedAt=null; // Usage changed: ask again.
-    await save().catch(e=>console.error('Failed to save task',e));}
+  finally{task.finishedAt=task.status==='waiting'?null:now();active=null;if(task.provider==='codex')limits.codex.checkedAt=null; // Usage changed: ask again.
+    await save().catch(e=>console.error('Failed to save task',e));void startAnswered();}
+}
+// An answer given while another agent was busy starts as soon as that one ends.
+async function startAnswered(){
+  const task=active?null:state.tasks.filter(t=>t.status==='answered').sort((a,b)=>Date.parse(a.answeredAt)-Date.parse(b.answeredAt))[0];if(!task)return;
+  try{await startTask(task);}catch(e){if(task.status==='answered'&&!active){task.status='waiting';append(task,'Could not continue: '+e.message+'\n');await save().catch(()=>{});}}
 }
 const staticRoutes={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{
@@ -219,10 +236,20 @@ const server=http.createServer(async(req,res)=>{
       const task={id:randomUUID(),title:textField(b.title,120),prompt:textField(b.prompt,24000),projectId:b.projectId||null,provider:b.provider,model:b.provider==='ollama'?textField(b.model,200):null,status:'queued',createdAt:now(),log:'',answer:''};
       state.tasks.unshift(task);await save();return json(res,201,task);
     }
-    if(req.method==='POST'&&/^\/api\/tasks\/[^/]+\/(run|cancel|delete)$/.test(route)){
+    if(req.method==='POST'&&/^\/api\/tasks\/[^/]+\/(run|cancel|delete|answer|retry|dismiss)$/.test(route)){
       const [, , , id, action]=route.split('/'),task=state.tasks.find(t=>t.id===id);if(!task)throw error('Task not found',404);
-      if(action==='run'){const b=await body(req);if(b.confirm!==true)throw error('Confirm execution first.');await startTask(task);}
-      if(action==='cancel'){if(active?.id!==id)throw error('Task is not running',409);task.status='cancelling';active.controller.abort();await save();}
+      if(action==='run'){const b=await body(req);if(b.confirm!==true)throw error('Confirm execution first.');if(task.status!=='queued')throw error('Only queued tasks can run',409);await startTask(task);}
+      if(action==='answer'){
+        const text=textField((await body(req)).text,8000);if(task.status!=='waiting'||!task.ask)throw error('This agent is not waiting for an answer',409);
+        task.reply=text;task.answeredAt=now();task.status='answered';
+        if(active)await save();else try{await startTask(task);}catch(e){if(task.status==='answered'&&!active)task.status='waiting';if(task.status!=='answered')throw e;}
+      }
+      if(action==='retry'){const b=await body(req);if(b.confirm!==true)throw error('Confirm execution first.');if(task.status!=='failed')throw error('Only failed tasks can be tried again',409);await startTask(task);}
+      if(action==='dismiss'){if(task.status!=='failed')throw error('Only failed tasks can be dismissed',409);task.dismissed=true;await save();}
+      if(action==='cancel'){
+        if(['waiting','answered'].includes(task.status)){task.status='cancelled';task.finishedAt=now();await save();}
+        else{if(active?.id!==id)throw error('Task is not running',409);task.status='cancelling';active.controller.abort();await save();}
+      }
       if(action==='delete'){if(active?.id===id)throw error('Cancel the active task first.',409);state.tasks=state.tasks.filter(t=>t.id!==id);await save();}
       return json(res,200,{ok:true});
     }

@@ -13,19 +13,27 @@ test('local server rejects cross-origin requests, queues and executes a mocked r
   execFileSync('git',['init','-q',project]);
   // Tests use a mock CLI, never real AI accounts.
   if(process.platform==='win32'){await rm(tmp,{recursive:true,force:true});t.skip('POSIX mock executable; Windows integration is covered by separate adapter tests.');return;}
+  const session='0a1b2c3d-1111-4222-8333-444455556666',ask=text=>'Found two ways.\n```ask\n'+JSON.stringify({question:text,options:[{label:'Keep',detail:'Slower'},'Drop']})+'\n```';
   await writeFile(path.join(bin,'codex'),`#!/bin/sh
   if test "$1" = "app-server"; then
     read a; echo '{"id":1,"result":{}}'; read b; read c
     echo '{"id":2,"result":{"accountId":"SENSITIVE_MOCK_ID","rateLimits":{"planType":"plus","primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":1900000000},"secondary":{"usedPercent":8,"windowDurationMins":10080,"resetsAt":1900000000}}}}'
     cat >/dev/null; exit 0
   fi
+  if test "$7" = "resume"; then
+    test "$1 $2 $3 $4 $5 $6 $8 $9" = "--ask-for-approval never exec --sandbox read-only --json ${session} -" || exit 7
+    grep -q '^Answer: Keep' || exit 6
+    printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"Codex kept them."}}'; exit 0
+  fi
   test "$1" = "--ask-for-approval" && test "$2" = "never" && test "$3" = "exec" && test "$4" = "--sandbox" && test "$5" = "read-only" && test "$6" = "--json" && test "$7" = "-" || exit 8
-  cat >/dev/null
+  if grep -q ASK_ME; then
+    printf '%s\\n' '{"type":"thread.started","thread_id":"${session}"}' '${JSON.stringify({type:'item.completed',item:{type:'agent_message',text:ask('Codex: keep old saves?')}})}'; exit 0
+  fi
   printf '%s\\n' '{"type":"item.completed","item":{"type":"error","message":"Mock notice"}}'
   printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"Mock audit completed."}}'
   printf '%s\\n' '{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":7}}'
   `,{mode:0o755});
-  const claudeArgs=JSON.stringify(['--safe-mode','--print','--input-format','text','--output-format','stream-json','--verbose','--permission-mode','plan','--tools','Read,Glob,Grep','--disallowedTools','mcp__*','--strict-mcp-config','--no-chrome','--no-session-persistence']);
+  const claudeArgs=JSON.stringify(['--safe-mode','--print','--input-format','text','--output-format','stream-json','--verbose','--permission-mode','plan','--tools','Read,Glob,Grep','--disallowedTools','mcp__*','--strict-mcp-config','--no-chrome']);
   await writeFile(path.join(bin,'claude'),`#!${process.execPath}
 const args=process.argv.slice(2);
 if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
@@ -33,6 +41,7 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
 }else if(JSON.stringify(args)===${JSON.stringify(claudeArgs)}){
   let prompt='';process.stdin.on('data',x=>prompt+=x);process.stdin.on('end',()=>{
     if(!prompt.includes('Review repository'))process.exit(8);
+    if(prompt.includes('ASK_ME')){console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,session_id:'${session}',result:${JSON.stringify(ask('Claude: keep old saves?'))}}));return;}
     console.error('SENSITIVE_MOCK_STDERR');
     console.log(JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',name:'Read',input:{file_path:process.cwd()+'/src/player.gd'}}]}}));
     console.log(JSON.stringify({type:'rate_limit_event',rate_limit_info:{status:'allowed',utilization:0.31,rateLimitType:'five_hour',resetsAt:1900000000}}));
@@ -44,6 +53,10 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     setTimeout(()=>{
     console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:'Mock Claude review completed.',usage:{input_tokens:5,cache_creation_input_tokens:20,cache_read_input_tokens:75,output_tokens:9}}));},900);
   });
+}else if(JSON.stringify(args)===${JSON.stringify(JSON.stringify([...JSON.parse(claudeArgs),'--resume',session]))}){
+  let prompt='';process.stdin.on('data',x=>prompt+=x);process.stdin.on('end',()=>{
+    if(!prompt.includes('Answer: My own words'))process.exit(7);
+    console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,session_id:'${session}',result:'Claude used your words.'}));});
 }else process.exit(9);
 `,{mode:0o755});
   const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));
@@ -88,6 +101,23 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     assert.deepEqual(result.state.tasks[0].usage,{input:100,cached:75,output:9});
     for(const page of ['/live','/live.css','/live.js','/office.js'])assert.equal((await fetch(url+page)).status,200);
     assert.doesNotMatch(JSON.stringify(result),/SENSITIVE_MOCK/);
+    // Both agents ask, wait, and carry on with the answer. An answer given while another agent works is queued.
+    const make=async(provider,prompt)=>{const t=await (await request('/api/tasks','POST',{title:provider,prompt,provider,projectId:p.id})).json();assert.equal((await request('/api/tasks/'+t.id+'/run','POST',{confirm:true})).status,200);return t.id;};
+    const until=async(id,...want)=>{let t;for(let i=0;i<60;i++){t=(await (await request('/api/state')).json()).state.tasks.find(t=>t.id===id);if(want.includes(t.status))return t;await new Promise(r=>setTimeout(r,100));}assert.fail('Task stayed '+t.status+': '+t.log);};
+    const codexAsk=await make('codex','ASK_ME'),asked=await until(codexAsk,'waiting','completed','failed');
+    assert.equal(asked.status,'waiting',asked.log);assert.equal(asked.ask.question,'Codex: keep old saves?');assert.deepEqual(asked.ask.options,[{label:'Keep',detail:'Slower'},{label:'Drop',detail:''}]);assert.equal(asked.ask.context,'Found two ways.');
+    const claudeAsk=await make('claude','Review repository ASK_ME');await until(claudeAsk,'waiting');
+    assert.equal((await request('/api/tasks/'+codexAsk+'/answer','POST',{text:' '})).status,400);
+    await stop();await launch();({token}=await (await fetch(url+'/api/bootstrap')).json());await until(codexAsk,'waiting'); // Questions survive a restart.
+    const busy=await make('claude','Review repository');
+    assert.equal((await request('/api/tasks/'+codexAsk+'/answer','POST',{text:'Keep'})).status,200);await until(codexAsk,'answered');
+    assert.equal((await request('/api/tasks/'+codexAsk+'/answer','POST',{text:'Drop'})).status,409);
+    const done=await until(codexAsk,'completed','failed');assert.equal(done.status,'completed',done.log);assert.equal(done.answer,'Codex kept them.');assert.equal(done.ask,undefined);assert.equal(done.talk[0].answer,'Keep');await until(busy,'completed');
+    assert.equal((await request('/api/tasks/'+claudeAsk+'/answer','POST',{text:'My own words'})).status,200);assert.equal((await until(claudeAsk,'completed','failed')).answer,'Claude used your words.');
+    // A failed task can be tried again or dismissed.
+    const broken=await make('claude','Unexpected');await until(broken,'failed');assert.equal((await request('/api/tasks/'+broken+'/retry','POST',{})).status,400);
+    assert.equal((await request('/api/tasks/'+broken+'/retry','POST',{confirm:true})).status,200);await until(broken,'failed');assert.equal((await request('/api/tasks/'+broken+'/dismiss','POST',{})).status,200);
+    assert.equal((await request('/api/tasks/'+broken+'/answer','POST',{text:'x'})).status,409);assert.equal((await request('/api/tasks/'+broken+'/delete','POST',{})).status,200);
     await stop();await launch();
     ({token}=await (await fetch(url+'/api/bootstrap')).json());result=await (await request('/api/state')).json();assert.equal(result.state.tasks[0].status,'completed');
   }finally{await stop();await rm(tmp,{recursive:true,force:true});}
