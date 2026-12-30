@@ -37,8 +37,8 @@ function picture(name,color,seed=''){
 // The same skill or connector set up for both tools is one card.
 function merge(items){
   const by=new Map();
-  for(const i of items){const id=i.kind+'|'+i.name.toLowerCase(),o=by.get(id);if(!o){by.set(id,{...i,id,apps:[i.app],projects:[...i.projects]});continue;}
-    if(!o.apps.includes(i.app))o.apps.push(i.app);o.projects=[...new Set([...o.projects,...i.projects])];o.everywhere||=i.everywhere;o.off&&=i.off;o.plugin||=i.plugin;if(i.note&&!o.note.includes(i.note))o.note=[o.note,i.note].filter(Boolean).join('. ');}
+  for(const i of items){const id=i.kind+'|'+i.name.toLowerCase(),o=by.get(id);if(!o){by.set(id,{...i,id,apps:[i.app],from:{[i.app]:i.plugin},offs:{[i.app]:i.off},projects:[...i.projects]});continue;}
+    if(!o.apps.includes(i.app))o.apps.push(i.app);o.from[i.app]||=i.plugin;o.offs[i.app]=(o.offs[i.app]??true)&&i.off;o.projects=[...new Set([...o.projects,...i.projects])];o.everywhere||=i.everywhere;o.off&&=i.off;o.plugin||=i.plugin;if(i.note&&!o.note.includes(i.note))o.note=[o.note,i.note].filter(Boolean).join('. ');}
   return [...by.values()];
 }
 const same=(i,u)=>i.kind===u.kind&&i.apps.includes(u.app)&&i.name.toLowerCase()===u.name.toLowerCase(),sum=list=>list.reduce((n,u)=>n+u.count,0);
@@ -80,10 +80,12 @@ const switchesOf=i=>(switches?.items||[]).filter(s=>s.kind===i.kind&&i.apps.incl
 function applySwitches(){
   if(!box||!switches)return;
   // The programs know of some add-ons that their settings files do not mention. Those get a card too.
-  for(const s of switches.items){const own=box.items.find(i=>i.kind===s.kind&&i.name.toLowerCase()===s.name.toLowerCase());if(own){if(!own.apps.includes(s.app))own.apps.push(s.app);continue;}
-    const i={id:s.kind+'|'+s.name.toLowerCase(),kind:s.kind,name:s.name,apps:[s.app],plugin:s.plugin,projects:[],everywhere:true,note:/^cc-plugin-/.test(s.name)?'Comes with Claude Code':'',off:!s.on,uses:[]};i.uses=usesOf(i);box.items.push(i);}
+  for(const s of switches.items){const own=box.items.find(i=>i.kind===s.kind&&i.name.toLowerCase()===s.name.toLowerCase());if(own){if(!own.apps.includes(s.app)){own.apps.push(s.app);own.from[s.app]=s.plugin;own.offs[s.app]=!s.on;}continue;}
+    const i={id:s.kind+'|'+s.name.toLowerCase(),kind:s.kind,name:s.name,apps:[s.app],plugin:s.plugin,from:{[s.app]:s.plugin},offs:{[s.app]:!s.on},projects:[],everywhere:true,note:/^cc-plugin-/.test(s.name)?'Comes with Claude Code':'',off:!s.on,uses:[]};i.uses=usesOf(i);box.items.push(i);}
   summary();
-  for(const i of box.items){const mine=switchesOf(i),parent=i.plugin&&box.items.find(x=>x.kind==='plugin'&&x.name===i.plugin);if(mine.length)i.off=mine.every(s=>!s.on)&&i.apps.every(a=>mine.some(s=>s.app===a));else if(parent&&switchesOf(parent).length)i.off=switchesOf(parent).every(s=>!s.on);}
+  // A card counts as off only when every program that has it has it off, by itself or through its plugin there.
+  const state=(kind,name,app)=>{const m=switches.items.filter(s=>s.kind===kind&&s.app===app&&s.name.toLowerCase()===String(name).toLowerCase());return m.length?m.some(s=>s.on):null;};
+  for(const i of box.items)i.off=i.apps.every(a=>{const on=state(i.kind,i.name,a)??(i.from[a]&&i.kind!=='plugin'?state('plugin',i.from[a],a):null);return on===null?!!i.offs[a]:!on;});
   render();
 }
 function controls(i){
@@ -94,7 +96,7 @@ function controls(i){
     const row=el('div','onoff-row'),b=el('button','',s.on?'Turn off':'Turn on');b.type='button';row.append(el('span','',s.app+(s.plugin?', from '+s.plugin:'')),el('b','',s.on?'On':'Off'),b);
     b.setAttribute('aria-label',(s.on?'Turn off ':'Turn on ')+i.name+' in '+s.app);
     b.onclick=async()=>{for(const x of part.querySelectorAll('button'))x.disabled=true;status.textContent='Changing it in '+s.app+'.';
-      try{const res=await fetch('/api/switches',{method:'POST',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:JSON.stringify({key:s.key,on:!s.on,confirm:true})}),d=await res.json();if(!res.ok)throw Error(d.error||'It could not be changed.');s.on=!s.on;applySwitches();if(shown===i){detail(i);$('detail-body').querySelector('.onoff button')?.focus();}}
+      try{const res=await fetch('/api/switches',{method:'POST',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:JSON.stringify({key:s.key,on:!s.on,confirm:true})}),d=await res.json();if(!res.ok)throw Error(d.error||'It could not be changed.');s.on=d.on;applySwitches();if(shown===i){detail(i);$('detail-body').querySelector('.onoff button')?.focus();}}
       catch(e){status.textContent=e.message;for(const x of part.querySelectorAll('button'))x.disabled=false;}};
     part.append(row);
   }
