@@ -1,0 +1,21 @@
+# BlockDevStudio development instructions
+
+## Purpose
+Build a local-first multi-provider AI development dashboard, initially optimized for game development workflows. Keep it separate from any game repository.
+
+## Principles
+- Prefer official installed CLIs and existing authenticated subscriptions where supported; do not assume entitlement or billing mode from installation alone.
+- Never extract, copy, display, or store provider credentials. Respect organization-managed settings and subscription restrictions.
+- Never silently fall back to a paid API. Each provider/profile must be selected explicitly and any paid route separately enabled.
+- Keep the server loopback-only by default. Do not expose the prototype remotely. Preserve host/origin/token checks.
+- Do not execute arbitrary shell strings. Use allowlisted executables with argument arrays and explicit execution confirmation.
+- Preserve read-only review defaults. Before allowing edits, implement isolated worktrees, explicit permissions and independent diff/test review. Never auto-push or merge.
+- Cloud use may transmit repository context; require explicit user consent and respect team policies. Ollama prompt-only chat does not automatically read repository files.
+- Keep local data, prompts, logs, secrets, generated builds and provider state out of Git.
+- Use factual statuses: installed, authenticated (if independently verified), ready, running, failed. Never present mock results as live provider results.
+- Read repository status, active PRs and task handoffs before new edits; avoid overlapping work.
+- Add focused automated tests for every adapter and permission boundary. Mock provider calls in CI; do not consume subscriptions or API credits in tests.
+- Maintain the setup instructions and ROADMAP.md with known gaps. Do not claim live Windows validation until it has happened.
+
+## Verification
+Run `npm test` and `node --check server.mjs` before submission. Use a fresh data directory for smoke tests. Inspect desktop and mobile layouts when a working browser is available.

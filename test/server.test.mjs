@@ -1,0 +1,77 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn,execFileSync} from 'node:child_process';
+import {mkdtemp,rm,writeFile,mkdir} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import {findCommand,nativeExecutable} from '../providers.mjs';
+test('provider executable detection',()=>{assert.ok(findCommand(['node']));assert.equal(findCommand(['definitely-not-installed-forge-test']),null);assert.equal(nativeExecutable('example.cmd'),false);assert.equal(nativeExecutable('example.exe'),true);});
+test('local server rejects cross-origin requests, queues and executes a mocked read-only Codex task, persists tasks',async()=>{
+  const tmp=await mkdtemp(path.join(os.tmpdir(),'forge-test-'));
+  const bin=path.join(tmp,'bin'),project=path.join(tmp,'repo');await mkdir(bin);await mkdir(project);
+  execFileSync('git',['init','-q',project]);
+  // Tests use a mock CLI, never real AI accounts.
+  if(process.platform==='win32'){await rm(tmp,{recursive:true,force:true});return;}
+  await writeFile(path.join(bin,'codex'),`#!/bin/sh
+  test "$1" = "--ask-for-approval" && test "$2" = "never" && test "$3" = "exec" && test "$4" = "--sandbox" && test "$5" = "read-only" && test "$6" = "--json" && test "$7" = "-" || exit 8
+  cat >/dev/null
+  printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"Mock audit completed."}}'
+  `,{mode:0o755});
+  const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));
+  const url='http://127.0.0.1:'+port;
+  const env={...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(tmp,'data'),PATH:bin+path.delimiter+process.env.PATH};
+  let child;
+  async function launch(){
+    child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env,stdio:['ignore','pipe','pipe']});
+    await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('Server startup timeout')),5000);child.stdout.once('data',()=>{clearTimeout(timeout);resolve();});child.once('error',reject);child.once('exit',code=>reject(Error('Server exited '+code)));});
+  }
+  async function stop(){if(child&&child.exitCode===null){child.kill();await new Promise(r=>child.once('close',r));}}
+  try{
+    await launch();
+    const first=await fetch(url+'/api/bootstrap');assert.equal(first.status,200);let {token}=await first.json();
+    async function request(route,method='GET',data,headers={}){return fetch(url+route,{method,headers:{'X-Forge-Token':token,...(data?{'Content-Type':'application/json'}:{}),...headers},body:data?JSON.stringify(data):undefined});}
+    assert.equal((await fetch(url+'/api/state')).status,403);
+    assert.equal((await request('/api/state','GET',undefined,{Origin:'https://attacker.example'})).status,403);
+    assert.equal((await request('/api/projects','POST',{name:'bad',path:'relative'})).status,400);
+    const projectResponse=await request('/api/projects','POST',{name:'Test project',path:project});assert.equal(projectResponse.status,201);const p=await projectResponse.json();
+    assert.equal((await request('/api/projects','POST',{name:'duplicate',path:project})).status,409);
+    const git=await (await request('/api/project-status?id='+p.id)).json();assert.equal(git.available,true);
+    assert.equal((await request('/api/tasks','POST',{title:'Unavailable',prompt:'review',provider:'claude',projectId:p.id})).status,400);
+    const taskResponse=await request('/api/tasks','POST',{title:'Test review',prompt:'Review repository',provider:'codex',projectId:p.id});assert.equal(taskResponse.status,201);const task=await taskResponse.json();
+    assert.equal((await request('/api/tasks/'+task.id+'/run','POST',{})).status,400);
+    assert.equal((await request('/api/tasks/'+task.id+'/run','POST',{confirm:true})).status,200);
+    let result;
+    for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,100));result=await (await request('/api/state')).json();if(result.state.tasks[0].status==='completed')break;}
+    assert.equal(result.state.tasks[0].status,'completed');assert.match(result.state.tasks[0].answer,/Mock audit completed/);
+    await stop();await launch();
+    ({token}=await (await fetch(url+'/api/bootstrap')).json());result=await (await request('/api/state')).json();assert.equal(result.state.tasks[0].status,'completed');
+  }finally{await stop();await rm(tmp,{recursive:true,force:true});}
+});
+test('Ollama discovery and stream completion via mock local endpoint', async t=>{
+  const http=await import('node:http');
+  const mock=http.createServer(async(req,res)=>{
+    res.setHeader('Content-Type','application/json');
+    if(req.url==='/api/tags')return res.end(JSON.stringify({models:[{name:'mock:9b',size:123},{name:'mock:cloud',size:0}]}));
+    if(req.url==='/api/chat'){let data='';for await(const c of req)data+=c;assert.equal(JSON.parse(data).model,'mock:9b');res.write('{"message":{"content":"Mock "},"done":false}\n');return res.end('{"message":{"content":"local response"},"done":true}\n');}
+    res.statusCode=404;res.end();
+  });
+  const bound=await new Promise(resolve=>{mock.once('error',()=>resolve(false));mock.listen(11434,'127.0.0.1',()=>resolve(true));});
+  if(!bound){t.skip('Ollama port already in use; real server not called.');return;}
+  const tmp=await mkdtemp(path.join(os.tmpdir(),'forge-ollama-'));
+  const socket=net.createServer();await new Promise(r=>socket.listen(0,'127.0.0.1',r));const port=socket.address().port;await new Promise(r=>socket.close(r));
+  const url='http://127.0.0.1:'+port;
+  const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:tmp},stdio:['ignore','pipe','pipe']});
+  try{
+    await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Startup timeout')),5000);child.stdout.once('data',()=>{clearTimeout(timer);resolve();});child.once('error',reject);});
+    const {token}=await (await fetch(url+'/api/bootstrap')).json();
+    const req=(route,method='GET',body)=>fetch(url+route,{method,headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+    const providers=await (await req('/api/providers')).json();
+    assert.deepEqual(providers.find(p=>p.id==='ollama').models.map(m=>m.name),['mock:9b']);
+    const task=await (await req('/api/tasks','POST',{title:'Mock Ollama',prompt:'Hello',provider:'ollama',model:'mock:9b'})).json();
+    assert.equal((await req('/api/tasks/'+task.id+'/run','POST',{confirm:true})).status,200);
+    let result;
+    for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,100));result=await (await req('/api/state')).json();if(result.state.tasks[0].status==='completed')break;}
+    assert.equal(result.state.tasks[0].answer,'Mock local response');assert.equal(result.state.tasks[0].status,'completed');
+  }finally{child.kill();await new Promise(r=>child.once('close',r));await new Promise(r=>mock.close(r));await rm(tmp,{recursive:true,force:true});}
+});

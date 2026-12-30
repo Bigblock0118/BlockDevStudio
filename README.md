@@ -1,0 +1,53 @@
+# BlockDevStudio v0.1
+
+**Your projects. Your agents. One studio.**
+
+Working project name by BigBlock0118. Previously called Forge; the internal FORGE_PORT/FORGE_DATA_DIR variables and .forge-data directory remain compatible with the prototype.
+
+A standalone local-first dashboard for development agents, separate from Stone and Embers. It requires Node.js 22+ and a recent browser. No npm package installation is required.
+
+## Windows quick start
+
+1. Extract the ZIP to a folder you control (for example, `C:\Dev\BlockDevStudio`).
+2. Install Node.js 22+ from https://nodejs.org/ if it is not already installed. Install Git if using repository reviews.
+3. Ensure Ollama is running and has at least one downloaded local model if you want local chat. For Codex, install the native Codex CLI, authenticate with your normal account and check the configured provider/account before launching a task.
+4. Double-click `Start BlockDevStudio.cmd` or run `npm start` from the extracted folder.
+5. Visit http://127.0.0.1:4317 if your browser did not open.
+6. Register a local project using its full directory path. Add an assignment, then explicitly click Run.
+
+Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local `.forge-data/state.json` file. Treat that file as potentially sensitive: it can contain prompts, code excerpts and agent responses. Do not commit or upload it.
+
+## What is working
+
+- Register multiple local folders and inspect Git branch / working-tree status.
+- Detect Codex, Claude, Antigravity, Cursor and Grok executables on PATH. Detection is not authentication verification.
+- Discover locally listed Ollama models at 127.0.0.1:11434; cloud/remote-looking model names are excluded. Local Ollama chat uses 32K context and does not read files or call tools.
+- Launch an explicit Codex read-only audit with no automatic approval, stream its execution-event summary, and store assistant output.
+- Queue, cancel, delete and persist tasks. One active task total to limit contention.
+- Host exclusively on loopback with host/origin checks and a per-process request token.
+
+The launcher accepts native CLI executables; Windows .cmd/.bat wrappers are detected but deliberately not launched. A native executable on PATH is needed. This release uses your actual existing Codex configuration, does **not** change it, and does not infer or enforce subscription billing versus API billing. Verify routing and account settings before every first run. Read-only is the requested Codex sandbox; verify its support on your platform. Existing Codex configuration and tools can have additional capabilities, so review those settings before using it on sensitive projects. Never enter secrets into prompts.
+
+## Not implemented yet
+
+Claude Team and separate Claude/Ollama execution, Antigravity, Cursor and Grok execution adapters; approval prompts beyond the initial task launch; Git worktree creation, PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
+
+## Next development steps
+
+1. Verify provider binaries, flags, login and entitlement on the actual Windows PC. Keep separate Claude Team/local profiles and team restrictions.
+2. Implement and test structured stream adapters for each provider, with explicit provider and account controls.
+3. Add isolated worktrees and a proper approval flow before allowing code edits.
+4. Integrate GitHub read-only task/PR discovery, followed by explicitly approved changes.
+5. Add Obsidian read scopes and per-provider data sharing permission.
+6. Add a Windows installer and optionally authenticated remote access (never expose this prototype directly to the network).
+
+## Developer
+
+`npm test` runs Node's built-in test runner, including a mock Codex executable that verifies read-only flags, queue behavior, persistence and origin checks. No real AI calls are made by tests. A Windows smoke test with actual authenticated providers is still required.
+
+To use a different port, set FORGE_PORT before startup. FORGE_DATA_DIR may override the local persistence directory. Only one instance should use a given data directory.
+
+## Provider diagnostics and development repository
+From PowerShell in this folder, run `& '.\Check Providers.ps1'` if local script execution is permitted. The script only checks command discovery and queries the local Ollama model list; it does not read credentials or execute agent tasks. If scripts are restricted, use `Get-Command node,git,codex,claude,agy,agent,cursor-agent,grok,ollama -ErrorAction SilentlyContinue` directly instead. Do not change your organization's script policy.
+
+Create a new private GitHub repository under your own account, not inside Stone and Embers. Review the source and .gitignore before making an initial commit. AGENTS.md and ROADMAP.md describe the development workflow.

@@ -1,0 +1,36 @@
+# BlockDevStudio roadmap
+
+## Milestone 0 — rebranded local prototype
+- [x] Local web dashboard, project registry, Git status, task queue, persistent responses.
+- [x] Detect provider executables and local Ollama models.
+- [x] Explicit Codex review-only launch; local prompt-only Ollama chat.
+- [x] Mock integration tests for backend.
+- [ ] Actual Windows UI and provider smoke test.
+- [ ] Create dedicated private GitHub repository and baseline commit.
+
+## Milestone 1 — verified provider profiles
+- [ ] Detect native Windows binaries and supported trusted launcher wrappers.
+- [ ] Verify Codex account/provider and Ollama locally; test with small harmless tasks.
+- [ ] Implement separate Claude Team and Claude/Ollama profiles, honoring managed settings.
+- [ ] Antigravity (Gemini Carbon), Cursor, then Grok Build integrations using supported official CLI flags.
+- [ ] Stream structured tool events, errors, cancellation and session resume; distinguish detection from auth.
+- [ ] Confirm cost and account route explicitly; no paid fallback.
+
+## Milestone 2 — safe repository editing
+- [ ] Isolated Git worktrees per editing task.
+- [ ] Permission prompts and review-only versus editing modes.
+- [ ] Conflict detection based on task scopes, branches and active PRs.
+- [ ] Test execution and diff inspection, explicit push/merge controls.
+
+## Milestone 3 — game development coordination
+- [ ] GitHub read-only project/PR/issue discovery and task assignment.
+- [ ] Agent handoff documents and evidence-based review workflow.
+- [ ] Scoped Obsidian knowledge access and per-provider sharing controls.
+- [ ] Game-specific task templates: graphics, animation, progression, multiplayer, QA.
+- [ ] Resource-aware scheduling and local GPU telemetry.
+
+## Milestone 4 — distribution
+- [ ] Standalone Windows installer, updates and first-run onboarding.
+- [ ] Accessibility and cross-platform UI verification.
+- [ ] Trademark/domain clearance before public launch.
+- [ ] Optional secure remote access only after threat modeling and authentication.
