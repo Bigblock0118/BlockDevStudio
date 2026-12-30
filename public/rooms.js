@@ -43,8 +43,8 @@ const Rooms=(()=>{
     function grab(tile){
       tile.onpointerdown=e=>{if(e.button||e.pointerType==='touch'||busy)return;drag={box:tile.box,x:e.clientX,y:e.clientY,scroll:scrollY,moved:false,id:e.pointerId};tile.setPointerCapture(e.pointerId);};
       // Near the top or bottom edge of the window the page scrolls along.
-      const follow=()=>{if(!drag?.last)return;const y=drag.last.clientY,by=y<70?-12:y>innerHeight-70?12:0,was=scrollY;if(by)scrollBy(0,by);if(scrollY!==was)track(drag.last);requestAnimationFrame(follow);};
-      tile.onpointermove=e=>{if(!drag||drag.id!==e.pointerId)return;const first=!drag.last;track(e);if(drag.moved){drag.last=e;if(first)follow();}};
+      let then=0;const follow=now=>{if(!drag?.last)return;const y=drag.last.clientY,at=stage.getBoundingClientRect(),by=(y<70&&at.top<90?-1:y>innerHeight-70&&at.bottom>innerHeight-90?1:0)*Math.min(40,(now-then)*.4),was=scrollY;then=now;if(by)scrollBy(0,by);if(scrollY!==was)track(drag.last);requestAnimationFrame(follow);};
+      tile.onpointermove=e=>{if(!drag||drag.id!==e.pointerId)return;const first=!drag.last;track(e);if(drag.moved){drag.last=e;if(first){then=performance.now();follow(then);}}};
       const track=e=>{
         const dx=e.clientX-drag.x,dy=e.clientY-drag.y+scrollY-drag.scroll;if(!drag.moved&&Math.hypot(dx,dy)<6)return;
         drag.moved=true;tile.classList.add('moving');tile.style.transform='translate('+dx+'px,'+dy+'px)';const at=drag.at=aim(e);mark.hidden=!at;
