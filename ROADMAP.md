@@ -42,6 +42,9 @@
 - [x] Chat room, a secretary that suggests task steps, and a janitor limited to cleanup.
 - [x] Character options, new projects, and copying in saved Claude Code and Codex chats.
 - [x] Ask an agent to design a room style or sky.
+- [x] Studio vault split by project, with only a project's own notes given to its agents.
+- [x] Test builds page: versions, checks, played marks, and one pull request for a build that works.
+- [ ] Validate the Test builds page against a live test branch; take one update back out from the page; tell the person when a new build is ready.
 - [ ] Sharing with a co-developer.
 - [x] Toolbox page: installed add-ons as cards, with where each is used.
 - [x] Agents wait in the office for an answer, with answer cards and a reply box.

@@ -92,6 +92,14 @@ Suggestions are cards. The app checks each one against that role's fixed list, d
 
 Open **Vaults**, or http://127.0.0.1:4317/vault, to browse the pictures, videos, notes and sounds in an Obsidian vault or any folder. Search, filter by type or folder, and open notes with working links. Hidden folders are left out, nothing is written, pictures from the web are not loaded, and canvases and bases are not shown.
 
+### Studio vault
+One vault can be the studio vault, shared by several projects. It has an `Everyone` folder and a folder per project under `Projects`. Choose the projects that share it on the Vaults page. A task or a project chat is then given the notes in `Everyone` and in its own project's folder, up to about 40,000 characters, with the most related notes first. The task shows which notes it was given. This decides what an agent is handed; it does not stop a read-only agent from opening other files on the computer. A finished answer can be kept as a new note, and existing notes are never replaced.
+
+## Test builds page
+Watches a shared test branch (`playtest` unless changed) of a project hosted on GitHub. It lists each tested version, its updates and who added them, its check results and its download. Mark a build as working or as having a problem; the mark is also added to `Test builds.md` in the studio vault. Reading uses the official GitHub CLI (`gh`) with its own sign-in.
+
+For a build that passed its checks and was marked as working, **Open one pull request** shows the text first. After you confirm, it creates a `test-build/...` branch at exactly that version and opens one pull request. Nothing is merged. It does not create the test branch, add updates to it, or take updates out.
+
 ## Toolbox page
 
 Open **Toolbox** in the sidebar, or http://127.0.0.1:4317/toolbox. It shows the plugins, skills, connectors, hooks and custom agents installed for Claude Code and Codex as cards, grouped by what they help with (guessed from names). Each card shows which agents have it and how often each project used it in the last 30 days. Filter by project, group, type, or what needs a look (sign-in, turned off, not used), and open a card for details.

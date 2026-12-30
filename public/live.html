@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Live agents</title>
 <meta name="claude:search" content="A live view of AI coding agents drawn as small 8-bit characters. One pixel-art building has a central tower of shared rooms with a manager's office and waiting area, and a wing for each project with file, work, meeting and break rooms. Agents and their subagents walk between rooms as they work. It also shows subscription limits and token usage. Also known as a pixel office or agent monitor.">
 <meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="live.css"><link rel="stylesheet" href="chat.css"></head>
-<body><header><div><h1>Live agents</h1><p id="summary" role="status"></p></div><nav id="back"><a href="/chats">Chat room</a><a href="/vault">Vaults</a><a href="/setup">Projects, agents and rooms</a><a href="/">Back to dashboard</a></nav></header>
+<body><header><div><h1>Live agents</h1><p id="summary" role="status"></p></div><nav id="back"><a href="/chats">Chat room</a><a href="/builds">Test builds</a><a href="/vault">Vaults</a><a href="/setup">Projects, agents and rooms</a><a href="/">Back to dashboard</a></nav></header>
 <p id="sample" hidden>Preview with sample projects, tasks and numbers. Click an agent to find it in the building.</p>
 <div id="out" role="alert" hidden></div>
 <main><div id="scene"><div class="scroll"><div id="stage" class="stage"><canvas id="building" role="img"></canvas></div><p id="empty-note" class="empty" hidden>Add a project on the dashboard and it gets a wing here.</p></div><div id="talk" role="dialog" aria-labelledby="talk-name" hidden></div></div><div id="people"></div></main>

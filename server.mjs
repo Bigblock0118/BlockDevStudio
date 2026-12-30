@@ -15,6 +15,8 @@ import {readToolbox} from './toolbox.mjs';
 import {findVaults,listVault,readNote,sendFile,vaultFile} from './vaults.mjs';
 import {listHistory,readHistory} from './history.mjs';
 import {tidy,untidy} from './cleanup.mjs';
+import {badName,keepNote,layOut,logBuild,notesFor,shareProject} from './hub.mjs';
+import {draftPr,ghApi,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
 import {canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
 import {agentStates,findProjects,LOOKS,openTerminal,setCharacter} from './setup.mjs';
 import {acquireLock,replaceFile} from './storage.mjs';
@@ -70,6 +72,27 @@ async function gitInfo(dir){
     const {stdout:changes}=await exec(git,['-C',dir,'status','--porcelain','--untracked-files=normal'],{timeout:5000,maxBuffer:1024*1024,windowsHide:true});
     return {available:true,root:root.trim(),branch:branch.trim()||'(detached HEAD)',dirty:!!changes.trim(),changed:changes.trim().split('\n').filter(Boolean).length};
   }catch{return {available:false,branch:null,dirty:null};}
+}
+// ---- The studio vault and the shared test builds.
+const hub=()=>state.vaults?.find(v=>v.id===state.hub)||null;
+// Notes for an agent: the Everyone folder plus this project's own folder. Solo projects get none.
+async function sharedNotes(project,about){
+  const vault=hub();if(!vault||!project?.notes)return null;
+  try{return await notesFor(vault.path,project.notes,about);}catch{return {text:'',given:[],left:[],problem:true};}
+}
+const buildReads=new Map();
+async function buildSetup(p){
+  const git=findCommand(['git']),gh=findCommand(['gh']);
+  let remote='';if(nativeExecutable(git))try{remote=(await exec(git,['-C',p.path,'remote','get-url','origin'],{timeout:4000,windowsHide:true})).stdout;}catch{}
+  const repo=repoOf(remote);if(!repo)throw error('This project is not connected to a repository on GitHub.',409);
+  if(!nativeExecutable(gh))throw error('The GitHub CLI was not found. Install it from cli.github.com, sign in with gh auth login, then restart BlockDevStudio.',409);
+  return {repo,api:ghApi(gh),where:{branch:p.builds?.branch||'playtest',main:p.builds?.main||'main'}};
+}
+// Pages ask often, so one answer is shared for a short while.
+async function getBuilds(p,fresh=false){
+  const old=buildReads.get(p.id);if(old&&(old.busy||(!fresh&&Date.now()-old.at<30e3)))return old.result;
+  const read={at:Date.now(),busy:true};read.result=buildSetup(p).then(s=>readBuilds(s.api,s.repo,s.where)).finally(()=>{read.busy=false;read.at=Date.now();});
+  read.result.catch(()=>{if(buildReads.get(p.id)===read)buildReads.delete(p.id);});buildReads.set(p.id,read);return read.result;
 }
 function append(task,chunk){task.log=(task.log+chunk).slice(-MAX_LOG);}
 // What the agent is doing now. Kept in memory only, never written to disk.
@@ -167,9 +190,9 @@ async function startTask(task){
   void executeTask(task,project,exe,controller,resume);
 }
 // Runs one turn of one agent. A chat brings its own words. A task uses the review rules.
-async function runAgent(task,{cwd,exe,controller,resume,chat=false,prompt='',files=false,messages=null}){
+async function runAgent(task,{cwd,exe,controller,resume,chat=false,prompt='',files=false,messages=null,notes=''}){
   if(task.provider==='codex'){
-    const instruction=chat?prompt:(resume?'':ASK_RULES+'\n\n')+'Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.\n\n'+(resume?replyPrompt(task.ask.question,task.reply):task.prompt);
+    const instruction=chat?prompt:(resume?'':ASK_RULES+'\n\n')+'Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.\n\n'+(resume?replyPrompt(task.ask.question,task.reply):notes+task.prompt);
     if(resume&&!isSession(task.session))throw Error('This Codex conversation cannot be continued.');
     const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox','read-only',...(chat?['--skip-git-repo-check']:[]),'--json',...(resume?['resume',task.session]:[]),'-'],{cwd,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
     child.stdin.on('error',()=>{});child.stdin.end(instruction);
@@ -197,14 +220,14 @@ async function runAgent(task,{cwd,exe,controller,resume,chat=false,prompt='',fil
     if(code!==0&&!controller.signal.aborted)throw Error('Codex exited with code '+code);
     if(!task.answer&&!controller.signal.aborted)throw Error('Codex finished without a response. Check its sign-in and the events above.');
   } else if(task.provider==='claude'){
-    await runClaudeReview(exe,cwd,chat?prompt:resume?replyPrompt(task.ask.question,task.reply):task.prompt,controller.signal,{
+    await runClaudeReview(exe,cwd,chat?prompt:resume?replyPrompt(task.ask.question,task.reply):notes+task.prompt,controller.signal,{
       ...(chat?{intro:'',files}:{}),resume:resume?task.session:null,session:id=>{task.session=id;},
       progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u),crew:(id,change)=>setCrew(task,id,change),limit:noteClaudeLimit
     });
   } else {
     setActivity(task,'write','a response');
-    const response=await fetch(OLLAMA+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:task.model,messages:chat?messages:[{role:'system',content:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:task.prompt}],stream:true,options:{num_ctx:32768}}),signal:controller.signal,redirect:'error'});
+    const response=await fetch(OLLAMA+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:task.model,messages:chat?messages:[{role:'system',content:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:notes+task.prompt}],stream:true,options:{num_ctx:32768}}),signal:controller.signal,redirect:'error'});
     if(!response.ok)throw Error('Ollama returned '+response.status);
     let buffer='';const decoder=new TextDecoder();
     for await(const chunk of response.body){
@@ -216,7 +239,9 @@ async function runAgent(task,{cwd,exe,controller,resume,chat=false,prompt='',fil
 }
 async function executeTask(task,project,exe,controller,resume){
   try {
-    await runAgent(task,{cwd:project?.path,exe,controller,resume});
+    const shared=resume?null:await sharedNotes(project,task.title+' '+task.prompt);
+    if(shared){task.notes={given:shared.given,left:shared.left.length};append(task,shared.problem?'The studio vault could not be read, so no notes were given.\n':'Studio vault: '+shared.given.length+' notes given'+(shared.left.length?', '+shared.left.length+' did not fit':'')+'.\n');}
+    if(!controller.signal.aborted)await runAgent(task,{cwd:project?.path,exe,controller,resume,notes:shared?.text||''});
     if(controller.signal.aborted)task.status='cancelled';
     else{
       if(resume)(task.talk||=[]).push({question:task.ask.question,answer:task.reply,at:now()});
@@ -250,7 +275,8 @@ async function startChat(chat){
       if(place)cwd=place.path;else await mkdir(cwd,{recursive:true}); // An empty folder, so plain chats see no project.
       if(chat.provider==='codex'&&!(exe=resolveCodexLaunch()))throw Error('Codex was not found. Check it on the Set up page.');
       if(chat.provider==='claude'&&!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id==='claude'))))throw Error('Claude was not found. Check it on the Set up page.');
-      const prompt=chatPrompt(chat,facts(chat.role,state,chat.role==='secretary'?await getLimits():null),where),said=chat.messages.filter(m=>m.from!=='note');
+      const shared=chat.role==='chat'&&chat.place?.project&&!chat.session?await sharedNotes(place,chat.title+' '+chat.messages.at(-1).text):null;if(shared?.given.length)say(chat,'note','Given '+shared.given.length+(shared.given.length===1?' note':' notes')+' from the studio vault: '+shared.given.slice(0,12).join(', ')+(shared.given.length>12?' and more':'')+'.');
+      const prompt=chatPrompt(chat,shared?.text||facts(chat.role,state,chat.role==='secretary'?await getLimits():null),where),said=chat.messages.filter(m=>m.from!=='note');
       const messages=chat.provider==='ollama'?[...said.slice(0,-1).slice(-30).map(m=>({role:m.from==='you'?'user':'assistant',content:m.text})),{role:'user',content:chatPrompt({...chat,session:'local'},facts(chat.role,state,null),where)}]:null;
       if(controller.signal.aborted)throw Error('Stopped.');
       await runAgent(chat,{cwd,exe,controller,resume:chat.provider!=='ollama'&&isSession(chat.session),chat:true,prompt,files:!!place,messages});
@@ -294,7 +320,7 @@ async function undoStep(chat,card){
   else throw error('This step cannot be undone here.',409);
   delete card.undo;return 'Put back.';
 }
-const staticRoutes={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
+const staticRoutes={'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('X-Frame-Options','DENY');
@@ -335,12 +361,46 @@ const server=http.createServer(async(req,res)=>{
       if(path.dirname(dir)===dir)throw error('Choose a folder, not a whole drive.');state.vaults||=[];if(state.vaults.some(v=>v.path===dir))throw error('That vault is already here',409);
       const v={id:randomUUID(),name,path:dir};state.vaults.push(v);await save();return json(res,201,v);
     }
+    if(req.method==='POST'&&route==='/api/hub'){
+      const b=await body(req);let v;
+      if(b.vault!==undefined){v=state.vaults?.find(v=>v.id===b.vault);if(!v)throw error('Vault not found',404);if(b.confirm!==true)throw error('Confirm first.');await layOut(v.path,v.name);}
+      else{
+        const name=textField(b.name,80),parent=textField(b.parent,2000);if(badName(name))throw error('That name cannot be used for a folder.');if(!path.isAbsolute(parent))throw error('Choose where the vault should live.');
+        let at;try{at=await realpath(parent);if(!(await stat(at)).isDirectory())throw Error();}catch{throw error('That folder was not found on this computer.');}
+        const dir=path.join(at,name);try{await mkdir(dir);}catch(e){throw error(e.code==='EEXIST'?'There is already a folder with that name there. Add it as a vault, then choose it as the studio vault.':'The folder could not be made.',409);}
+        await layOut(dir,name);v={id:randomUUID(),name,path:dir};(state.vaults||=[]).push(v);
+      }
+      state.hub=v.id;for(const p of state.projects)if(p.notes)await shareProject(v.path,p.notes);await save();return json(res,201,v);
+    }
+    const shares=req.method==='POST'&&route.match(/^\/api\/projects\/([\w-]+)\/share$/);
+    if(shares){
+      const {on}=await body(req),p=state.projects.find(p=>p.id===shares[1]);if(!p)throw error('Project not found',404);
+      if(on!==true)delete p.notes; // The folder and its notes stay.
+      else{const v=hub();if(!v)throw error('Make the studio vault first.',409);const name=p.name.replace(/[<>:"/\\|?*\x00-\x1f]/g,' ').replace(/\s+/g,' ').trim().replace(/[. ]+$/,'')||'Project';if(state.projects.some(x=>x!==p&&x.notes?.toLowerCase()===name.toLowerCase()))throw error('Another project already uses that notes folder. Rename one of them first.',409);p.notes=await shareProject(v.path,name);}
+      await save();return json(res,200,{ok:true,notes:p.notes||null});
+    }
+    const built=route.match(/^\/api\/projects\/([\w-]+)\/builds(?:\/(setup|played|pr))?$/);
+    if(built){
+      const p=state.projects.find(p=>p.id===built[1]);if(!p)throw error('Project not found',404);const marks=()=>state.played?.[p.id]||{};
+      if(req.method==='GET'&&!built[2]){const seen=await getBuilds(p,url.searchParams.has('fresh'));return json(res,200,{...seen,builds:seen.builds.map(b=>({...b,played:marks()[b.sha]||null,...(b.state==='passed'&&b.total?{draft:draftPr(b,seen.updates)}:{})}))});}
+      if(req.method==='POST'&&built[2]){
+        const b=await body(req);
+        if(built[2]==='setup'){if(!goodBranch(b.branch)||!goodBranch(b.main)||b.branch===b.main)throw error('Use two different branch names.');p.builds={branch:b.branch,main:b.main};buildReads.delete(p.id);await save();return json(res,200,{ok:true});}
+        const seen=await getBuilds(p),build=seen.builds.find(x=>x.sha===b.sha);if(!build)throw error('That build is no longer waiting.',404);
+        if(built[2]==='played'){
+          const result=oneOf(b.result,['works','problem','clear']),note=typeof b.note==='string'?b.note.trim().slice(0,2000):'';if(result==='problem'&&!note)throw error('Say what went wrong.');
+          const all={...marks()};if(result==='clear')delete all[b.sha];else all[b.sha]={result,note,at:now()};(state.played||={})[p.id]=Object.fromEntries(Object.entries(all).slice(-200));await save();
+          let kept=null;if(result!=='clear'&&hub()&&p.notes)kept=await logBuild(hub().path,p.notes,now().slice(0,10)+' `'+b.sha.slice(0,9)+'` '+(result==='works'?'played and works':'has a problem')+(note?': '+note:'')).then(()=>true,()=>false);return json(res,200,{ok:true,kept});
+        }
+        if(b.confirm!==true)throw error('Confirm first.');const s=await buildSetup(p),pr=await openPr(s.api,s.repo,s.where,b.sha,{title:textField(b.title,200),body:textField(b.body,60000)},marks()[b.sha]?.result==='works');buildReads.delete(p.id);return json(res,201,pr);
+      }
+    }
     const vaultRoute=route.match(/^\/api\/vaults\/([\w-]+)\/(items|note|remove)$/);
     if(vaultRoute){
       const v=state.vaults?.find(v=>v.id===vaultRoute[1]);if(!v)throw error('Vault not found',404);
       if(req.method==='GET'&&vaultRoute[2]==='items')return json(res,200,await listVault(v.path));
       if(req.method==='GET'&&vaultRoute[2]==='note'){const found=await vaultFile(v.path,url.searchParams.get('path'));if(found?.kind!=='note')throw error('Note not found',404);return json(res,200,{text:await readNote(found)});}
-      if(req.method==='POST'&&vaultRoute[2]==='remove'){state.vaults=state.vaults.filter(x=>x!==v);await save();return json(res,200,{ok:true});} // The folder stays.
+      if(req.method==='POST'&&vaultRoute[2]==='remove'){if(state.hub===v.id)delete state.hub;state.vaults=state.vaults.filter(x=>x!==v);await save();return json(res,200,{ok:true});} // The folder stays.
     }
     if(req.method==='GET'&&route==='/api/chat-agents'){
       const models=await getModels().catch(()=>[]);return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...models.map(m=>({provider:'ollama',model:m.name,name:m.name+' (on this PC)'}))]);
@@ -386,7 +446,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&route==='/api/project-status'){const p=state.projects.find(p=>p.id===url.searchParams.get('id'));if(!p)throw error('Project not found',404);return json(res,200,await gitInfo(p.path));}
     if(req.method==='POST'&&route==='/api/projects/new'){
       const b=await body(req),name=textField(b.name,80),parent=textField(b.parent,2000);if(!path.isAbsolute(parent))throw error('Choose where the project should live.');
-      if(/[<>:"/\\|?*\x00-\x1f]|^\.|[. ]$/.test(name)||/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name))throw error('That name cannot be used for a folder.');
+      if(badName(name))throw error('That name cannot be used for a folder.');
       let at;try{at=await realpath(parent);if(!(await stat(at)).isDirectory())throw Error();}catch{throw error('That folder was not found on this computer.');}
       const dir=path.join(at,name);try{await mkdir(dir);}catch(e){throw error(e.code==='EEXIST'?'There is already a folder with that name there.':'The folder could not be made.',409);}
       await writeFile(path.join(dir,'README.md'),'# '+name+'\n',{flag:'wx'});const note=await gitStart(dir).then(()=>'',e=>e.message),p={id:randomUUID(),name,path:dir,createdAt:now()};state.projects.push(p);await save();return json(res,201,{...p,note});
@@ -412,9 +472,13 @@ const server=http.createServer(async(req,res)=>{
       const task={id:randomUUID(),title:textField(b.title,120),prompt:textField(b.prompt,24000),projectId:b.projectId||null,provider:b.provider,model:b.provider==='ollama'?textField(b.model,200):null,status:'queued',createdAt:now(),log:'',answer:''};
       state.tasks.unshift(task);await save();return json(res,201,task);
     }
-    if(req.method==='POST'&&/^\/api\/tasks\/[^/]+\/(run|cancel|delete|answer|retry|dismiss)$/.test(route)){
+    if(req.method==='POST'&&/^\/api\/tasks\/[^/]+\/(run|cancel|delete|answer|retry|dismiss|keep)$/.test(route)){
       const [, , , id, action]=route.split('/'),task=state.tasks.find(t=>t.id===id);if(!task)throw error('Task not found',404);
       if(action==='run'){const b=await body(req);if(b.confirm!==true)throw error('Confirm execution first.');if(task.status!=='queued')throw error('Only queued tasks can run',409);await startTask(task);}
+      if(action==='keep'){
+        const {everyone}=await body(req),v=hub(),p=state.projects.find(p=>p.id===task.projectId);if(!v)throw error('Make the studio vault first.',409);if(task.status!=='completed'||!task.answer)throw error('Only a finished answer can be kept.',409);if(everyone!==true&&!p?.notes)throw error('This project does not share notes.',409);
+        task.kept=await keepNote(v.path,everyone===true?null:p.notes,task.title,'# '+task.title+'\n\n'+(p?p.name+', ':'')+task.provider+', '+(task.finishedAt||now()).slice(0,10)+'\n\n'+task.answer+'\n');await save();return json(res,200,{ok:true,path:task.kept});
+      }
       if(action==='answer'){
         const text=textField((await body(req)).text,8000);if(task.status!=='waiting'||!task.ask)throw error('This agent is not waiting for an answer',409);
         task.reply=text;task.answeredAt=now();task.status='answered';
