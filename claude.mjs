@@ -35,7 +35,7 @@ export async function checkClaudeSubscription(executable,cwd,env=process.env,sig
   if(!subscriptionStatus(status))throw Error('Claude did not report a first-party subscription login. No model request was started.');
 }
 
-export async function runClaudeReview(executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{}},env=process.env) {
+export async function runClaudeReview(executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},crew=()=>{},limit=()=>{}},env=process.env) {
   await checkClaudeSubscription(executable,cwd,env,signal);
   if(signal.aborted)return;
   progress('Claude reported a first-party subscription login. Starting plan-mode review.\n');
@@ -50,17 +50,28 @@ export async function runClaudeReview(executable,cwd,prompt,signal,{progress,ans
   signal.addEventListener('abort',abort,{once:true});
   if(signal.aborted)abort();
   let buffer='',result=false,errorResult=false;
+  const helperIds=new Set(),startCrew=crew;
+  crew=(id,change)=>{helperIds.add(id);startCrew(id,change);};
+  const finished=id=>{if(helperIds.has(id))startCrew(id,{state:'reporting'});};
   function handle(line){
     if(!line.trim())return;
     let event;try{event=JSON.parse(line);}catch{return;}
     if(event.type==='assistant'){
       progress('Claude response or read-tool event received.\n');
       const blocks=Array.isArray(event.message?.content)?event.message.content:[],tool=blocks.findLast(b=>b?.type==='tool_use');
-      if(tool){
+      const parent=typeof event.parent_tool_use_id==='string'?event.parent_tool_use_id:null;
+      const report=parent?(kind,detail)=>crew(parent,{kind,detail,state:'working'}):activity;
+      const helpers=blocks.filter(b=>b?.type==='tool_use'&&['Agent','Task'].includes(b.name));
+      for(const h of helpers)crew(h.id,{name:h.input?.description||h.input?.subagent_type||'Subagent',state:'working'});
+      if(helpers.length)report('talk','to its subagents');
+      else if(tool){
         const target=tool.input?.file_path||tool.input?.pattern||'';
-        activity('read',typeof target==='string'?(path.isAbsolute(target)?path.relative(cwd,target):target):'');
-      }else activity(blocks.some(b=>b?.type==='text')?'write':'think',blocks.some(b=>b?.type==='text')?'a response':'');
+        report('read',typeof target==='string'?(path.isAbsolute(target)?path.relative(cwd,target):target):'');
+      }else report(blocks.some(b=>b?.type==='text')?'write':'think',blocks.some(b=>b?.type==='text')?'a response':'');
     }
+    if(event.type==='user'&&!event.parent_tool_use_id&&Array.isArray(event.message?.content))
+      for(const b of event.message.content)if(b?.type==='tool_result')finished(b.tool_use_id);
+    if(event.type==='rate_limit_event')limit(event.rate_limit_info);
     if(event.type==='result'){
       const u=event.usage;
       if(u)usage({input:(u.input_tokens||0)+(u.cache_creation_input_tokens||0)+(u.cache_read_input_tokens||0),cached:u.cache_read_input_tokens,output:u.output_tokens});

@@ -14,6 +14,11 @@ test('local server rejects cross-origin requests, queues and executes a mocked r
   // Tests use a mock CLI, never real AI accounts.
   if(process.platform==='win32'){await rm(tmp,{recursive:true,force:true});t.skip('POSIX mock executable; Windows integration is covered by separate adapter tests.');return;}
   await writeFile(path.join(bin,'codex'),`#!/bin/sh
+  if test "$1" = "app-server"; then
+    read a; echo '{"id":1,"result":{}}'; read b; read c
+    echo '{"id":2,"result":{"accountId":"SENSITIVE_MOCK_ID","rateLimits":{"planType":"plus","primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":1900000000},"secondary":{"usedPercent":8,"windowDurationMins":10080,"resetsAt":1900000000}}}}'
+    cat >/dev/null; exit 0
+  fi
   test "$1" = "--ask-for-approval" && test "$2" = "never" && test "$3" = "exec" && test "$4" = "--sandbox" && test "$5" = "read-only" && test "$6" = "--json" && test "$7" = "-" || exit 8
   cat >/dev/null
   printf '%s\\n' '{"type":"item.completed","item":{"type":"error","message":"Mock notice"}}'
@@ -30,8 +35,14 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     if(!prompt.includes('Review repository'))process.exit(8);
     console.error('SENSITIVE_MOCK_STDERR');
     console.log(JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',name:'Read',input:{file_path:process.cwd()+'/src/player.gd'}}]}}));
+    console.log(JSON.stringify({type:'rate_limit_event',rate_limit_info:{status:'allowed',utilization:0.31,rateLimitType:'five_hour',resetsAt:1900000000}}));
     setTimeout(()=>{
-    console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:'Mock Claude review completed.',usage:{input_tokens:5,cache_creation_input_tokens:20,cache_read_input_tokens:75,output_tokens:9}}));},600);
+      console.log(JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',id:'sub1',name:'Agent',input:{description:'Check saves'}}]}}));
+      console.log(JSON.stringify({type:'assistant',parent_tool_use_id:'sub1',message:{content:[{type:'tool_use',id:'x',name:'Read',input:{file_path:process.cwd()+'/save.gd'}}]}}));
+    },300);
+    setTimeout(()=>console.log(JSON.stringify({type:'user',message:{content:[{type:'tool_result',tool_use_id:'sub1'}]}})),600);
+    setTimeout(()=>{
+    console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:'Mock Claude review completed.',usage:{input_tokens:5,cache_creation_input_tokens:20,cache_read_input_tokens:75,output_tokens:9}}));},900);
   });
 }else process.exit(9);
 `,{mode:0o755});
@@ -66,10 +77,14 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     assert.equal(claudeResponse.status,201);const claude=await claudeResponse.json();
     assert.equal((await request('/api/tasks/'+claude.id+'/run','POST',{})).status,400);
     assert.equal((await request('/api/tasks/'+claude.id+'/run','POST',{confirm:true})).status,200);
-    let seen=null;
-    for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,100));result=await (await request('/api/state')).json();if(result.activity?.kind==='read')seen=result.activity;if(result.state.tasks[0].status==='completed')break;}
+    let seen=null;const crew=[];
+    for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,100));result=await (await request('/api/state')).json();if(result.activity?.kind==='read')seen=result.activity;crew.push(...(result.crew||[]));if(result.state.tasks[0].status==='completed')break;}
     assert.equal(result.state.tasks[0].status,'completed');assert.equal(result.state.tasks[0].answer,'Mock Claude review completed.');
-    assert.equal(seen?.detail,path.join('src','player.gd'));assert.equal(result.activity,null);
+    assert.equal(seen?.detail,path.join('src','player.gd'));assert.equal(result.activity,null);assert.deepEqual(result.crew,[]);
+    assert.ok(crew.some(c=>c.name==='Check saves'&&c.kind==='read'&&c.detail==='save.gd'&&c.state==='working'));assert.ok(crew.some(c=>c.state==='reporting'));
+    const limits=await (await request('/api/limits')).json();
+    assert.deepEqual(limits.codex.windows.map(w=>[w.label,w.used]),[['5 hours',42],['7 days',8]]);assert.deepEqual(limits.claude.windows.map(w=>[w.label,w.used]),[['5 hours',31]]);
+    assert.doesNotMatch(JSON.stringify(limits),/SENSITIVE_MOCK|plus/);
     assert.deepEqual(result.state.tasks[0].usage,{input:100,cached:75,output:9});
     for(const page of ['/live','/live.css','/live.js','/office.js'])assert.equal((await fetch(url+page)).status,200);
     assert.doesNotMatch(JSON.stringify(result),/SENSITIVE_MOCK/);

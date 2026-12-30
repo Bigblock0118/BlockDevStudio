@@ -31,9 +31,15 @@ The launcher accepts native CLI executables or the official Codex npm JavaScript
 
 ## Live agents page
 
-Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. Each project is a pixel-art room. Agents stand at the shelves when reading files, at the terminal rack when running commands, at a desk when thinking or writing, and on the couch for ten minutes after they finish. Queued tasks are notes on the board.
+Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is one building:
 
-The Usage section adds up the tokens that Claude, Codex and Ollama report for tasks started here. It does not cover work done in other apps or the remaining allowance of a subscription, and tasks from before this page existed have no numbers. What an agent is doing right now is kept in memory only. One task runs at a time, so for now at most one agent is working.
+- **A floor per project** with a file room (reading), a work room (thinking, writing, running commands), a meeting room (questions and talking to subagents; queued tasks are notes on its board) and a break room (finished in the last ten minutes).
+- **A shared ground floor** with a vault, a studio meeting room, a 3D workshop and a PR dock. The PR dock is used when a command pushes or opens a pull request. The other three are drawn but nothing sends agents there yet.
+- **Subagents** are smaller versions of their main agent and walk back to it to report. Claude tasks started here currently have no access to subagents, so expect them only from Codex.
+
+**Subscription limits** come from the official CLIs. Codex is asked through its app server, at most every five minutes while the page is open, which starts no conversation. Claude Code reports limits only while a task runs, and not always with a percentage. Only percentages and reset times are kept, in memory. **Tokens used here** adds up what Claude, Codex and Ollama report for tasks started in BlockDevStudio.
+
+One task runs at a time, so for now at most one main agent is working. Current activity is kept in memory only.
 
 ## Not implemented yet
 
