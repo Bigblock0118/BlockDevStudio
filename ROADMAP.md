@@ -78,4 +78,4 @@
 
 - [ ] Set up a private `BlockDevStudio-Android` repository for the companion.
 - [ ] Build and verify the [offline Android prototype](android/README.md) as an installable debug APK. The first screen shows a read-only task list backed by sample data.
-- [ ] Use the published desktop `v0.7.0` Windows release as the compatibility baseline for authenticated pairing. Complete a threat model before connecting to desktop task data, keeping the desktop server loopback-only by default.
+- [ ] Once the desktop `v0.7.0` Windows release is published, use it as the compatibility baseline for authenticated pairing. Complete a threat model before connecting to desktop task data, keeping the desktop server loopback-only by default.

@@ -10,6 +10,8 @@ From this directory, run `gradle :app:lintDebug :app:assembleDebug`. The debug A
 
 ## Private GitHub repository
 
-Create a private repository named `BlockDevStudio-Android` and use the contents of this directory as its root, including the hidden `.github` directory and `.gitignore`. The **Android debug APK** workflow runs lint, assembles the APK, and attaches it to the run as `blockdevstudio-android-debug`. It runs for pull requests and pushes to `main` and can be run manually. It needs no project secrets or release signing keys.
+The **Android debug APK** workflow in `.github/workflows/android.yml` runs lint, assembles the APK, and attaches it to the run as `blockdevstudio-android-debug`. It runs for pull requests and pushes to `main` and can be run manually. It needs no project secrets or release signing keys.
+
+To set up the private `BlockDevStudio-Android` repository, use the contents of this directory as its root, including `.gitignore`, and copy the workflow to `.github/workflows/android.yml` in that repository. The same workflow handles both layouts.
 
 Desktop pairing is a later milestone. It needs a threat model and authenticated pairing before the companion reads real task data. Keep the desktop server loopback-only by default.
