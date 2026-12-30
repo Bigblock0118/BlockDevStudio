@@ -31,6 +31,7 @@ function show(t,{api,load,say,checks,names,open,md,project,confirm,typed}){
     if(busy&&!d.trying)row.append(el('span','note','You can decide when the handoff is done, or stop it now.'));
     else if(d.trying){row.append(el('span','note',d.trial==='godot'?'Running the game without a window. The first time can take several minutes.':'Running its tests.'),button('Stop',()=>act('stop',{})));setTimeout(()=>{if(box.isConnected)get();},2000);}
     else{
+      if(d.leftovers)row.append(button('Discard leftover files',()=>confirm('Reset the task copy to its recorded change? This permanently discards all unrecorded edits and untracked files in that copy. Your project stays unchanged.')&&act('clean',{confirm:true,head:d.head}).then(ok=>ok&&get())));
       if(testOnly&&w.testBase&&t.status==='review'&&!t.pull)row.append(button('Reapply edits',()=>confirm('If an earlier change was removed, reapply only this task’s edits to the current test version? Review and tests must be repeated.')&&act('replay',{confirm:true,head:d.head})));
       if(!t.pull)row.append(button('Add to '+place,()=>confirm('Add this change to '+place+' on this computer? Nothing is pushed to GitHub.')&&act('add',{confirm:true,head:d.head,testOnly}),'go'));
       if(d.trial&&d.trialReady)row.append(button(d.trial==='godot'?'Check that the game starts':'Run its tests',()=>confirm('This runs the changed code on your computer, so look through the changes first. Run it now?')&&act('try',{confirm:true}).then(ok=>ok&&get())));

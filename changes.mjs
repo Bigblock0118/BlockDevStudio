@@ -83,10 +83,10 @@ export const destination=p=>p?.autoAdd===true?p.testOnly===true?'test':'project'
 // Pull requests have their own base and posting permissions, independent of local additions.
 export const usesTestVersion=(task,p)=>!task.pull&&(task.localTest===true||destination(p)==='test');
 const ancestor=async(git,root,a,b)=>(await git.at(root,['merge-base','--is-ancestor',a,b],{ok:[0,1]})).code===0;
-async function combine(git,root,left,right,context='sync'){
+async function combine(git,root,left,right,context='sync',projectBase){
   if(await ancestor(git,root,left,right))return right;
   if(await ancestor(git,root,right,left))return left;
-  const tree=await mergeTree(git,root,left,right,context);
+  const tree=await mergeTree(git,root,left,right,context,projectBase);
   return snapshot(git,root,tree,[left,right]);
 }
 async function snapshot(git,root,tree,parents){
@@ -128,7 +128,7 @@ export async function openJobCopy(git,p,workRoot,id){
 export async function addToVersion(git,p,task,checker,guard){
   const w=task.work,v=await currentVersion(git,p,w.root);
   if(!await ancestor(git,w.root,w.base,v.head))throw fail(w.testBase?'This job used a change no longer in the test version. Choose Reapply edits to prepare a fresh check.':'This job started on a different project version. Check the branch first.');
-  const head=await combine(git,w.root,v.head,w.head,v.entries.length?'job':'sync');
+  const head=await combine(git,w.root,v.head,w.head,v.entries.length?'job':'sync',v.base);
   const entry={task:task.id,title:task.title,maker:task.provider,checker,base:w.base,head:w.head,before:v.head,projectBase:v.base};
   if(destination(p)!=='test'||!guard())throw fail('The approval or destination changed. Check again.');
   await keepVersion(git,p,{...v,head,entries:[...v.entries,entry]});
@@ -141,7 +141,7 @@ export async function replayChange(git,p,task){
   if(destination(p)!=='test'||!w.testBase||w.state!=='review'||path.relative(path.join(w.root,w.inside||''),p.path))throw fail('Choose a test change waiting for review.');
   const v=await syncVersion(git,p)||await currentVersion(git,p,w.root);
   if(await ancestor(git,w.root,w.base,v.head)){
-    await mergeTree(git,w.root,v.head,w.head,v.entries.length?'job':'sync');
+    await mergeTree(git,w.root,v.head,w.head,v.entries.length?'job':'sync',v.base);
     throw fail('The original base is still present. No edits need to be reapplied.');
   }
   const tree=(await git.at(w.root,['rev-parse',v.head+'^{tree}'])).out.trim();
@@ -186,10 +186,13 @@ export async function promoteVersion(git,p,expected){
   await keepVersion(git,p,null);
   return w;
 }
-async function mergeTree(git,root,before,head,context='project'){
+async function mergeTree(git,root,before,head,context='project',projectBase){
   let trial;try{trial=await git.at(root,['merge-tree','--write-tree','--name-only','--no-messages',before,head],{ok:[0,1],timeout:120000});}catch{throw fail('Git could not check for conflicts. It may need an update to version 2.38 or newer.');}
   if(trial.code===1){
+    // A conflict with the project alone cannot be fixed by removing another test change.
+    if(projectBase)await mergeTree(git,root,projectBase,head,'redo');
     const why={
+      redo:'The project changed the same places. Redo this job on the latest version. Both changes are safe.',
       job:'This job conflicts with another change in the test version. Both changes are safe. Take out the conflicting change or ask the agent to resolve the conflict.',
       replay:'These edits conflict with the current test version. Your original change is still in review.',
       sync:'The test version and project changed the same places. Both versions are safe. Take out the conflicting change and redo it.',
@@ -267,10 +270,21 @@ export async function tryKind(dir){const has=async f=>{try{return (await stat(pa
 export const tryCommands=(kind,executable,dir)=>kind==='godot'?[['--headless','--path',dir,'--import'],['--headless','--path',dir,'--quit-after','300']].map(args=>({executable,args})):[{executable,args:['--test']}];
 export const godotErrors=text=>text.split(/\r?\n/).filter(l=>/^\s*(SCRIPT ERROR|ERROR|USER ERROR|USER SCRIPT ERROR):/.test(l));
 // Clean up output from manual checks and handoffs alike, only in a clean agent copy.
-export async function tryCopy(git,w,kind,executable,options){
-  if((await git.inCopy(w,['status','--porcelain','--untracked-files=all'])).out)throw fail('The task copy has unsaved changes. Nothing was run or removed.');
+export const hasLeftovers=async(git,w)=>!!(await git.inCopy(w,['status','--porcelain','--untracked-files=all'])).out;
+export async function cleanTrial(git,w,confirmedHead){
+  if(w.state!=='review'||!w.head||(confirmedHead||w.trialHead)!==w.head||
+    (await git.inCopy(w,['symbolic-ref','HEAD'])).out.trim()!=='refs/heads/'+w.branch||
+    (await git.inCopy(w,['rev-parse','HEAD'])).out.trim()!==w.head)throw fail('The task copy changed. Nothing was discarded.');
+  await resetCopy(git,w);
+  delete w.trialHead;
+}
+export async function tryCopy(git,w,kind,executable,{save=async()=>{},...options}={}){
+  if(w.trialHead)await cleanTrial(git,w);
+  if(await hasLeftovers(git,w))throw fail('The task copy has unsaved changes. Review them before choosing Discard leftover files.');
+  w.trialHead=w.head;delete w.check;
+  try{await save();}catch(e){delete w.trialHead;throw e;}
   try{return await tryOut(kind,executable,path.join(w.dir,w.inside||''),options);}
-  finally{await resetCopy(git,w);}
+  finally{await cleanTrial(git,w);await save();}
 }
 export async function tryOut(kind,executable,dir,{signal,timeout=600000,env=process.env}={}){
   // Keys and tokens in the environment are not handed to the project's code.

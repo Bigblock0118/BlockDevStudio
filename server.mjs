@@ -52,7 +52,7 @@ import {plan,undo} from './rollback.mjs';
 import {BEAT,QUIET,beat,boardPlace,loose,moveBoard,newId,overlaps,readBoard,readPrs,readTeam,saveCard,teamFile} from './board.mjs';
 import {createKeeper} from './keeper.mjs';
 import {draftPr,gameFile,ghApi,makeBranch,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
-import {addApproved,addChange,addToVersion,destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,dropBranch,dropCopy,EDIT_RULES,gitFor,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryCopy} from './changes.mjs';
+import {addApproved,addChange,addToVersion,destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,dropBranch,dropCopy,EDIT_RULES,gitFor,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryCopy,cleanTrial,hasLeftovers} from './changes.mjs';
 import {createDispatch} from './dispatch.mjs';
 import {createGpu,unload} from './gpu.mjs';
 import {colleagueReply,colleagueRules,dropPosition,JOBS,onThisPc,setPosition,setRules,suggestTeam,teamFacts} from './team.mjs';
@@ -92,6 +92,7 @@ async function initialize() {
     else{delete task.go;if(task.status==='answered')unsend(task);} // Never start work on its own after a restart.
   for(const task of state.tasks)if(moving(task)&&!(task.flow.state==='build'&&task.status==='queued'))stopFlow(task,'BlockDevStudio was closed before this was finished.');
   for(const c of state.chats||[]){if(['running','queued'].includes(c.status)){c.status='failed';c.error='BlockDevStudio was closed before this was answered.';}for(const m of c.messages)for(const x of m.cards||[])if(x.status==='busy')x.status='open';}
+  for(const task of state.tasks)if(task.work?.trialHead)try{await cleanTrial(await copyGit(),task.work);}catch(e){append(task,'Interrupted test cleanup will retry before the next run. '+e.message+'\n');}
   for(const play of state.testPlays||[])await cleanPlay(play);
   for(const task of state.tasks)if(task.spare)try{await dropSpare(await copyGit(),task);}catch{} // Left behind when the app was closed mid-task.
   if(Array.isArray(state.claudeLimits)&&state.claudeLimits.length)limits.claude={windows:state.claudeLimits,checkedAt:null,message:'From the last Claude task you ran here.'};
@@ -835,7 +836,7 @@ async function flowTest(task){
 }
 function runTrial(task,kind,executable){
   const stop=new AbortController(),w=task.work,head=w.head,f=task.flow,mine=!!f&&['ask','test'].includes(f.state);if(mine){f.state='test';delete f.why;}trials.set(task.id,stop);let result=null;
-  void withCopy(task,async git=>{const r=await tryCopy(git,w,kind,executable,{signal:stop.signal});if(w.head===head){w.check={...r,kind,at:now()};result=r;if(!mine)await considerAddition(git,task).catch(e=>append(task,e.message+'\n'));}}).catch(e=>{w.check={ok:false,kind,at:now(),why:'It could not run.',text:e.message};}).finally(async()=>{
+  void withCopy(task,async git=>{const r=await tryCopy(git,w,kind,executable,{signal:stop.signal,save});if(w.head===head){w.check={...r,kind,at:now()};result=r;if(!mine)await considerAddition(git,task).catch(e=>append(task,e.message+'\n'));}}).catch(e=>{w.check={ok:false,kind,at:now(),why:'It could not run.',text:e.message};}).finally(async()=>{
     trials.delete(task.id);
     try{if(mine&&goesOn(task)&&f.state==='test'){
       if(!result||stop.signal.aborted||result.why==='It could not start.'){stopFlow(task,stop.signal.aborted?'You stopped the tests.':'The tests could not run.');flowTell(task);}
@@ -1460,7 +1461,7 @@ const server=http.createServer(async(req,res)=>{
       else throw error('Unknown choice');await save();dispatch.kick(50);return json(res,200,await teamView());
     }
     if(req.method==='POST'&&route==='/api/tasks')return json(res,201,await makeTask(await body(req)));
-    const changed=route.match(/^\/api\/tasks\/([\w-]+)\/changes(?:\/(add|undo|discard|more|check|try|stop|flow|replay))?$/);
+    const changed=route.match(/^\/api\/tasks\/([\w-]+)\/changes(?:\/(add|undo|discard|more|check|try|stop|flow|replay|clean))?$/);
     if(changed){
       const task=state.tasks.find(t=>t.id===changed[1]),what=changed[2];if(!task?.work)throw error('That task has no changes.',404);const w=task.work,need=(...s)=>{if(!s.includes(w.state))throw error('That change is no longer waiting.',409);};
       if(req.method==='GET'&&!what){
@@ -1468,7 +1469,8 @@ const server=http.createServer(async(req,res)=>{
         if(w.state==='open'){if(['running','cancelling','answered','waiting'].includes(task.status))throw error('The agent is not done yet.',409);await settle(task);if(w.state==='none')return json(res,200,{files:[],more:0,state:w.state});}
         const tool=w.state==='review'?await trialTool(workDir(task)):{},git=await copyGit();
         const near=w.state==='review'?await touching(git,w,state.tasks.filter(t=>t.id!==task.id&&t.work?.state==='review').map(t=>({id:t.id,title:t.title,work:t.work}))).catch(()=>({mine:[],others:[]})):{mine:[],others:[]};
-        return json(res,200,{...await readChanges(git,w),near,state:w.state,head:w.head,trial:tool.kind||null,trialReady:!!tool.executable,trying:trials.has(task.id)});
+        const leftovers=w.state==='review'&&!holding.has(task.id)&&await hasLeftovers(git,w).catch(()=>false);
+        return json(res,200,{...await readChanges(git,w),near,leftovers,state:w.state,head:w.head,trial:tool.kind||null,trialReady:!!tool.executable,trying:trials.has(task.id)});
       }
       if(req.method==='POST'&&what){
         const b=await body(req);if(what==='stop'){trials.get(task.id)?.abort();return json(res,200,{ok:true});}
@@ -1485,6 +1487,12 @@ const server=http.createServer(async(req,res)=>{
           task.flow={...set,state:'build',round:0,steps:task.flow?.steps||[]};delete task.flow.why;delete task.flow.checkId;await advance(task,{type:'built'});return json(res,200,{ok:true});
         }
         if(b.confirm!==true)throw error('Confirm first.');if(['running','cancelling','answered','waiting'].includes(task.status))throw error('The agent is not done yet.',409);
+        if(what==='clean'){
+          need('review');
+          if(!b.head||moving(task)||trials.has(task.id))throw error('Wait for the current step and review the change again.',409);
+          await withCopy(task,git=>cleanTrial(git,w,b.head));await save();
+          return json(res,200,{ok:true});
+        }
         if(what==='replay'){
           await withCopy(task,git=>inTurn(w.root,async()=>{
             need('review');

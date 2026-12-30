@@ -9,7 +9,7 @@ import {APP_SERVER} from './codex-app.mjs';
 import {claude} from './stand-in-claude.mjs';
 import {parseSteps} from '../staff.mjs';
 import {jobState,jobWait} from '../team.mjs';
-import {destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,acts,addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryCopy,tryOut} from '../changes.mjs';
+import {destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,acts,addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryCopy,tryOut,cleanTrial,hasLeftovers} from '../changes.mjs';
 import {editArgs,reviewArgs} from '../claude.mjs';
 import {findCommand} from '../providers.mjs';
 const there=p=>access(p).then(()=>true,()=>false),gitExe=findCommand(['git']);
@@ -146,6 +146,37 @@ test('manual test output is removed before replay and the old test prompt is cle
   await replayChange(git,p,b.t);
   assert.equal(b.t.flow.state,'stopped');assert.equal(b.t.flow.checkId,undefined);
   assert.deepEqual(b.w.names,['output.test.mjs']);
+}));
+test('an interrupted test leaves a saved marker and the next run restores the recorded copy',()=>withVersion(async({git,job})=>{
+  const {w,edit}=await job('cutshort');
+  await edit('output.test.mjs',"import {existsSync,writeFileSync} from 'node:fs';if(existsSync('generated.uid'))throw Error('leftover');writeFileSync('generated.uid','test');writeFileSync('old.txt','changed');");
+  const output=path.join(w.dir,'generated.uid'),original=await readFile(path.join(w.dir,'old.txt'),'utf8');
+  let saved;
+  const interrupted={...git,inCopy:(copy,args,o)=>{if(args[0]==='reset')throw Error('interrupted');return git.inCopy(copy,args,o);}};
+  await assert.rejects(tryCopy(interrupted,w,'node',process.execPath,{save:async()=>{
+    assert.equal(await there(output),false);saved=structuredClone(w);
+  }}),/interrupted/);
+  assert.equal(saved.trialHead,w.head);assert.equal(await there(output),true);
+  const snapshots=[];
+  const result=await tryCopy(git,saved,'node',process.execPath,{save:async()=>snapshots.push(saved.trialHead)});
+  assert.equal(result.ok,true,result.text);assert.deepEqual(snapshots,[w.head,undefined]);
+  assert.equal(await hasLeftovers(git,saved),false);
+  assert.equal(await readFile(path.join(w.dir,'old.txt'),'utf8'),original);
+  await writeFile(output,'older leftover');
+  await assert.rejects(cleanTrial(git,saved),/Nothing was discarded/);
+  await assert.rejects(cleanTrial(git,saved,'stale'),/Nothing was discarded/);
+  assert.equal(await there(output),true);
+  await cleanTrial(git,saved,saved.head);assert.equal(await there(output),false);
+}));
+test('a job conflicting with a newer project commit identifies the project despite other test changes',()=>withVersion(async({git,p,job,g,dir})=>{
+  const first=await job('firstjob');await first.edit('first.txt','one');assert.equal(await first.add(),true);
+  const b=await job('laterjob');await b.edit('old.txt','job');
+  await writeFile(path.join(dir,'old.txt'),'project');g('commit','-qam','new project commit');
+  const head=p.testVersion.head;
+  assert.equal(await b.add(),false);assert.match(b.w.autoReason,/project changed the same places.*Redo this job on the latest version.*old.txt/);
+  assert.equal(p.testVersion.head,head);assert.equal(g('show','HEAD:old.txt'),'project');
+  assert.equal(g('show',b.w.head+':old.txt'),'job');
+  await assert.rejects(replayChange(git,p,b.t),/project changed the same places.*old.txt/);
 }));
 test('parallel jobs identify conflicts inside the test version on addition and replay',()=>withVersion(async({git,p,job})=>{
   const first=await job('firstjob');await first.edit('first.txt','one');assert.equal(await first.add(),true);
