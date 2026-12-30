@@ -92,7 +92,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Handing a change on between the real Claude and Codex. Only stand-ins were used so far.
 - Gemini, Grok Build and Cursor in their own windows, with real sessions on Windows. Their file names and fields were checked against a real PC (agy 1.6.6, grok 2.0.25), the page itself only with made-up sessions.
 - Tasks with Grok Build 2: reading, a follow-up, an edit, a refused command, the web settings and `grok usage --json` were tried on Block's PC with 2.0.25 on December 30, 2026. Not tried there: other models, helpers that a person allowed, pictures handed to a task, and repairing or checking a pull request.
-- Making images with Codex and images or video with Grok on a real account. The real programs (Codex 0.180.0, Grok Build 1.0.122) were run on Linux against a pretend service. Grok Build 2, which may keep files elsewhere and name its tools differently, was tried only with a stand-in.
+- Making images with Codex on a real account. The real program (0.180.0) was run on Linux against a pretend service.
+- **Images and video with Grok do not work with Grok Build 2.** A run without a person refuses the picture tool there ("cannot ask for approval"), and no `--allow` rule names it. Seen on Block's PC with 2.0.25; nothing was made or paid. The way forward is `agent stdio`, where the app can answer the question.
 - Goose, OpenCode, Qwen Code and Aider: web pages, added files and shared notes with a real model. Reading, changing files, a yes and a no to a command, answering a question and stopping were tried on Windows with qwen3.5:9b.
 - A real ComfyUI. Only a stand-in was used.
 - Playing a TikTok video on the Research page. On a real PC the player only showed TikTok’s own cover, as it does on TikTok’s site there. Steam and YouTube work with the real sites, except that finding a channel by its @ address was added after that.
