@@ -53,3 +53,5 @@ section{padding-block:30px 10px}section:last-of-type{padding-bottom:40px}.head h
 #back{display:flex;flex-wrap:wrap;gap:0 22px}
 #talk.chatting{display:flex;flex-direction:column;width:min(470px,calc(100% - 16px));height:min(560px,82dvh)}#talk.chatting>.chat{flex:1}#talk .chat textarea{height:54px}#talk .chat .quiet{padding-inline:8px;margin:0}
 a.sign{pointer-events:auto;color:#ffd9ae;text-decoration:underline;z-index:1}.tag.staff span{background:#f5e3c1;color:#2b1d0c}.tag.staff{z-index:2}.tag.staff.on span{background:#e9a35c}
+
+#empty-note{position:sticky;left:0;width:fit-content;max-width:calc(100vw - 40px)}.empty a{color:var(--accent)}

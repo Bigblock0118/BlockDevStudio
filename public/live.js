@@ -155,9 +155,11 @@ press('by-provider','by-project',()=>group='provider');press('by-project','by-pr
 // Name tags move with their people, and one is lifted when two would cover each other.
 function spread(){
   const box=$('stage'),w=box.clientWidth,h=box.clientHeight,put=[];
-  for(const [id,tag] of [...tags].sort((a,b)=>!!STAFF[b[0]]-!!STAFF[a[0]])){const at=building.at(id);if(!at)continue;const text=tag.textContent;if(tag.sizeOf!==text){tag.sizeOf=text;tag.wide=tag.offsetWidth;}
-    const x=at.left*w/100;let y=at.top*h/100;if(!tag.classList.contains('sub')){if(put.some(o=>Math.abs(o.x-x)<(o.w+tag.wide)/2+3&&Math.abs(o.y-y)<21))y-=22;put.push({x,y,w:tag.wide});}
-    tag.style.left=at.left+'%';tag.style.top=y+'px';}
+  for(const [id,tag] of [...tags].sort((a,b)=>!!STAFF[a[0]]-!!STAFF[b[0]])){const at=building.at(id);if(!at)continue;const text=tag.textContent;if(tag.sizeOf!==text){tag.sizeOf=text;tag.wide=tag.offsetWidth;}
+    let x=at.left*w/100,y=at.top*h/100;
+    // A tag that would cover another one first moves a little to the side, then up.
+    if(!tag.classList.contains('sub')){const hits=(a,b)=>put.some(o=>Math.abs(o.x-a)<(o.w+tag.wide)/2+1&&Math.abs(o.y-b)<21),spot=[0,1,2,3].flatMap(n=>[0,8,-8,15,-15].map(d=>[x+d,y-n*22])).find(([a,b])=>!hits(a,b));if(spot)[x,y]=spot;put.push({x,y,w:tag.wide});}
+    tag.style.left=x+'px';tag.style.top=y+'px';}
 }
 let last=performance.now();
 function frame(now){

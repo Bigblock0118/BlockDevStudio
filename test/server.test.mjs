@@ -106,6 +106,7 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     assert.equal(await edit('update',{name:'Renamed',style:'cabin',layout:'files-top-flip'}),200);assert.equal(await edit('update',{style:'<b>'}),400);assert.equal(await edit('move',{by:-1}),200);
     assert.equal((await request('/api/look','POST',{sky:'day',office:'castle'})).status,200);assert.equal((await request('/api/look','POST',{sky:'x'})).status,400);
     result=await (await request('/api/state')).json();assert.deepEqual([result.state.projects[0].name,result.state.projects[0].style,result.state.look],['Renamed','cabin',{sky:'day',office:'castle'}]);
+    const icon=await fetch(url+'/favicon.ico');assert.equal(icon.status,200);assert.equal(icon.headers.get('content-type'),'image/png');
     // Settings are checked, saved, and put into every page so it opens in the chosen colors.
     assert.doesNotMatch(await (await fetch(url+'/vault')).text(),/data-theme/);assert.equal((await request('/api/settings','POST',{theme:'dark',notify:false})).status,200);
     for(const page of ['/','/live','/chats','/vault','/builds','/toolbox','/settings','/setup']){const html=await (await fetch(url+page)).text();assert.match(html,/<html lang="en" data-theme="dark">/);assert.match(html,/theme\.css/);}

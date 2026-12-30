@@ -378,6 +378,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.headers.origin&&req.headers.origin!==origin)throw error('Invalid origin',403);
     if(!ready)throw error('BlockDevStudio is starting. Try again shortly.',503);
     const url=new URL(req.url,origin), route=url.pathname;
+    if(req.method==='GET'&&route==='/favicon.ico'){const icon=await readFile(path.join(base,'desktop','icon.png'));res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'max-age=86400'});return res.end(icon);}
     if(req.method==='GET'&&staticRoutes[route]){if(route==='/vault')res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/vault-files; HttpOnly; SameSite=Strict');const [name,mime]=staticRoutes[route];res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store'});const file=await readFile(path.join(base,'public',name));return res.end(name.endsWith('.html')&&settings().theme!=='system'?String(file).replace('<html lang="en">','<html lang="en" data-theme="'+settings().theme+'">'):file);}
     const media=req.method==='GET'&&route.match(/^\/vault-files\/([\w-]+)$/);
     if(media){
