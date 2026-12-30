@@ -49,6 +49,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 ## Not tested yet
 
 - A full update from one installed version to the next through the button.
+- Gemini and Copilot looking at a picture you added, with a real account.
 - Making a brand new `playtest` branch from the app on the real GitHub.
 - Saving a build with the button on the page, and syncing it to a second computer.
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
