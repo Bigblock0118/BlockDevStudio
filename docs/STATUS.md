@@ -16,6 +16,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Board | Cards for you, your team and your agents, who is online, and a warning when work overlaps. Shared through the studio vault |
 | Building | Everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Includes Claude Code, Codex and Copilot running outside the app |
 | Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
+| Run and test | Play a Godot project from this computer, run its own tests or some of them, export it, and hand an error to an agent |
 | Test builds | Builds from the shared `playtest` branch: checks, a playtest report per person, save to a synced folder, take an update out or go back to an earlier build, one pull request when a build works |
 | Vaults | Pictures, videos, sounds and notes from Obsidian vaults, read-only |
 | Studio | View and compare 3D models, images, audio and video. Review library files: approval, license, source and import checks. Make models with Meshy, with the cost shown first |
@@ -64,6 +65,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Copilot and Codex asking for a yes, with a real account or on Windows. The real programs were tried on Linux with a stand-in model.
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
 - File reviews with real art in a real Godot project, and reviews synced between two computers. If two people review the same file at once, the sync tool keeps both notes and the app reads only the first.
+- The Run and test page on Windows. It was tried with Godot 4.8 on Linux and a small test project: play, tests, a real export, and a fix by a stand-in agent.
 - The board between two real computers through Syncthing, and its pull request check on the real GitHub. Two copies sharing one folder on one computer work.
 - The new notifications on Windows: showing one and pressing it.
 - Handing a change on between the real Claude and Codex. Only stand-ins were used so far.
@@ -97,5 +99,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Claude Code reports its limits only while it works.
 - Windows keeps an old modified date on a file while a program holds it open and writes to it, as Codex does with its sessions. Use the times inside the file.
 - Only one instance may use a data folder. `storage.mjs` takes over a leftover `instance.lock` only when its process is gone or its port refuses connections. A blocked connection (a firewall, a sandbox) does not count as closed.
+- Godot prints errors on a separate stream from normal text, so in the console an error can appear a moment away from the line before it.
+- A Windows program started hidden keeps its first window hidden too, so `godot.mjs` starts the game itself without that option.
 - A new room in the building needs an entry in `office.js` (drawing, seats, what replaces it when it is off) and in `ROOMS` in `setup.mjs`. A test fails when the two lists differ. Saved arrangements pick up new rooms by themselves.
 - Pull request 10 holds older work that conflicts with `main`. Do not merge it.

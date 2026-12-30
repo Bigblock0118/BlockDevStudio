@@ -31,7 +31,8 @@ import {findVaults,listVault,readNote,sendFile,vaultFile} from './vaults.mjs';
 import {listHistory,readHistory} from './history.mjs';
 import {tidy,untidy} from './cleanup.mjs';
 import {ADDED_RULE,bringFiles,libraryFor,openLibrary,readLibrary,saveToLibrary} from './library.mjs';
-import {chooseTool,findTools,launch,openTool,shownFile,TOOLS} from './tools.mjs';
+import {chooseTool,findTools,godotGap,launch,openTool,shownFile,TOOLS} from './tools.mjs';
+import {brief,createGodot,hasTemplates,readGame} from './godot.mjs';
 import {backUp,checkUpdate,fetchUpdate} from './updates.mjs';
 import {createMeshy} from './meshy.mjs';
 import {decide,inspect,LICENSES,STATUSES} from './assets.mjs';
@@ -155,7 +156,7 @@ async function lookForUpdate(force){
   const found=await checkUpdate(gh,version);fresh={at:Date.now(),found};return found;
 }
 const updateView=f=>({version,installed,found:f?{newer:f.newer,version:f.version||'',at:f.at||'',notes:f.notes||'',size:f.file?.size||0,problem:f.problem||''}:null,fetching:fetching&&{percent:fetching.percent,error:fetching.error}});
-const inTheWay=()=>[...savings.values()].some(s=>!s.error)?'A test build is being saved. Update when it is done.':running.size?'An agent is working. Update when it is done.':trials.size?'A change is being tried. Update when that is done.':meshy?.busy()?'A Meshy model is being made. Update when it is done.':'';
+const inTheWay=()=>[...savings.values()].some(s=>!s.error)?'A test build is being saved. Update when it is done.':running.size?'An agent is working. Update when it is done.':trials.size?'A change is being tried. Update when that is done.':meshy?.busy()?'A Meshy model is being made. Update when it is done.':godot.busy()?'A game is running from the Run and test page. Update when it is done.':'';
 async function installUpdate(){
   if(!installed||!desktop)throw error('Only the installed desktop app can update itself.',409);if(fetching&&!fetching.error)throw error('The update is already on its way.',409);const wait=inTheWay();if(wait)throw error(wait,409);
   const me=fetching={percent:0,error:''};
@@ -298,6 +299,12 @@ const recordWork=(git,task)=>record(git,task.work,{who:NAMES[task.provider],titl
 async function settle(task){await withCopy(task,async git=>{await recordWork(git,task);if(!task.work.files)await closeWork(git,task,'none');});await save();}
 async function closeWork(git,task,state){await dropCopy(git,task.work);if(state!=='added')await dropBranch(git,task.work);task.work.state=state;}
 const trials=new Map();
+// ---- Playing, testing and exporting a Godot project from its page.
+const godot=createGodot({exports:path.join(dataDir,'exports')});
+const godotProgram=async()=>(await findTools({...state.tools,...(state.godot?{godot:state.godot}:{})})).find(t=>t.id==='godot')?.path||'';
+// Which version of the project is running, so a problem can be traced to it later.
+async function gameFacts(p){try{const git=await copyGit(),info=await gitInfo(p.path);if(!info.available)return {};return {branch:info.branch,commit:(await git.at(p.path,['rev-parse','--short','HEAD'])).out.trim(),unsaved:info.changed};}catch{return {};}}
+async function lastChanges(p,file){if(!/^res:\/\/[^\0]+$/.test(file||''))return [];try{return (await (await copyGit()).at(p.path,['log','-5','--format=%h %ad %s','--date=short','--',':(literal)'+file.slice(6)])).out.trim().split('\n').filter(Boolean).map(l=>l.slice(0,200));}catch{return [];}}
 async function trialTool(dir){const kind=await tryKind(dir);return {kind,executable:kind==='godot'?(state.godot||findCommand(['godot','godot4'])):kind?findCommand(['node']):null};}
 function append(task,chunk){task.log=(task.log+hide(chunk)).slice(-MAX_LOG);}
 // What the agent is doing now. Kept in memory only, never written to disk.
@@ -770,7 +777,7 @@ async function doStep(chat,card){
 // Agents keep a conversation per folder, so chats about this project carry on from the saved words instead.
 function moveFolder(p,dir){
   for(const c of state.chats||[])if(c.place?.project===p.id){c.session=null;for(const k of c.messages.flatMap(m=>m.cards||[])){if(k.status==='open'&&['move_files','bin_files'].includes(k.do))k.status='skipped';if(k.undo?.moves)k.undo.at||=p.path;}}
-  p.path=dir;buildReads.delete(p.id);
+  p.path=dir;buildReads.delete(p.id);godot.forget(p.id);
 }
 async function undoStep(chat,card){
   if(card.undo?.tasks){const back=(state.cleared||[]).filter(t=>card.undo.tasks.includes(t.id));state.cleared=state.cleared.filter(t=>!back.includes(t));state.tasks=[...state.tasks,...back].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt));}
@@ -779,6 +786,7 @@ async function undoStep(chat,card){
   delete card.undo;return 'Put back.';
 }
 const staticRoutes={'/search.js':['search.js','text/javascript; charset=utf-8'],'/search.css':['search.css','text/css; charset=utf-8'],'/flow.js':['flow.js','text/javascript; charset=utf-8'],'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/attach.js':['attach.js','text/javascript; charset=utf-8'],'/steps.js':['steps.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
+Object.assign(staticRoutes,{'/godot':['godot.html','text/html; charset=utf-8'],'/godot.css':['godot.css','text/css; charset=utf-8'],'/godot.js':['godot.js','text/javascript; charset=utf-8']});
 for(const [name,type] of [['rooms.js','text/javascript'],['rooms.css','text/css'],['review.js','text/javascript']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];
 Object.assign(staticRoutes,{'/board':['board.html','text/html; charset=utf-8'],'/board.css':['board.css','text/css; charset=utf-8'],'/board.js':['board.js','text/javascript; charset=utf-8']});
 const server=http.createServer(async(req,res)=>{
@@ -912,6 +920,23 @@ const server=http.createServer(async(req,res)=>{
         const s=await buildSetup(p),pr=await openPr(s.api,s.repo,s.where,b.sha,{title:textField(b.title,200),body:textField(b.body,60000)},marks()[b.sha]?.result==='works');buildReads.delete(p.id);return json(res,201,pr);
       }
     }
+    const playing=route.match(/^\/api\/projects\/([\w-]+)\/godot(?:\/(run|stop|brief|skip|show))?$/);
+    if(playing){
+      const p=state.projects.find(p=>p.id===playing[1]),what=playing[2];if(!p)throw error('Project not found',404);
+      if(req.method==='GET'&&what==='run')return json(res,200,{run:godot.view(p.id,Number(url.searchParams.get('after'))||0)||null});
+      if(req.method==='GET'&&!what){const [game,exe]=await Promise.all([readGame(p.path),godotProgram()]);return json(res,200,{game,ready:!!exe,gap:game&&exe?await godotGap(p.path,exe):null,templates:game?.presets.length&&exe?await hasTemplates(exe):null,skip:p.godot?.skip||[],facts:game?await gameFacts(p):{},canShow:process.platform==='win32'});}
+      if(req.method==='POST'&&what){
+        const b=await body(req);
+        if(what==='stop'){godot.stop(p.id);return json(res,200,{ok:true});}
+        if(what==='skip'){if(!Array.isArray(b.skip)||b.skip.length>500||b.skip.some(s=>typeof s!=='string'||s.length>200))throw error('Those tests could not be read.');p.godot={...p.godot,skip:b.skip};await save();return json(res,200,{ok:true});}
+        if(what==='show'){if(process.platform!=='win32')throw error('This works in Windows only.',409);const dir=godot.run(p.id)?.made?.folder;if(!dir||!await stat(dir).catch(()=>null))throw error('That export is not there any more.',404);await launch(path.join(process.env.SystemRoot||'C:\\Windows','explorer.exe'),[dir],dataDir);return json(res,200,{ok:true});}
+        if(what==='brief'){const run=godot.run(p.id);if(!run||run.id!==b.run)throw error('That run is gone. Run it again first.',409);const e=run.errors.find(e=>e.id===b.error);return json(res,200,brief(run,{error:b.error||null,edit:b.edit===true},p,await lastChanges(p,e?.at?.file)));}
+        if(b.confirm!==true)throw error('Confirm first.');const list=v=>v===undefined?[]:Array.isArray(v)&&v.every(x=>typeof x==='string')?v:null;if(!list(b.tests)||!list(b.groups))throw error('Those tests could not be read.');
+        const exe=await godotProgram();if(!nativeExecutable(exe))throw error('Godot was not found. Open Settings, then Game tools, and say where it is.',409);
+        const gap=await godotGap(p.path,exe);if(gap&&b.agreed!==true)return json(res,200,{gap});
+        return json(res,202,{run:await godot.start(p,exe,{what:b.what,tests:list(b.tests),groups:list(b.groups),preset:b.preset,debug:b.debug},await gameFacts(p))});
+      }
+    }
     if(req.method==='GET'&&route==='/api/board')return json(res,200,await board());
     const onBoard=req.method==='POST'&&route.match(/^\/api\/board\/([\w-]+)\/(card|check|share)$/);
     if(onBoard){
@@ -976,6 +1001,7 @@ const server=http.createServer(async(req,res)=>{
         if(state.projects.some(x=>x!==p&&x.path===dir))throw error('Another project already uses that folder.',409);
         if(state.tasks.some(t=>t.projectId===p.id&&(openWork(t)||['running','cancelling','waiting','answered'].includes(t.status)||t.status==='queued'&&t.go))||(state.chats||[]).some(c=>c.place?.project===p.id&&['running','queued'].includes(c.status)))throw error('An agent’s work on this project is still open. Finish it first, then change the folder.',409);
         if(state.chats?.some(c=>c.place?.project===p.id&&c.messages.some(m=>m.cards?.some(k=>k.status==='busy'))))throw error('Files in this project are being moved right now. Try again in a moment.',409);
+        if(godot.running(p.id))throw error('This game is running. Stop it first, then change the folder.',409);
         moved=dir;
       }
       if(change[2]==='update'){const next={...(b.name!==undefined?{name:textField(b.name,120)}:{}),...(b.style!==undefined?{style:oneOf(b.style,looksNow('styles'))}:{}),...(b.layout!==undefined?{layout:oneOf(b.layout,LOOKS.layouts)}:{})};Object.assign(p,next);if(next.layout&&p.rooms)p.rooms=setRooms(p.rooms,{rows:null},true);if(moved&&moved!==p.path)moveFolder(p,moved);}
@@ -985,7 +1011,8 @@ const server=http.createServer(async(req,res)=>{
         if(state.tasks.some(t=>t.projectId===p.id&&openWork(t)))throw error('This project still has an agent’s change that you have not added or thrown away.',409);
         if(state.tasks.some(t=>t.projectId===p.id&&['queued','running','cancelling','waiting','answered'].includes(t.status)))throw error('This project still has open tasks. Finish or delete them first.',409);
         for(const c of state.chats||[])if(c.place?.project===p.id&&running.has(c.id))throw error('An agent is talking about this project now. Stop it first.',409);
-        state.projects.splice(i,1); // The folder and finished tasks stay.
+        if(godot.running(p.id))throw error('This game is running. Stop it first.',409);
+        godot.forget(p.id);state.projects.splice(i,1); // The folder and finished tasks stay.
       }
       await save();return json(res,200,{ok:true});
     }
@@ -1151,6 +1178,6 @@ server.listen(port,host,async()=>{
 });
 // Tells the others at once that this computer is leaving.
 function sayBye(){const v=hub(),me=state.me;if(v&&me?.told)try{const f=teamFile(v.path,me.id),r=JSON.parse(readFileSync(f,'utf8'));writeFileSync(f,JSON.stringify({...r,at:now(),off:true,work:[],edits:[]}));}catch{}}
-function shutdown(){sayBye();meshy?.stop();for(const r of running.values())r.controller.abort();for(const t of trials.values())t.abort();presence.stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();}
+function shutdown(){sayBye();meshy?.stop();for(const r of running.values())r.controller.abort();for(const t of trials.values())t.abort();godot.stopAll();presence.stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();}
 for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.on(sig,shutdown);
 desktop?.on('message',e=>{if(e.data==='stop')shutdown();if(e.data?.type==='picked')picking?.(typeof e.data.path==='string'?e.data.path:'');});

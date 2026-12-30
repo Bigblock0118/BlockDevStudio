@@ -78,6 +78,8 @@
 - [x] Claude: commands and tests, the web, subagents and add-ons, with a live yes or no for each step.
 - [x] Pictures and files in tasks and chats.
 - [x] Several agents at once, one to six.
+- [x] Run and test page: play a Godot game, live console, collected errors, its own tests by part or group, exports, and handing an error to an agent.
+- [ ] Run and test page, next part: a host and a guest at once for co-op, performance capture, and testing an agent’s copy with the full tests.
 - [x] Search across tasks, chats, notes and files from every page.
 - [x] Desktop notifications per kind: needs you, failed, finished, chat answers.
 - [ ] Search inside code files.

@@ -192,6 +192,15 @@ For a build that passed its checks and was marked as working, **Open one pull re
 
 **Test builds folder.** Choose a folder, and **Save to Test builds** downloads a passed build, compares it with GitHub's checksum and unpacks it into a section for that game, in a folder named by date and version. A Stone and Embers build takes about 1.4 GB unpacked. Sync the folder with a program such as Syncthing to share playable builds. It must be outside every Git project. If Syncthing is used, ignore `.saving-*`, the short-lived folder of a build that is still being unpacked.
 
+## Run and test page
+For a Godot project on this computer: play it, run its own tests, and export it. The app uses the Godot program from **Settings, Game tools**, and shows what it prints as it happens. Errors are collected with their file, line and calls, and the same error is counted instead of repeated.
+
+- **Tests** are the files in `tests` or `test` that end in `_test` or `_check` (or start with `test_`): scenes, and scripts that extend `SceneTree`. A test file that takes `--shard=I/N` with a `SHARD_STARTS` list runs part by part. One that takes `--only=NAME,NAME` can run single groups of checks, and what failed can be run again alone. A test passes only if Godot ends normally, no check failed, no script error came up and at least one check ran.
+- **Fix this error** gives the error, its calls, the version and the end of the output to the agent you pick, as a normal task that changes a separate copy. **Only find the cause** changes nothing.
+- **Export** uses the project's own export settings and saves into the app's data folder under `exports`. The newest three of each are kept. Godot's export templates must be installed.
+
+Play and tests run on the project as it is, with unsaved changes. Before tests, Godot refreshes its import files, as opening the project does. One thing runs per project at a time, and each test may take 25 minutes. Keys and tokens in the environment are not handed to the game. The output stays in memory until the next run or until the app closes.
+
 ## File library
 
 Every project that shares notes has a `Library` folder in the studio vault, and `Everyone` has one for all of them. Each holds `Models`, `Pictures`, `Sounds`, `Videos`, `Documents` and `Other`. Add files on the Studio page, or save there from any program. An added file gets a note beside it (`barrel.glb.md`) with what it is, what made it and when. Nothing is ever replaced.
