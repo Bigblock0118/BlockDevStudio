@@ -16,12 +16,13 @@ const deskOf=s=>s.key==='wait'||s.key==='you'?'office':s.room==='studio'||s.proj
 // Tasks as people: running and waiting ones, plus those that ended a moment ago.
 const outOf=id=>{const i=limits?.[id];return i?.out&&(!i.until||i.until>Date.now())?i:null;};
 const backAt=i=>i.until?(i.until-Date.now()<20*3600e3?'back at ':'back ')+new Date(i.until).toLocaleString([],i.until-Date.now()<20*3600e3?{hour:'numeric',minute:'2-digit'}:{weekday:'short',hour:'numeric',minute:'2-digit'}):'no reset time given';
+const passing=t=>['build','check','fix','test'].includes(t?.flow?.state); // Its change is with another agent or the tests, not with you.
 function people(tasks){
   const stuck=new Set(); // The last task each agent failed while out of usage stays in view until it resets.
   const isStuck=t=>{if(t.status!=='failed'||t.dismissed||!outOf(t.provider)||stuck.has(t.provider)||Date.now()-Date.parse(t.finishedAt)>864e5)return false;stuck.add(t.provider);return true;};
   return tasks.map(t=>[t,isStuck(t)]).filter(([t,out])=>out||['running','cancelling','waiting','answered','review'].includes(t.status)||t.finishedAt&&!t.dismissed&&Date.now()-Date.parse(t.finishedAt)<(t.status==='failed'?864e5:RECENT)).map(([t,out])=>({
     id:t.id,task:t,provider:t.provider,floor:floorOf(t),name:names[t.provider]||t.provider,kind:t.activity?.kind||'think',room:roomFor(t.activity),
-    status:out?'out':t.asks?.length?'waiting':['waiting','review'].includes(t.status)?'waiting':t.status==='failed'?'failed':['running','cancelling'].includes(t.status)?'running':'done',
+    status:out?'out':t.asks?.length?'waiting':t.status==='review'&&passing(t)?'done':['waiting','review'].includes(t.status)?'waiting':t.status==='failed'?'failed':['running','cancelling'].includes(t.status)?'running':'done',
     crew:(t.crew||[]).map(s=>({id:t.id+'/'+s.id,parent:t.id,provider:t.provider,floor:floorOf(t),name:s.name,status:'running',kind:s.kind,room:roomFor(s),detail:s.detail,reporting:s.state==='reporting'}))}));
 }
 // Chats show up as people while they answer. The secretary and janitor have their own places.
@@ -44,6 +45,7 @@ function doing(p){
   if(p.reporting)return 'Reporting back';
   if(p.status==='out')return 'Out of usage, '+backAt(outOf(p.provider)||{});
   const detail=p.parent?p.detail:p.task.activity?.detail;
+  if(!p.parent&&!p.outside&&passing(p.task)&&p.task.status==='review')return p.task.flow.state==='test'?'Its tests are running':'Its change is being checked';
   if(p.task?.status==='review'&&!p.parent)return 'Has a change for you to look at';
   if(!p.parent&&p.task.asks?.length)return 'Wants to '+p.task.asks[0].what;
   if(p.status==='waiting')return 'Asks: '+(p.task.ask?.question||'needs your answer');
@@ -52,7 +54,7 @@ function doing(p){
   if(p.status==='done')return p.task.status==='completed'?'Finished':'Stopped';
   return (verbs[p.kind]||'Working')+(detail?' '+detail:'');
 }
-const canTalk=p=>p&&!p.parent&&(p.task.status==='review'||p.task.asks?.length||p.task.status==='waiting'&&p.task.ask||p.task.status==='failed');
+const canTalk=p=>p&&!p.parent&&(p.task.status==='review'&&!passing(p.task)||p.task.asks?.length||p.task.status==='waiting'&&p.task.ask||p.task.status==='failed');
 function select(id){
   const task=model.tasks.find(t=>t.id===id),talks=chatOf(id)||canTalk({task:task||{}});selected=selected===id&&!(talks&&open!==id)?'':id;open=talks&&selected?id:'';if(selected&&!tags.has(id)&&!id.includes('/'))render();talk();
   for(const b of document.querySelectorAll('[data-agent]'))b.classList.toggle('on',b.dataset.agent===selected);
