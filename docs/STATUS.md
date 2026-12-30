@@ -16,7 +16,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Board | Cards for you, your team and your agents, who is online, and a warning when work overlaps. Shared through the studio vault |
 | Building | Everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Includes Claude Code, Codex and Copilot running outside the app |
 | Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
-| Test builds | Builds from the shared `playtest` branch: checks, play, save to a synced folder, one pull request when a build works |
+| Test builds | Builds from the shared `playtest` branch: checks, a playtest report per person, save to a synced folder, take an update out or go back to an earlier build, one pull request when a build works |
 | Vaults | Pictures, videos, sounds and notes from Obsidian vaults, read-only |
 | Studio | View and compare 3D models, images, audio and video. Make models with Meshy, with the cost shown first |
 | Toolbox | Installed add-ons, where they are used, and switches for many of them |
@@ -32,6 +32,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - The Block N Jimbo vault is the shared hub, split by project. Agents get only the notes of the project they work on. The app's code stays in this repository, not in the vault.
 - Work in progress goes to a game's `playtest` branch. Builds from it are what everyone plays. A build that works goes to `main` as one pull request.
 - Every project linked to GitHub gets a `playtest` branch.
+- Playtest reports are one file per person per build in the studio vault, so synced computers never write the same file. `state.me` (`id`, `name`) says who uses this computer.
+- Going back never rewrites the test branch: it adds a version on top, and keeps what came from `main`.
 - Rooms in the building can be switched off and arranged freely. The manager's office stays on, because questions from agents arrive there.
 - Playable builds are shared through a synced folder with a section per game.
 - The janitor only cleans up and organizes. It gets no other abilities.
@@ -55,6 +57,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - A full update from one installed version to the next through the button.
 - Gemini and Copilot looking at a picture you added, with a real account.
 - Making a brand new `playtest` branch from the app on the real GitHub.
+- Taking an update out or going back on the real GitHub, and playtest reports synced between two computers.
 - Saving a build with the button on the page, and syncing it to a second computer.
 - Gemini changing files and running commands. Its program could not be installed where this was built, so that part follows its documentation and is tested with a stand-in only.
 - Copilot and Codex asking for a yes, with a real account or on Windows. The real programs were tried on Linux with a stand-in model.

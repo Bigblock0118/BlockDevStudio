@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
-import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -98,8 +98,15 @@ printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"
     const kept=(await call('/api/tasks/'+task.id+'/keep',{})).data.path;assert.equal(kept,'Projects/Game A/Reports/Rain fix.md');assert.match(await readFile(path.join(home,'Studio',kept),'utf8'),/Rain is fixed/);
     const seen=await call(at+'/builds');assert.equal(seen.data.builds[0].state,'passed');assert.ok(!JSON.stringify(seen.data).includes('SECRET'));const sha=id(16),pr={sha,title:'T',body:'B'};
     assert.equal((await call(at+'/builds/pr',pr)).status,400);assert.equal((await call(at+'/builds/pr',{...pr,confirm:true})).status,409);
-    assert.equal((await call(at+'/builds/played',{sha,result:'problem'})).status,400);assert.equal((await call(at+'/builds/played',{sha,result:'works'})).data.kept,true);assert.match(await readFile(path.join(home,'Studio','Projects','Game A','Test builds.md'),'utf8'),/played and works/);
-    assert.equal((await call(at+'/builds/pr',{...pr,confirm:true})).data.number,7);assert.equal((await readFile(path.join(home,'sent'),'utf8')).trim().split('\n').length,2);
+    assert.equal((await call(at+'/builds/played',{sha,result:'problem'})).status,400);assert.equal((await call(at+'/builds/played',{sha,result:'works'})).status,400);
+    const reports=path.join(home,'Studio','Projects','Game A','Playtests');assert.equal((await call(at+'/builds/played',{sha,result:'works',name:'Block',areas:{Sound:'minor'}})).data.kept,true);assert.deepEqual(await readdir(reports),['2026-12-29 0000000 Block.md']);
+    // Someone else's file arrives by sync. It is shown next to yours and never changed from here.
+    const theirs=['---','build: '+sha,'tester: "Kyle"','by: 11111111-2222','result: problem','at: 2026-12-29T07:00:00Z','---','- Sound: Failed','','## Notes','','No rain sound.',''].join('\n'),file=path.join(reports,'2026-12-29 0000000 Kyle.md');await writeFile(file,theirs);
+    const both=(await call(at+'/builds')).data;assert.deepEqual(both.builds[0].reports.map(r=>[r.name,r.result,r.areas.Sound,r.mine||false]),[['Block','works','minor',true],['Kyle','problem','failed',false]]);assert.deepEqual(both.people,['Block','Kyle']);assert.match(both.builds[0].draft.body,/Played by Block: works\n- Played by Kyle: found a problem/);assert.ok(!JSON.stringify(both).includes('11111111'));
+    assert.equal((await call(at+'/builds/played',{sha,result:'works',name:'Kyle'})).status,409);assert.equal(await readFile(file,'utf8'),theirs);assert.equal((await call(at+'/builds')).data.me,'Block');
+    assert.deepEqual((await call(at+'/builds/areas',{areas:['Rain',' rain ','Sweeping']})).data.areas,['Rain','Sweeping']);assert.deepEqual((await call(at+'/builds')).data.areas,['Rain','Sweeping']);assert.equal((await call(at+'/builds/undo',{to:sha,head:sha})).status,400);
+    const refused=await call(at+'/builds/pr',{...pr,confirm:true});assert.equal(refused.status,409);assert.match(refused.data.error,/Kyle found a problem/);
+    assert.equal((await call(at+'/builds/pr',{...pr,confirm:true,despite:true})).data.number,7);assert.equal((await readFile(path.join(home,'sent'),'utf8')).trim().split('\n').length,2);
     assert.equal((await call(at+'/builds/setup',{branch:'a..b',main:'main'})).status,400);await call(at+'/builds/setup',{branch:'gone',main:'main'});assert.equal((await call(at+'/builds')).data.exists,false);
     await call('/api/vaults/'+v.id+'/remove',{});assert.equal((await call('/api/state')).data.state.hub,undefined);
   }finally{const gone=new Promise(r=>child.once('exit',r));child.kill();await gone;await rm(home,{recursive:true,force:true});}
