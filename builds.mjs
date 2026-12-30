@@ -55,10 +55,12 @@ export async function readBuilds(api,repo,{branch,main,need=null}){
   const starts=updates.map((u,i)=>i).filter(i=>i===0||runs.some(r=>r.head_sha===updates[i].sha));
   const builds=starts.map((i,k)=>{const mine=runs.filter(r=>r.head_sha===updates[i].sha);const state=checkState(mine),missing=needs.filter(n=>!mine.some(r=>String(r.name).slice(0,80)===n&&!['skipped','neutral'].includes(r.conclusion)));return {sha:updates[i].sha,at:updates[i].at,state:state==='passed'&&missing.length?'partial':state,missing:state==='none'?[]:missing,runs:mine.map(runView),news:updates.slice(i,starts[k+1]??updates.length),total:updates.slice(i).filter(u=>u.kind==='update').length};});
   await Promise.all(builds.filter(b=>b.state==='passed').slice(0,3).map(async b=>{
-    const kept=await Promise.all(b.runs.filter(r=>r.conclusion==='success').map(r=>api('repos/'+repo+'/actions/runs/'+r.id+'/artifacts?per_page=30').then(a=>(a.artifacts||[]).filter(x=>!x.expired).map(x=>({name:x.name,size:x.size_in_bytes,url:r.url})),()=>[])));b.files=kept.flat().sort((x,y)=>y.size-x.size);
+    const kept=await Promise.all(b.runs.filter(r=>r.conclusion==='success').map(r=>api('repos/'+repo+'/actions/runs/'+r.id+'/artifacts?per_page=30').then(a=>(a.artifacts||[]).filter(x=>!x.expired).map(x=>({id:x.id,name:x.name,size:x.size_in_bytes,digest:x.digest||'',url:r.url})),()=>[])));b.files=kept.flat().sort((x,y)=>y.size-x.size);
   }));
   return {...base,head,updates,builds,behind,more};
 }
+// The Windows build among the files that the checks kept.
+export const gameFile=b=>b.files?.find(f=>/windows/i.test(f.name))||b.files?.find(f=>f.size>1e6)||null;
 export function draftPr(build,updates,now=new Date()){
   const from=updates.findIndex(u=>u.sha===build.sha),list=updates.slice(from).filter(u=>u.kind==='update'),clean=s=>s.replace(/[<>]/g,'').replace(/@/g,'@\u200b'),day=now.toLocaleDateString('en-US',{month:'short',day:'numeric'});
   return {title:'Test build '+day+' ('+build.sha.slice(0,7)+'): '+list.length+(list.length===1?' update':' updates'),

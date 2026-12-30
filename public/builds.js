@@ -12,6 +12,9 @@ function steps(){
   p.replaceChildren(...list.map(([a,t,c])=>{const li=el('li',c);li.append(el('b','',a),el('span','',t));return li;}));
 }
 async function mark(b,result,note=''){say('');try{const r=await api('/api/projects/'+project.id+'/builds/played',{sha:b.sha,result,note});writing='';await load();if(r.kept===false)say('Saved here, but the studio vault could not be updated.');}catch(e){say(e.message);}}
+async function build(b,what){say('');try{await api('/api/projects/'+project.id+'/builds/'+what,{sha:b.sha});if(what==='save')watch();}catch(e){say(e.message);}}
+let watching=0;function watch(){clearTimeout(watching);watching=setTimeout(async()=>{await load();if(data?.builds.some(b=>b.saving&&!b.saving.error))watch();},1000);}
+function folder(){$('folder').hidden=!data;$('f-now').textContent=data?.folder?'Builds you save go to '+data.folder+', in a section for each game.':'Choose a folder to keep playable builds in, with a section for each game. If you sync it with your team, everyone gets the same builds.';$('f-change').textContent=data?.folder?'Change folder':'Choose folder';}
 function card(b,newest){
   const c=el('article','build '+b.state),head=el('div','b-head'),t=el('time','',when(b.at));head.append(el('h2','','Build '+short(b.sha)),t,el('span','st',words[b.state]));c.append(head);
   if(b.state==='partial')c.append(el('p','mark problem','These checks did not run for this build: '+b.missing.join(', ')+'. It cannot go into a pull request until they pass.'));
@@ -20,7 +23,10 @@ function card(b,newest){
   if(b.played){const m=el('p','mark '+b.played.result,(b.played.result==='works'?'You played this and it works':'You found a problem')+(b.played.note?': '+b.played.note:'.'));c.append(m);if(b.played.result==='problem')c.append(el('p','note','Ask whoever added the update that broke it to take it back out. The next build then has everything else.'));}
   const tools=el('div','do');
   if(b.state==='passed'){
-    const game=b.files?.find(f=>/windows/i.test(f.name))||b.files?.find(f=>f.size>1e6);if(game)tools.append(out('Get the build ('+Math.round(game.size/1e6)+' MB)',game.url,b.played?'':'go'));
+    const game=b.game,size=game?' ('+Math.round(game.size/1e6)+' MB)':'',busy=b.saving&&!b.saving.error;
+    if(b.saved){c.append(el('p','note','Saved in '+b.saved));if(data.canShow)tools.append(button('Show in folder',()=>build(b,'show'),b.played?'':'go'));}
+    else if(busy)c.append(el('p','note','Saving it to the Test builds folder: '+(b.saving.percent<100?b.saving.percent+'%':'unpacking')+'.'));
+    else if(game){if(b.saving)c.append(el('p','mark problem',b.saving.error));if(data.folder)tools.append(button('Save to Test builds'+size,()=>build(b,'save'),b.played?'':'go'));tools.append(out('Get the build'+(data.folder?' on GitHub':size),game.url,b.played||data.folder?'':'go'));}
     if(b.played?.result==='works'){if(data.pr)tools.append(out('See pull request '+data.pr.number,data.pr.url,'go'));else tools.append(button('Open one pull request',()=>draft(b),'go'));}
   }
   if(b.state!=='none'&&b.state!=='running'){
@@ -33,7 +39,7 @@ function card(b,newest){
   return c;
 }
 function render(){
-  if(!data)return;steps();const s=$('status'),n=data.now;$('edit').hidden=!$('branch').hidden;
+  if(!data)return;steps();folder();const s=$('status'),n=data.now;$('edit').hidden=!$('branch').hidden;
   s.textContent=!data.exists?'The shared test branch “'+data.branch+'” does not exist in '+data.repo+' yet. Once it does, every update put into it shows up here as a build you can play.':!data.builds.length?'Everything in “'+data.branch+'” is already on '+data.main+'.':'“'+data.branch+'” in '+data.repo+(data.behind?' is missing '+count(data.behind,'newer change')+' from '+data.main+'.':' has everything from '+data.main+'.')+(data.more?' Only the oldest part of this very long list is shown.':'');
   const [first,...rest]=data.builds,list=first?[card(first,true)]:[];
   const good=rest.find(b=>b.state==='passed'),near=rest.filter(b=>b===good||b.played?.result==='works');list.push(...near.map(b=>card(b)));
@@ -51,6 +57,9 @@ $('pr-close').onclick=()=>$('pr').close();
 $('pr-form').onsubmit=async e=>{e.preventDefault();$('pr-go').disabled=true;$('pr-error').hidden=true;try{await api('/api/projects/'+project.id+'/builds/pr',{sha:sending.sha,title:$('pr-title').value,body:$('pr-body').value,confirm:true});$('pr').close();await load(true);}catch(x){$('pr-error').textContent=x.message;$('pr-error').hidden=false;}finally{$('pr-go').disabled=false;}};
 $('edit').onclick=()=>{$('b-need').replaceChildren(...(data?.usual||[]).map(n=>{const l=el('label'),i=el('input');i.type='checkbox';i.value=n;i.checked=data.needs.includes(n);l.append(i,n);return l;}));$('b-checks').hidden=!data?.usual?.length;$('b-test').value=data?.branch||'playtest';$('b-main').value=data?.main||'main';$('branch').hidden=false;$('edit').hidden=true;$('b-test').focus();};
 $('branch-form').onsubmit=async e=>{e.preventDefault();try{await api('/api/projects/'+project.id+'/builds/setup',{branch:$('b-test').value.trim(),main:$('b-main').value.trim(),...(data?.usual?.length?{need:[...$('b-need').querySelectorAll('input:checked')].map(i=>i.value)}:{})});await pick(project);}catch(x){say(x.message);}};
+$('f-change').onclick=()=>{$('folder-form').hidden=false;$('f-path').value=data?.folder||'';$('f-path').focus();};$('f-cancel').onclick=()=>{$('folder-form').hidden=true;};
+$('f-pick').onclick=async()=>{try{const r=await api('/api/projects/pick',{});if(r.path)$('f-path').value=r.path;}catch(e){say(e.message);}};
+$('folder-form').onsubmit=async e=>{e.preventDefault();say('');try{await api('/api/test-folder',{path:$('f-path').value.trim()});$('folder-form').hidden=true;await load(true);}catch(x){say(x.message);}};
 $('again').onclick=async()=>{say('');$('again').disabled=true;await load(true);$('again').disabled=false;};
 (async()=>{
   if(window.BuildSample){$('sample').hidden=false;$('back').hidden=true;$('sample').textContent=BuildSample.label;api=BuildSample.api;}

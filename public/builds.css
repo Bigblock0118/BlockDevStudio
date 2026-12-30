@@ -14,3 +14,4 @@ dialog{width:min(760px,calc(100% - 24px));max-height:94vh;padding:22px;border:1p
 #path b,.build li b{white-space:normal;overflow-wrap:anywhere}
 
 #b-checks{border:0;padding:0;margin:0;flex-basis:100%}#b-checks legend{font-size:14px;color:var(--muted);padding:0}#b-need{display:flex;flex-wrap:wrap;gap:4px 18px}#b-need label{display:flex;align-items:center;gap:9px;min-height:44px;color:var(--ink);font-size:15px;cursor:pointer}#b-need input{width:20px;height:20px;min-height:0;accent-color:var(--accent)}.build.partial{border-left:5px solid var(--red)}
+#folder{padding:0;width:100%;display:grid;gap:10px;justify-items:start}#folder[hidden]{display:none}#folder h2{font-size:18px;margin:0}#folder-form{display:grid;gap:10px;width:min(560px,100%)}#folder-form[hidden]{display:none}#folder .do{margin-top:0}
