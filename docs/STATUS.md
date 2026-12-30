@@ -13,7 +13,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Page | What it does |
 | --- | --- |
 | Home | Give an agent a task, have its change checked, fixed and tested by itself, answer its questions, look through its changes, see usage left |
-| Building | Everyone at work, as pixel characters in rooms per project. Includes Claude Code, Codex and Copilot running outside the app |
+| Building | Everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Includes Claude Code, Codex and Copilot running outside the app |
 | Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
 | Test builds | Builds from the shared `playtest` branch: checks, play, save to a synced folder, one pull request when a build works |
 | Vaults | Pictures, videos, sounds and notes from Obsidian vaults, read-only |
@@ -31,6 +31,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - The Block N Jimbo vault is the shared hub, split by project. Agents get only the notes of the project they work on. The app's code stays in this repository, not in the vault.
 - Work in progress goes to a game's `playtest` branch. Builds from it are what everyone plays. A build that works goes to `main` as one pull request.
 - Every project linked to GitHub gets a `playtest` branch.
+- Rooms in the building can be switched off and arranged freely. The manager's office stays on, because questions from agents arrive there.
 - Playable builds are shared through a synced folder with a section per game.
 - The janitor only cleans up and organizes. It gets no other abilities.
 - Every page has light and dark mode and clear settings, and every feature has short steps in the Guide.
@@ -83,4 +84,5 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - GitHub answers 415 if a build artifact is downloaded with the header that release files need.
 - Claude Code reports its limits only while it works.
 - Windows keeps an old modified date on a file while a program holds it open and writes to it, as Codex does with its sessions. Use the times inside the file.
+- A new room in the building needs an entry in `office.js` (drawing, seats, what replaces it when it is off) and in `ROOMS` in `setup.mjs`. A test fails when the two lists differ. Saved arrangements pick up new rooms by themselves.
 - Pull request 10 holds older work that conflicts with `main`. Do not merge it.
