@@ -19,6 +19,7 @@ import {findVaults,listVault,readNote,sendFile,vaultFile} from './vaults.mjs';
 import {listHistory,readHistory} from './history.mjs';
 import {tidy,untidy} from './cleanup.mjs';
 import {bringFiles,libraryFor,openLibrary,readLibrary,saveToLibrary} from './library.mjs';
+import {chooseTool,findTools,launch,openTool,shownFile,TOOLS} from './tools.mjs';
 import {createMeshy} from './meshy.mjs';
 import {badName,keepNote,layOut,logBuild,notesFor,shareProject} from './hub.mjs';
 import {draftPr,ghApi,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
@@ -110,6 +111,11 @@ const hub=()=>state.vaults?.find(v=>v.id===state.hub)||null;
 async function sharedNotes(project,about,edit=false){
   const vault=hub();if(!vault||!project?.notes)return null;
   try{const notes=await notesFor(vault.path,project.notes,about),lib=await libraryFor(vault.path,project.notes,about,{edit});return {...notes,text:notes.text+lib.text,files:lib.count,dirs:lib.dirs};}catch{return {text:'',given:[],left:[],files:0,dirs:[],problem:true};}
+}
+// The folder behind "project/ID", "vault/ID" or "library/ID".
+async function shownFolder(from){
+  const [,kind,id]=String(from).match(/^(project|vault|library)\/([\w-]+)$/)||[];if(kind==='library')return openLibrary(...libraryPlace(id));
+  const at=(kind==='project'?state.projects:kind==='vault'?state.vaults:null)?.find(v=>v.id===id);if(!at)throw error('Project or vault not found',404);return at.path;
 }
 let meshy=null; // Makes 3D models. Set once the saved data is read.
 // Where the file library of a project is. "everyone" is the one that every shared project may use.
@@ -665,6 +671,18 @@ const server=http.createServer(async(req,res)=>{
         }
         return json(res,200,{ok:true});
       }
+    }
+    const myTools=()=>findTools({...state.tools,...(state.godot?{godot:state.godot}:{})});
+    if(req.method==='GET'&&route==='/api/tools'){const has=async(p,t)=>!t.needs||await stat(path.join(p.path,t.needs)).then(s=>s.isFile(),()=>false);return json(res,200,{tools:await myTools(),projects:Object.fromEntries(await Promise.all(state.projects.map(async p=>[p.id,(await Promise.all(TOOLS.filter(t=>t.project).map(async t=>await has(p,t)?t.id:null))).filter(Boolean)])))});}
+    if(req.method==='POST'&&route==='/api/show'){ // Opens the folder a file is in. The file itself is not started.
+      const b=await body(req);if(process.platform!=='win32')throw error('This works in Windows only.',409);const file=await shownFile(await shownFolder(b.from),b.path);await launch(path.join(process.env.SystemRoot||'C:\\Windows','explorer.exe'),[path.dirname(file)],dataDir);return json(res,200,{ok:true});
+    }
+    const toolStep=req.method==='POST'&&route.match(/^\/api\/tools\/(\w+)\/(open|choose)$/);
+    if(toolStep){
+      const b=await body(req),[,id,step]=toolStep;
+      if(step==='choose'){if(b.path===''){if(state.tools)delete state.tools[id];if(id==='godot')delete state.godot;}else{const at=await chooseTool(id,b.path);if(id==='godot')state.godot=at;else(state.tools||={})[id]=at;}await save();return json(res,200,{ok:true});}
+      const tool=(await myTools()).find(t=>t.id===id),project=b.project?state.projects.find(p=>p.id===b.project):null;if(b.project&&!project)throw error('Project not found',404);
+      return json(res,200,await openTool(tool,{file:b.from?await shownFile(await shownFolder(b.from),b.path):null,project:project?.path,agreed:b.agreed===true}));
     }
     if(req.method==='POST'&&route==='/api/godot'){
       const raw=textField((await body(req)).path,2000).replace(/^"|"$/g,'');let file;try{file=await realpath(raw);if(!path.isAbsolute(raw)||!(await stat(file)).isFile())throw Error();}catch{throw error('That file was not found on this computer.');}

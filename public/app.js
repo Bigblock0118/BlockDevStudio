@@ -22,6 +22,9 @@ function about(t){
 }
 function card(t,...tools){const c=el('article','task '+t.status),n=button(t.title,()=>open(t.id),'name'),d=el('div','do');d.append(...tools);c.append(face(t.provider),n,el('small','',about(t)),d);return c;}
 const link=(text,to,cls='btn')=>{const a=el('a',cls,text);a.href=to;return a;};
+// Buttons to open a project in the programs that are for it.
+let programs=null;
+const opens=p=>(programs?.tools||[]).filter(t=>t.path&&t.projects&&programs.projects[p.id]?.includes(t.id)).map(t=>{const b=button('Open in '+t.name.replace('Visual Studio Code','VS Code'),async()=>{say('');try{let r=await api('/api/tools/'+t.id+'/open',{project:p.id});if(r.gap&&confirm(p.name+' was last saved with Godot '+r.gap.project+', and yours is '+r.gap.program+'. Opening it can change its files, and other people’s '+r.gap.project+' may then not open it. Save it in Git first. Open it anyway?'))r=await api('/api/tools/'+t.id+'/open',{project:p.id,agreed:true});}catch(e){say(e.message);}});b.className='text';b.dataset.key=t.id+p.id;return b;});
 function render(){
   const live=t=>OPEN.includes(t.status)||t.status==='queued'&&t.go,needs=state.tasks.filter(t=>['waiting','review'].includes(t.status)||t.status==='failed'&&!t.dismissed),busy=state.tasks.filter(live),saved=state.tasks.filter(t=>t.status==='queued'&&!t.go),done=state.tasks.filter(t=>['completed','cancelled','interrupted'].includes(t.status)||t.status==='failed'&&t.dismissed);
   const chats=(state.chats||[]).filter(c=>['running','queued'].includes(c.status));
@@ -32,7 +35,7 @@ function render(){
   fill('saved',saved.map(t=>card(t,button('Start',()=>act(t,'run',{confirm:true}),'go'),button('Delete',()=>remove(t)))));
   fill('done',done.slice(0,many).map(t=>card(t,button('Open',()=>open(t.id)))));$('done').hidden=false;$('more').hidden=done.length<=many;if(!done.length)$('done').querySelector('.cards').append(el('p','empty','Finished work shows up here, with each agent’s answer.'));
   document.title=(needs.length?'('+needs.length+') ':'')+'BlockDevStudio';
-  $('projects').querySelector('.cards').replaceChildren(...state.projects.map(p=>{const c=el('article','project'),g=git.get(p.id),d=el('div');d.append(link('Test builds','/builds#'+p.id,''),link('See its rooms','/live',''));c.append(el('b','',p.name),el('small','',!g?'Checking its files':!g.available?'Not in Git yet, so agents cannot work here':'On '+g.branch+(g.dirty?', '+g.changed+(g.changed===1?' unsaved change':' unsaved changes'):', nothing unsaved')),d);return c;}));
+  $('projects').querySelector('.cards').replaceChildren(...state.projects.map(p=>{const c=el('article','project'),g=git.get(p.id),d=el('div');d.append(link('Test builds','/builds#'+p.id,''),link('See its rooms','/live',''),...opens(p));c.append(el('b','',p.name),el('small','',!g?'Checking its files':!g.available?'Not in Git yet, so agents cannot work here':'On '+g.branch+(g.dirty?', '+g.changed+(g.changed===1?' unsaved change':' unsaved changes'):', nothing unsaved')),d);return c;}));
   if(!state.projects.length)$('projects').querySelector('.cards').append(el('p','empty','Add your first project so agents have something to work on.'));
   picks();detail();
 }
@@ -95,7 +98,7 @@ function plans(){
     if(i.message)c.append(el('p','note',i.message));return c;}));
 }
 async function load(){const d=await api('/api/state'),now=JSON.stringify(d)+Math.floor(Date.now()/6e4);if(now===was)return;was=now;state=d.state;active=d.active;activity=d.activity;render();}
-async function status(){await Promise.all(state.projects.map(async p=>{try{git.set(p.id,await api('/api/project-status?id='+encodeURIComponent(p.id)));}catch{}}));render();}
+async function status(){if(!programs)programs=await api('/api/tools').catch(()=>null);await Promise.all(state.projects.map(async p=>{try{git.set(p.id,await api('/api/project-status?id='+encodeURIComponent(p.id)));}catch{}}));render();}
 $('task-form').onsubmit=e=>{e.preventDefault();add(true);};$('later').onclick=()=>add(false);$('prompt').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('task-form').requestSubmit();}};
 $('project').onchange=()=>{needs='';store('project',$('project').value);picks();};$('edit').onchange=picks;$('model').onchange=$('effort').onchange=picks;$('agent').onchange=()=>{store('agent',$('agent').value);picks();};
 $('clear').onclick=async()=>{for(const t of [...failed])if(!await act(t,'dismiss'))break;};$('more').onclick=()=>{many+=20;render();};$('d-close').onclick=()=>$('detail').close();$('detail').onclose=()=>{opened='';};$('detail').onclick=e=>{if(e.target===$('detail'))$('detail').close();};

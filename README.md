@@ -146,6 +146,10 @@ Every project that shares notes has a `Library` folder in the studio vault, and 
 
 Agents with the shared notes permission get a list of their own project's library and the one for everyone, best matches first. Claude and Copilot are given those folders to read while they cannot edit, and Codex can read them from its sandbox. A task that may change files asks for a library file in `library-files.txt`; the app checks the request, copies the file into the agent's copy of the project and shows it with the other changes for review.
 
+## Game tools
+
+**Settings, Game tools** lists programs found on this computer, such as Godot, Blender, Blockbench, Krita, Aseprite, Audacity, Obsidian, VS Code and CapCut. They are looked for on PATH, in the list of installed programs that Windows keeps, and where you say they are. A project can be opened in Godot or a code editor from the home page, and a file in a matching tool from the Studio. Only programs in `tools.mjs` can start, with separate arguments and never through a shell. The app asks first when the project's Godot version is different. Agents cannot open them.
+
 ## Making models with Meshy
 
 The Studio page can make a 3D model from words with the official Meshy CLI (`meshy-cli`, installed from npm) and its browser sign-in. Keys and other addresses in the environment are not passed on. The price comes from the tool's own dry run, which sends nothing. Pressing the button with the price starts one model, with that price as the limit. If the start is unclear, the app says so and never sends it again. A model that was paid for but not fetched can be fetched again without a new charge. Agents cannot start one.

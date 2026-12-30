@@ -142,11 +142,20 @@ function characters(){
   out.push(button('Back to the original look',()=>change({reset:true}),'plain'));box.replaceChildren(...out);if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus({preventScroll:true});
 }
 // ---- One part of Settings at a time, kept in the address so other pages can link to it.
-const parts=[['general','General'],['projects','Projects'],['agents','Agents'],['roles','Roles and permissions'],['notes','Shared notes'],['tests','Tests and builds'],['look','Building style'],['labels','Room labels'],['characters','Characters'],['history','Bring in chats'],['about','About and your data']];
-const helps={projects:'add-project',agents:'add-agent',roles:'permissions',notes:'studio-vault',tests:'builds',look:'style',labels:'labels',characters:'characters',history:'bring-chats',general:'settings',about:'data'};
+const parts=[['general','General'],['projects','Projects'],['agents','Agents'],['roles','Roles and permissions'],['notes','Shared notes'],['tests','Tests and builds'],['tools','Game tools'],['look','Building style'],['labels','Room labels'],['characters','Characters'],['history','Bring in chats'],['about','About and your data']];
+const helps={projects:'add-project',agents:'add-agent',roles:'permissions',notes:'studio-vault',tests:'builds',tools:'open-tools',look:'style',labels:'labels',characters:'characters',history:'bring-chats',general:'settings',about:'data'};
 for(const [id,to] of Object.entries(helps)){const h=$(id).querySelector('h2'),a=el('a','how','How this works');a.href='/guide#'+to;h.after(a);}
-function part(){const want=location.hash.slice(1),now=parts.some(p=>p[0]===want)?want:'general';for(const [id] of parts)$(id).hidden=id!==now;$('parts').replaceChildren(...parts.map(([id,name])=>{const a=el('a','',name);a.href='#'+id;if(id===now)a.setAttribute('aria-current','true');return a;}));const on=$('parts').querySelector('[aria-current]');$('parts').scrollLeft=on.offsetLeft-$('parts').clientWidth/2+on.offsetWidth/2;document.title=parts.find(p=>p[0]===now)[1]+' · Settings';if(now==='look')look();if(now==='labels')labels();}
+function part(){const want=location.hash.slice(1),now=parts.some(p=>p[0]===want)?want:'general';if(now==='tools')tools();for(const [id] of parts)$(id).hidden=id!==now;$('parts').replaceChildren(...parts.map(([id,name])=>{const a=el('a','',name);a.href='#'+id;if(id===now)a.setAttribute('aria-current','true');return a;}));const on=$('parts').querySelector('[aria-current]');$('parts').scrollLeft=on.offsetLeft-$('parts').clientWidth/2+on.offsetWidth/2;document.title=parts.find(p=>p[0]===now)[1]+' · Settings';if(now==='look')look();if(now==='labels')labels();}
 addEventListener('hashchange',()=>{part();scrollTo(0,0);});
+// ---- Programs for making the game.
+async function tools(){
+  let d;try{d=await api('/api/tools');}catch(e){$('tool-list').replaceChildren(el('p','note',e.message));return;}
+  const row=t=>{const r=el('div','set tool'),w=el('div'),more=el('details'),f=el('form'),i=el('input'),b=el('button','',t.path?'Change':'Save');w.append(el('b','',t.name),el('small','',t.path||t.about+' Not found on this computer.'));
+    i.required=true;i.placeholder='Paste where the program is';i.setAttribute('aria-label','Where '+t.name+' is');more.append(el('summary','',t.path?'Use a different one':'I have it, tell the app where'),f);f.append(i,b);if(t.chosen)f.append(button('Find it by itself',()=>set(t,'')));f.onsubmit=e=>{e.preventDefault();set(t,i.value.trim());};w.append(more);
+    r.append(w);if(t.path)r.append(button('Open',async()=>{say('');try{await api('/api/tools/'+t.id+'/open',{});}catch(e){say(e.message);}}));return r;};
+  const set=async(t,path)=>{say('');try{await api('/api/tools/'+t.id+'/choose',{path});await tools();if(t.id==='godot')await general();}catch(e){say(e.message);}};
+  $('tool-list').replaceChildren(...d.tools.filter(t=>t.path).map(row),...d.tools.filter(t=>!t.path).map(row));
+}
 let prefs=null;
 async function general(){
   prefs=await api('/api/settings');$('s-next').checked=prefs.next;$('s-notify').checked=prefs.notify;$('s-notify').disabled=!prefs.desktop;if(!prefs.desktop)$('s-notify-note').textContent='Only the desktop app can send notifications. You are using BlockDevStudio in a browser.';themes();
