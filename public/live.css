@@ -55,3 +55,6 @@ section{padding-block:30px 10px}section:last-of-type{padding-bottom:40px}.head h
 a.sign{pointer-events:auto;color:#ffd9ae;text-decoration:underline;z-index:1}.tag.staff span{background:#f5e3c1;color:#2b1d0c}.tag.staff{z-index:2}.tag.staff.on span{background:#e9a35c}
 
 #empty-note{position:sticky;left:0;width:fit-content;max-width:calc(100vw - 40px)}.empty a{color:var(--accent)}
+
+.rename{margin:8px 0 0;font-size:14px}
+.rename a{color:var(--accent)}

@@ -29,7 +29,9 @@ const Office=(()=>{
     for(const s of own.skies||[])skies[s.id]={name:s.name,bg:s.bands[0],bands:s.bands,stars:s.stars};
   }
   const wingRows={'work-top':0,'files-top':1};
-  const names={files:'Files',work:'Work',meeting:'Meeting',lounge:'Break',vault:'Shared vault',studio:'Studio meeting',model:'3D workshop',pr:'PR dock',chat:'Chat room',spare:'Open floor'};
+  const names={files:'Files',work:'Work',meeting:'Meeting',lounge:'Break',vault:'Shared vault',studio:'Studio meeting',model:'3D workshop',pr:'Shipping',chat:'Chat room',spare:'Open floor',wait:'Waiting area'};
+  // A project's own label comes first, then the one for the whole building, then the standard name.
+  const labelOf=(room,look,project)=>project?.labels?.[room]||look?.labels?.[room]||names[room];
   const wing=[[['work',76],['meeting',56]],[['files',62],['lounge',70]]],shared=['vault','studio','model','pr','chat'];
   const slots={files:[14,28,42,52],work:[15,39,63,27,51],meeting:[8,48,20,36],lounge:[14,28,46,60],vault:[14,30,46,58],studio:[8,58,22,44,33],model:[12,26,58],pr:[10,24,36],chat:[14,34,54,24,44],office:[11,24,37]};
   const place=a=>a.floor==='none'&&a.status!=='waiting'&&a.status!=='failed'?'chat':a.status==='waiting'||a.status==='failed'?'office':a.status==='done'||a.status==='out'?'lounge':({read:'files',talk:'meeting',pr:'pr',vault:'vault',model:'model',studio:'studio'})[a.kind]||'work';
@@ -292,7 +294,7 @@ const Office=(()=>{
     signs(){
       const at=(key,text,x,y,w,h,head=false)=>({key,text,left:(x+3)/W*100,top:y/this.H*100,width:(w-5)/W*100,height:h/this.H*100,head}),out=[];
       for(const h of this.heads)out.push(at('h'+h.project.id,h.project.name,h.x,h.y,WING,HEAD,true));
-      for(const m of this.rooms)if(m.room==='office')out.push(at('wait','Waiting area',m.x,m.y,74,BAND,true),at('you',cast.manager?.name?cast.manager.name:'Your office',m.x+80,m.y,52,BAND,true));else out.push({...at(m.room+(m.project?.id||m.y),names[m.room],m.x,m.y,m.w,BAND),room:m.room});
+      for(const m of this.rooms)if(m.room==='office')out.push(at('wait',labelOf('wait',this.look),m.x,m.y,74,BAND,true),at('you',cast.manager?.name?cast.manager.name:'Your office',m.x+80,m.y,52,BAND,true));else out.push({...at(m.room+(m.project?.id||m.y),labelOf(m.room,this.look,m.project),m.x,m.y,m.w,BAND),room:m.room});
       return {ratio:W/this.H,signs:out};
     }
   }
@@ -306,5 +308,5 @@ const Office=(()=>{
     const out=document.createElement('canvas'),[x,y,w,h]=style?[0,b.heads[0].y+HEAD,132,FH*2]:[0,0,W,b.H];out.width=w*3;out.height=h*3;out.className='c-design';out.getContext('2d').drawImage(full,x*SCALE,y*SCALE,w*SCALE,h*SCALE,0,0,out.width,out.height);out.setAttribute('role','img');out.setAttribute('aria-label','Preview of '+k.design.name);setDesigns(own);return out;
   }
   function robotSample(canvas,id,own){const was=cast;cast={...was,agents:{...was.agents,[id]:own}};portrait(canvas,id);cast=was;}
-  return {Building,setDesigns,designPreview,portrait,personPortrait,sample,robotSample,parts,agentHats,personOf,robotOf,setCast:v=>cast=v||{},get styles(){return Object.entries(styles).map(([id,s])=>({id,name:s.name}));},get skies(){return Object.entries(skies).map(([id,s])=>({id,name:s.name}));},color:p=>robotOf(p)[0]};
+  return {Building,labelOf,setDesigns,designPreview,portrait,personPortrait,sample,robotSample,parts,agentHats,personOf,robotOf,setCast:v=>cast=v||{},get styles(){return Object.entries(styles).map(([id,s])=>({id,name:s.name}));},get skies(){return Object.entries(skies).map(([id,s])=>({id,name:s.name}));},color:p=>robotOf(p)[0]};
 })();

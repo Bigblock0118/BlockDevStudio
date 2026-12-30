@@ -92,6 +92,12 @@ export function cleanDesign(kind,v){
   const marks=(v.marks||[]).slice(0,40).map(m=>({x:int(m?.x,0,200,0),y:int(m?.y,0,60,0),w:int(m?.w,1,200,1),h:int(m?.h,1,60,1),color:hex(m?.color),stepX:int(m?.stepX,3,200,0),stepY:int(m?.stepY,3,60,0)}));return marks.some(m=>!m.color)?null:{name,walls,marks};
 }
 export const LOOKS=Object.freeze({styles:['classic','cabin','castle','space','arcade','garden','beach'],skies:['night','sunset','day','snow'],layouts:['work-top','files-top','work-top-flip','files-top-flip']});
+// ---- Room labels. Only changed ones are saved. The page has the standard names.
+export const ROOMS=Object.freeze({shared:['chat','vault','studio','model','pr','spare','wait'],project:['work','meeting','files','lounge']});
+export function setLabel(labels,room,name,project=false){
+  if(!(ROOMS.project.includes(room)||!project&&ROOMS.shared.includes(room))||typeof name!=='string')throw Object.assign(Error('That room label cannot be changed.'),{status:400});
+  const next={...labels},text=name.replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,24).trim();if(text)next[room]=text;else delete next[room];return next;
+}
 // ---- Characters. The manager can be changed the most. Values are checked here because the page only suggests them.
 const LOOKS_OF_PEOPLE={hair:['none','short','spiky','curly','long','bun','ponytail','mohawk'],beard:['none','stubble','moustache','goatee','full','long'],glasses:['none','square','round','shades'],hat:['none','cap','beanie','cowboy','crown','wizard','headset'],outfit:['tee','jacket','hoodie','flannel','suit','overalls'],item:['none','mug','plant','cat','trophy','pad']};
 const STAFF_PARTS=['name','skin','hair','hairColor','beard','glasses','hat','color'];

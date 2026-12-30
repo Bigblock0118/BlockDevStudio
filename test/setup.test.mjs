@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,readFile,rm,utimes,writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {agentStates,findProjects,LOOKS,remoteName,terminalArgs} from '../setup.mjs';
+import {agentStates,findProjects,LOOKS,ROOMS,remoteName,terminalArgs} from '../setup.mjs';
 test('finding projects groups copies, skips worktrees and never shows a remote token',async()=>{
   const home=await mkdtemp(path.join(os.tmpdir(),'forge-setup-'));
   try{
@@ -36,4 +36,6 @@ test('terminal steps are fixed commands and refuse unsafe paths',()=>{
 test('every saved look exists in the drawing code',async()=>{
   const code=await readFile(new URL('../public/office.js',import.meta.url),'utf8');globalThis.matchMedia=()=>({matches:true});
   const Office=new Function(code+';return Office;')();assert.deepEqual(Office.styles.map(s=>s.id),[...LOOKS.styles]);assert.deepEqual(Office.skies.map(s=>s.id),[...LOOKS.skies]);
+  for(const room of [...ROOMS.shared,...ROOMS.project])assert.ok(Office.labelOf(room),room);assert.equal(Office.labelOf('pr'),'Shipping');
+  assert.equal(Office.labelOf('work',{labels:{work:'Forge'}},{labels:{work:'Smithy'}}),'Smithy');assert.equal(Office.labelOf('work',{labels:{work:'Forge'}},{}),'Forge');
 });

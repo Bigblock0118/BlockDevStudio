@@ -5,7 +5,7 @@ let state={projects:[],look:{},vaults:[],hub:''},found=null,setup=null,api,was='
 const say=text=>{$('notice').textContent=text||'';$('notice').hidden=!text;if(text)$('notice').scrollIntoView({block:'nearest'});};
 const go=async(...a)=>{say('');try{const r=await api(...a);await load();return r;}catch(e){say(e.message);}};
 let designs=null,full={chats:[],active:null,activity:null},chatAgents=[];
-async function load(){const data=await api('/api/state');full={chats:data.state.chats||[],active:data.active,activity:data.activity};designs?.show();state={projects:data.state.projects,look:data.state.look||{},vaults:data.state.vaults||[],hub:data.state.hub||'',tasks:data.state.tasks};const now=JSON.stringify([state.projects,state.look,state.hub]);if(now!==was){was=now;Office.setDesigns(state.look.own);projects();look();characters();sharing();gitCheck();}}
+async function load(){const data=await api('/api/state');full={chats:data.state.chats||[],active:data.active,activity:data.activity};designs?.show();state={projects:data.state.projects,look:data.state.look||{},vaults:data.state.vaults||[],hub:data.state.hub||'',tasks:data.state.tasks};const now=JSON.stringify([state.projects,state.look,state.hub]);if(now!==was){was=now;Office.setDesigns(state.look.own);projects();look();labels();characters();sharing();gitCheck();}}
 const baseName=p=>p.split(/[\\/]/).filter(Boolean).pop()||p;
 // Draws part of a real building: a project's wing, or the office.
 function shot(floors,lookNow,crop){
@@ -77,6 +77,20 @@ function look(){
   const at=document.activeElement?.dataset?.key,office=id=>shot([{id:'x',name:''}],{...now,office:id},m=>{const o=m.find('office');return [o.x+68,o.y+11,62,47];}),sky=id=>shot([{id:'x',name:''}],{sky:id,own:now.own},()=>[302,0,62,47]);
   $('options').replaceChildren(...choice('Outside','sky',Office.skies,now.sky||'night',sky),...choice('Your office','office',Office.styles,now.office||'classic',office));if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus();
 }
+// ---- Room labels: the shared rooms, the rooms every project has, then each project's own.
+function labels(){
+  const typing=document.activeElement,at=typing?.dataset?.key,typed=typing?.value,now=state.look,stage=$('label-stage'),b=new Office.Building(stage.querySelector('canvas'));
+  b.update(state.projects.length?state.projects.map(p=>({id:p.id,name:p.name,queued:2,style:p.style,layout:p.layout,labels:p.labels})):[{id:'x',name:'Your project'}],[],true,now);b.draw(1,0,'');
+  const plan=b.signs();stage.style.aspectRatio=plan.ratio;stage.querySelectorAll('.sign').forEach(x=>x.remove());for(const s of plan.signs){const x=el('span','sign'+(s.head?' head':''),s.text);for(const k of ['left','top','width','height'])x.style[k]=s[k]+'%';stage.append(x);}
+  const field=(name,key,value,standard,save)=>{const l=el('label','naming',name),i=el('input');i.maxLength=24;i.value=value||'';i.placeholder=standard;i.dataset.key='l'+key;i.onchange=()=>save(i.value.trim()===standard?'':i.value);l.append(i);return l;};
+  const room=(r,p)=>field(Office.labelOf(r),(p?.id||'')+r,(p||now).labels?.[r],p?Office.labelOf(r,now):Office.labelOf(r),name=>go('/api/labels',{room:r,name,...(p?{projectId:p.id}:{})}));
+  const group=(title,note,fields)=>{const g=el('div','names');g.append(...fields);return [el('h3','',title),...(note?[el('p','note',note)]:[]),g];},wing=['work','meeting','files','lounge'];
+  $('label-list').replaceChildren(...group('Shared rooms','',[field('Your office','office',now.people?.manager?.name,'Your office',name=>go('/api/characters',{who:'manager',change:{name}})),...['wait','chat','vault','studio','model','pr','spare'].map(r=>room(r))]),
+    ...group('Rooms in every project','New projects get these too.',wing.map(r=>room(r))),
+    ...state.projects.flatMap(p=>{const n=field('Project name',p.id+'name',p.name,p.name,()=>{});const i=n.querySelector('input');i.maxLength=120;i.onchange=()=>i.value.trim()?go('/api/projects/'+p.id+'/update',{name:i.value}):i.value=p.name;return group(p.name,'Only for this project.',[n,...wing.map(r=>room(r,p))]);}));
+  // Keep what is being typed when the page redraws after the last field was saved.
+  const same=at&&$('label-list').querySelector('[data-key="'+CSS.escape(at)+'"]');if(same){if(typed!==same.value)same.value=typed;same.focus({preventScroll:true});}
+}
 // ---- Characters
 let who='manager';
 const skins=['#f6d5b8','#f0c39c','#e8b48c','#c98a62','#9a6240','#6b4029'],hairs=['#15120f','#3b2618','#6b4423','#a8713a','#d9a441','#b5472a','#8a8f96','#e9e4da','#4f7fd1','#c653a0'],clothes=['#c0392b','#d97a1c','#e0b92e','#4f9a5a','#2f8f8a','#3f6f9a','#3657b8','#5b4b9a','#a3488f','#4a5160','#20242c','#e9e4da'];
@@ -97,8 +111,8 @@ function characters(){
   out.push(button('Back to the original look',()=>change({reset:true}),'plain'));box.replaceChildren(...out);if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus({preventScroll:true});
 }
 // ---- One part of Settings at a time, kept in the address so other pages can link to it.
-const parts=[['general','General'],['projects','Projects'],['agents','Agents'],['notes','Shared notes'],['tests','Tests and builds'],['look','Building style'],['characters','Characters'],['history','Bring in chats'],['about','About and your data']];
-function part(){const want=location.hash.slice(1),now=parts.some(p=>p[0]===want)?want:'general';for(const [id] of parts)$(id).hidden=id!==now;$('parts').replaceChildren(...parts.map(([id,name])=>{const a=el('a','',name);a.href='#'+id;if(id===now)a.setAttribute('aria-current','true');return a;}));const on=$('parts').querySelector('[aria-current]');$('parts').scrollLeft=on.offsetLeft-$('parts').clientWidth/2+on.offsetWidth/2;document.title=parts.find(p=>p[0]===now)[1]+' · Settings';if(now==='look')look();}
+const parts=[['general','General'],['projects','Projects'],['agents','Agents'],['notes','Shared notes'],['tests','Tests and builds'],['look','Building style'],['labels','Room labels'],['characters','Characters'],['history','Bring in chats'],['about','About and your data']];
+function part(){const want=location.hash.slice(1),now=parts.some(p=>p[0]===want)?want:'general';for(const [id] of parts)$(id).hidden=id!==now;$('parts').replaceChildren(...parts.map(([id,name])=>{const a=el('a','',name);a.href='#'+id;if(id===now)a.setAttribute('aria-current','true');return a;}));const on=$('parts').querySelector('[aria-current]');$('parts').scrollLeft=on.offsetLeft-$('parts').clientWidth/2+on.offsetWidth/2;document.title=parts.find(p=>p[0]===now)[1]+' · Settings';if(now==='look')look();if(now==='labels')labels();}
 addEventListener('hashchange',()=>{part();scrollTo(0,0);});
 let prefs=null;
 async function general(){
