@@ -19,12 +19,12 @@ function people(tasks){
   const isStuck=t=>{if(t.status!=='failed'||t.dismissed||!outOf(t.provider)||stuck.has(t.provider)||Date.now()-Date.parse(t.finishedAt)>864e5)return false;stuck.add(t.provider);return true;};
   return tasks.map(t=>[t,isStuck(t)]).filter(([t,out])=>out||['running','cancelling','waiting','answered','review'].includes(t.status)||t.finishedAt&&!t.dismissed&&Date.now()-Date.parse(t.finishedAt)<(t.status==='failed'?864e5:RECENT)).map(([t,out])=>({
     id:t.id,task:t,provider:t.provider,floor:floorOf(t),name:names[t.provider]||t.provider,kind:t.activity?.kind||'think',room:roomFor(t.activity),
-    status:out?'out':['waiting','review'].includes(t.status)?'waiting':t.status==='failed'?'failed':['running','cancelling'].includes(t.status)?'running':'done',
+    status:out?'out':t.asks?.length?'waiting':['waiting','review'].includes(t.status)?'waiting':t.status==='failed'?'failed':['running','cancelling'].includes(t.status)?'running':'done',
     crew:(t.crew||[]).map(s=>({id:t.id+'/'+s.id,parent:t.id,provider:t.provider,floor:floorOf(t),name:s.name,status:'running',kind:s.kind,room:roomFor(s),detail:s.detail,reporting:s.state==='reporting'}))}));
 }
 // Chats show up as people while they answer. The secretary and janitor have their own places.
 const STAFF={secretary:'Secretary',janitor:'Janitor'},staffName=r=>model.look?.people?.[r]?.name||STAFF[r];
-const chatters=()=>(model.chats||[]).filter(c=>c.role==='chat'&&(['running','queued','failed'].includes(c.status)||c.status==='idle'&&Date.now()-Date.parse(c.updatedAt)<RECENT)).map(c=>({id:c.id,chat:c,task:{...c,activity:model.active===c.id?model.activity:null,startedAt:null,usage:c.usage},provider:c.provider,floor:c.place?.project&&model.projects.some(p=>p.id===c.place.project)?c.place.project:NO_PROJECT,name:names[c.provider]||c.provider,kind:model.active===c.id?model.activity?.kind||'think':'think',status:c.status==='failed'?'failed':['running','queued'].includes(c.status)?'running':'done',crew:[]}));
+const chatters=()=>(model.chats||[]).filter(c=>c.role==='chat'&&(['running','queued','failed'].includes(c.status)||c.status==='idle'&&Date.now()-Date.parse(c.updatedAt)<RECENT)).map(c=>({id:c.id,chat:c,task:{...c,activity:model.running?.[c.id]?.activity||null,startedAt:null,usage:c.usage},provider:c.provider,floor:c.place?.project&&model.projects.some(p=>p.id===c.place.project)?c.place.project:NO_PROJECT,name:names[c.provider]||c.provider,kind:model.running?.[c.id]?.activity?.kind||'think',status:c.status==='failed'?'failed':['running','queued'].includes(c.status)?'running':'done',crew:[]}));
 // Agents in their own windows, outside this app. They are shown, not controlled from here.
 const ELSE='else',steps={read:'Reading',run:'Running a command',write:'Changing files',think:'Thinking',talk:'Working with its subagents',pr:'Pushing or opening a pull request'};
 const outsiders=()=>others.map(o=>{const floor=model.projects.some(p=>p.id===o.projectId)?o.projectId:NO_PROJECT;return {id:'out-'+o.id,outside:o,provider:o.provider,floor,list:floor===NO_PROJECT?ELSE:floor,name:names[o.provider]||o.provider,kind:o.kind,room:roomFor(o),
@@ -43,17 +43,18 @@ function doing(p){
   if(p.status==='out')return 'Out of usage, '+backAt(outOf(p.provider)||{});
   const detail=p.parent?p.detail:p.task.activity?.detail;
   if(p.task?.status==='review'&&!p.parent)return 'Has a change for you to look at';
+  if(!p.parent&&p.task.asks?.length)return 'Wants to '+p.task.asks[0].what;
   if(p.status==='waiting')return 'Asks: '+(p.task.ask?.question||'needs your answer');
   if(p.status==='failed')return 'Stopped with an error';
   if(p.task?.status==='answered')return 'Has your answer, starts next';
   if(p.status==='done')return p.task.status==='completed'?'Finished':'Stopped';
   return (verbs[p.kind]||'Working')+(detail?' '+detail:'');
 }
-const canTalk=p=>p&&!p.parent&&(p.task.status==='review'||p.task.status==='waiting'&&p.task.ask||p.task.status==='failed');
+const canTalk=p=>p&&!p.parent&&(p.task.status==='review'||p.task.asks?.length||p.task.status==='waiting'&&p.task.ask||p.task.status==='failed');
 function select(id){
   const task=model.tasks.find(t=>t.id===id),talks=chatOf(id)||canTalk({task:task||{}});selected=selected===id&&!(talks&&open!==id)?'':id;open=talks&&selected?id:'';if(selected&&!tags.has(id)&&!id.includes('/'))render();talk();
   for(const b of document.querySelectorAll('[data-agent]'))b.classList.toggle('on',b.dataset.agent===selected);
-  if(open){placeTalk();$('talk').scrollIntoView({block:'nearest'});($('talk').querySelector(chatOf(open)?'textarea':'.cards button,textarea,.go')||$('talk')).focus({preventScroll:true});}
+  if(open){placeTalk();$('talk').scrollIntoView({block:'nearest'});($('talk').querySelector(chatOf(open)?'textarea':$('talk').querySelector('.step')?'.x':'.cards button,textarea,.go')||$('talk')).focus({preventScroll:true});}
 }
 // The chat bubble over an agent that is waiting for you.
 let act=async()=>{},chatCall=async()=>{},chatBox=null;
@@ -64,12 +65,12 @@ function talk(){
       shown='chat'+open;box.hidden=false;box.classList.add('chatting');const who=el('div','who'),face=el('canvas'),words=el('div'),name=el('b','',STAFF[open]?staffName(open):names[model.chats.find(x=>x.id===c.id)?.provider]||'Chat'),x=el('button','x','×'),inner=el('div');
       if(STAFF[open])Office.personPortrait(face,open);else Office.portrait(face,model.chats.find(x=>x.id===c.id).provider);face.setAttribute('aria-hidden','true');name.id='talk-name';x.type='button';x.setAttribute('aria-label','Close');x.onclick=()=>select(open);
       words.append(name,el('small','',open==='secretary'?'Helps you manage everything here':open==='janitor'?'Cleans and organizes, nothing else':model.chats.find(x=>x.id===c.id).title));who.append(face,words,x);box.replaceChildren(who,inner);
-      chatBox=Chat.create(inner,{call:chatCall,resized:placeTalk,data:()=>({chats:model.chats||[],projects:model.projects,vaults:model.vaults||[],agents:chatAgents,active:model.active,activity:model.activity})});chatBox.open(c.role,c.id);
+      chatBox=Chat.create(inner,{call:chatCall,resized:placeTalk,data:()=>({chats:model.chats||[],projects:model.projects,vaults:model.vaults||[],agents:chatAgents,running:model.running})});chatBox.open(c.role,c.id);
     }else chatBox.show();
     return;
   }
   box.classList.remove('chatting');if(!t||!canTalk({task:t})){open=shown='';box.hidden=true;return;}
-  const key=t.id+t.status+(t.ask?.at||t.finishedAt);if(key===shown&&!box.hidden)return;shown=key;box.hidden=false; // Leave a half-written answer alone.
+  const step=t.asks?.[0],key=t.id+t.status+(step?.id||t.ask?.at||t.finishedAt);if(key===shown&&!box.hidden)return;shown=key;box.hidden=false; // Leave a half-written answer alone.
   const who=el('div','who'),face=el('canvas'),words=el('div'),name=el('b','',names[t.provider]||t.provider),x=el('button','x','×'),err=el('p','err');
   Office.portrait(face,t.provider,{off:!!outOf(t.provider)&&t.status==='failed'});face.setAttribute('aria-hidden','true');name.id='talk-name';x.type='button';x.setAttribute('aria-label','Close');x.onclick=()=>select(t.id);words.append(name,el('small','',t.title));who.append(face,words,x);err.setAttribute('role','alert');err.hidden=true;
   const send=async(what,body)=>{
@@ -78,6 +79,7 @@ function talk(){
   };
   const button=(cls,text,fn)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;},foot=el('div');
   const more=(title,text)=>{if(!text)return [];const d=el('details');d.append(el('summary','',title),el('pre','',text));d.ontoggle=()=>placeTalk();return [d];};
+  if(step){box.replaceChildren(who,Steps.show(step,names[t.provider]||'The agent',body=>act(t.id,'allow',body)),err);return;}
   if(t.status==='review'){const a=el('a','go','Look at the changes');a.href='/#'+t.id;foot.append(a);box.replaceChildren(who,el('p','ask','I changed '+t.work.files+(t.work.files===1?' file':' files')+' in my own copy. Will you take a look?'),...more('What I did',(t.answer||'').slice(-3000)),foot);return;}
   if(t.status==='failed'){
     const out=outOf(t.provider);const can=['claude','codex','gemini','copilot','ollama'].includes(t.provider);if(can)foot.append(button('go','Try again',()=>send('retry',{confirm:true})),' ');foot.append(button('quiet','Dismiss',()=>send('dismiss',{})));
@@ -191,7 +193,7 @@ async function boot(){
     const load=async()=>{
       if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;
       const data=await get('/api/state'),now=JSON.stringify(data)+Math.floor(Date.now()/60e3);
-      if(now!==was||failure){was=now;failure='';model={projects:data.state.projects,chats:data.state.chats||[],vaults:data.state.vaults||[],active:data.active,activity:data.activity,look:data.state.look,tasks:data.state.tasks.map(t=>t.id===data.active?{...t,activity:data.activity,crew:data.crew}:t)};render();}
+      if(now!==was||failure){was=now;failure='';model={projects:data.state.projects,chats:data.state.chats||[],vaults:data.state.vaults||[],running:data.running||{},look:data.state.look,tasks:data.state.tasks.map(t=>data.running?.[t.id]?{...t,...data.running[t.id],asks:(data.asks||[]).filter(a=>a.task===t.id)}:t)};render();}
     };
     const poll=async()=>{try{await load();}catch{failure='BlockDevStudio is not responding. Check that it is still running.';render();}setTimeout(poll,1000);};await poll();
     // On Windows the app reports whether the keyboard or mouse was used lately. Elsewhere, use of this page counts.

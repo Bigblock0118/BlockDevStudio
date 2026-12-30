@@ -65,7 +65,7 @@ const fs=require('fs'),a=process.argv.slice(2);if(a[0]==='app-server')process.ex
 const a=process.argv.slice(2);if(a[0]==='auth'){console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',subscriptionType:'max'}));process.exit();}
 process.stdin.resume().on('end',()=>console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:'ARGS '+a.filter(x=>x.startsWith('--add-dir')).join('|')})));
 `,{mode:0o755});
-    await writeFile(path.join(data,'state.json'),JSON.stringify({projects:[{id:'a',name:'Game A',path:repo,notes:'Game A'}],tasks:[],vaults:[{id:'v',name:'Studio',path:v}],hub:'v'}));
+    await writeFile(path.join(data,'state.json'),JSON.stringify({projects:[{id:'a',name:'Game A',path:repo,notes:'Game A'}],tasks:[],vaults:[{id:'v',name:'Studio',path:v}],hub:'v',settings:{agents:{claude:{able:{commands:'never',web:'never',helpers:'never',addons:'never'}}}}}));
     const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const url='http://127.0.0.1:'+port;
     child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(ANTHROPIC|CLAUDE)/.test(k))),FORGE_PORT:String(port),FORGE_DATA_DIR:data,PATH:bin+path.delimiter+process.env.PATH},stdio:['ignore','pipe','inherit']});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
     const {token}=await (await fetch(url+'/api/bootstrap')).json(),call=async(route,b)=>(await fetch(url+route,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:b&&JSON.stringify(b)})).json();

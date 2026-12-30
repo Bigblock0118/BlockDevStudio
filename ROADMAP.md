@@ -30,6 +30,7 @@
 ## Milestone 2 — safe repository editing
 - [x] Isolated Git worktrees per editing task. Tried with real Claude and Codex on Windows.
 - [x] Review-only by default, with a separate choice to allow changes for one task.
+- [x] Choose per agent what may be posted on GitHub: never, ask first, or by itself.
 - [ ] Conflict detection based on task scopes, branches and active PRs.
 - [ ] Test execution and diff inspection, explicit push/merge controls.
 
@@ -67,7 +68,9 @@
 - [ ] Shared vault plus a vault per project, with read access per agent; talk between projects.
 - [x] Show Claude Code, Codex and Copilot sessions started outside BlockDevStudio, without their words.
 - [ ] The same for Gemini, Grok Build and Cursor, where they save something readable.
-- [ ] Several agents at once.
+- [x] Claude: commands and tests, the web, subagents and add-ons, with a live yes or no for each step.
+- [x] Pictures and files in tasks and chats.
+- [x] Several agents at once, one to six.
 
 ## Milestone 4 — distribution
 - [x] Desktop app with a Windows installer and import of older data.

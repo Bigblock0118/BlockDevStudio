@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, and `README.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: December 30, 2026, for version 0.4.1._
+_Last updated: December 30, 2026, for version 0.5.0._
 
 ## What it is
 
@@ -34,6 +34,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - The janitor only cleans up and organizes. It gets no other abilities.
 - Every page has light and dark mode and clear settings, and every feature has short steps in the Guide.
 - Files that agents or tools make are saved in the organized library, where other agents can find them.
+- A person chooses per agent what may be posted on GitHub: never, ask first, or by itself. Merging and the main branch stay with people.
+- This should become the place where nearly all of the studio's work happens, so agents need their full abilities here, within limits a person sets.
 - Nothing pays for usage by itself. Paid routes and credits need a person's yes each time.
 - Steam is for research. Steam, YouTube and TikTok pages are wanted later.
 
@@ -48,27 +50,27 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - A full update from one installed version to the next through the button.
 - Making a brand new `playtest` branch from the app on the real GitHub.
 - Saving a build with the button on the page, and syncing it to a second computer.
+- Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
 - Opening Godot from the app, and making a real Meshy model.
 
 ## What agents cannot do from the app yet
 
-- Claude: run commands, or use skills, plugins, connectors, the web or subagents.
+- Codex: use the web, or ask for a yes in the middle of a task.
+- Copilot: use subagents.
 - Gemini and Copilot: change files or run commands.
-- Everyone: work at the same time as another agent, or get a picture with a message.
 
 ## Next
 
 1. Tasks for Grok Build, which includes Cursor's agent.
-2. Let an agent use add-ons that a person picked for a task, and let Claude run a project's tests.
-3. Several agents at once.
-4. Pictures in messages, and file changes for Gemini and Copilot.
-5. Make images, audio and video with connected tools, with the cost shown first.
-6. A shared task board, and handoffs from a co-developer in the building.
+2. File changes for Gemini and Copilot.
+3. Make images, audio and video with connected tools, with the cost shown first.
+4. A shared task board, and handoffs from a co-developer in the building.
 
 ## Traps
 
-- One agent runs at a time, by design for now.
+- Claude Code runs a step without asking when a saved rule allows it. `abilities.mjs` adds its own ask rules on top and never loads a project's settings, because those can hold hooks.
 - Page scripts and styles must be separate files: the content policy blocks inline ones.
 - GitHub answers 415 if a build artifact is downloaded with the header that release files need.
 - Claude Code reports its limits only while it works.
+- Windows keeps an old modified date on a file while a program holds it open and writes to it, as Codex does with its sessions. Use the times inside the file.
 - Pull request 10 holds older work that conflicts with `main`. Do not merge it.

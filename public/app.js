@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
 const runs={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Local model'},maker={claude:'Anthropic',codex:'OpenAI',gemini:'Google',copilot:'GitHub'},canEdit=id=>!!agents?.find(a=>a.provider===id)?.edit,names={...runs,cursor:'Cursor',grok:'Grok'},openWork=t=>['open','review'].includes(t.work?.state),OPEN=['running','cancelling','answered'];
-let token='',state={projects:[],tasks:[],chats:[]},active=null,activity=null,agents=null,limits=null,was='',opened='',shown='',many=6,failed=[],git=new Map();
+let token='',state={projects:[],tasks:[],chats:[]},running={},asks=[],agents=null,limits=null,was='',opened='',shown='',many=6,failed=[],git=new Map();
 const say=t=>{$('notice').textContent=t||'';$('notice').hidden=!t;if(t)$('notice').scrollIntoView({block:'nearest'});};
 async function api(url,b){if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;const res=await fetch(url,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,...(b?{'Content-Type':'application/json'}:{})},body:b?JSON.stringify(b):undefined});if(res.status===403)token='';const d=await res.json();if(!res.ok)throw Error(d.error||'That did not work.');return d;}
 const projectOf=t=>state.projects.find(p=>p.id===t.projectId),ago=t=>{const m=Math.round((Date.now()-Date.parse(t))/6e4);return !t?'':m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':new Date(t).toLocaleDateString([],{month:'short',day:'numeric'});};
@@ -13,10 +13,12 @@ function about(t){
   const at=projectOf(t)?.name||(t.projectId?'Removed project':'No project');
   if(t.status==='waiting')return t.ask?.question||'Needs your answer';
   if(t.status==='review')return at+' · Changed '+t.work.files+(t.work.files===1?' file':' files')+' in its own copy. Your project is unchanged';
-  if(t.checkOf&&t.id!==active&&t.status==='completed')return at+' · Checked another agent’s change '+ago(t.finishedAt);
+  if(t.status==='completed'&&Posts.open(t))return at+' · Wants to post on GitHub';
+  if(t.checkOf&&!running[t.id]&&t.status==='completed')return at+' · Checked another agent’s change '+ago(t.finishedAt);
   if(t.status==='failed')return at+' · '+(runs[t.provider]?'Stopped with an error ':'BlockDevStudio cannot run '+names[t.provider]+' yet. Failed ')+ago(t.finishedAt);
   if(t.status==='answered')return at+' · Has your answer, starts next';
-  if(t.id===active)return at+' · '+(t.status==='cancelling'?'Stopping':(verbs[activity?.kind]||'Working')+(activity?.detail?' '+activity.detail:''));
+  if(stepOf(t))return at+' · Waits for your yes to '+stepOf(t).what;
+  if(running[t.id]){const a=running[t.id].activity;return at+' · '+(t.status==='cancelling'?'Stopping':(verbs[a?.kind]||'Working')+(a?.detail?' '+a.detail:''));}
   if(t.go)return at+' · Starts when the agent before it is done';
   return at+' · '+({completed:'Finished ',cancelled:'Stopped ',interrupted:'Cut off when the app closed '}[t.status]||'Saved ')+ago(t.finishedAt||t.createdAt);
 }
@@ -26,12 +28,12 @@ const link=(text,to,cls='btn')=>{const a=el('a',cls,text);a.href=to;return a;};
 let programs=null;
 const opens=p=>(programs?.tools||[]).filter(t=>t.path&&t.projects&&programs.projects[p.id]?.includes(t.id)).map(t=>{const b=button('Open in '+t.name.replace('Visual Studio Code','VS Code'),async()=>{say('');try{let r=await api('/api/tools/'+t.id+'/open',{project:p.id});if(r.gap&&confirm(p.name+' was last saved with Godot '+r.gap.project+', and yours is '+r.gap.program+'. Opening it can change its files, and other people’s '+r.gap.project+' may then not open it. Save it in Git first. Open it anyway?'))r=await api('/api/tools/'+t.id+'/open',{project:p.id,agreed:true});}catch(e){say(e.message);}});b.className='text';b.dataset.key=t.id+p.id;return b;});
 function render(){
-  const live=t=>OPEN.includes(t.status)||t.status==='queued'&&t.go,needs=state.tasks.filter(t=>['waiting','review'].includes(t.status)||t.status==='failed'&&!t.dismissed),busy=state.tasks.filter(live),saved=state.tasks.filter(t=>t.status==='queued'&&!t.go),done=state.tasks.filter(t=>['completed','cancelled','interrupted'].includes(t.status)||t.status==='failed'&&t.dismissed);
+  const live=t=>OPEN.includes(t.status)||t.status==='queued'&&t.go,needs=state.tasks.filter(t=>stepOf(t)||['waiting','review'].includes(t.status)||t.status==='completed'&&Posts.open(t)||t.status==='failed'&&!t.dismissed),busy=state.tasks.filter(t=>live(t)&&!stepOf(t)),saved=state.tasks.filter(t=>t.status==='queued'&&!t.go),done=state.tasks.filter(t=>!(t.status==='completed'&&Posts.open(t))&&['completed','cancelled','interrupted'].includes(t.status)||t.status==='failed'&&t.dismissed);
   const chats=(state.chats||[]).filter(c=>['running','queued'].includes(c.status));
   const fill=(id,list)=>{const box=$(id).querySelector('.cards'),at=document.activeElement?.closest('.cards')===box?[...box.querySelectorAll('button,a')].indexOf(document.activeElement):-1;$(id).hidden=!list.length;box.replaceChildren(...list);if(at>=0)box.querySelectorAll('button,a')[at]?.focus();};
-  fill('needs',needs.map(t=>t.status==='review'?card(t,button('Look at changes',()=>open(t.id),'go')):t.status==='waiting'?card(t,link('Answer','/live#'+t.id,'btn go')):card(t,...(runs[t.provider]?[button('Try again',()=>act(t,'retry',{confirm:true}),'go')]:[]),button('Dismiss',()=>act(t,'dismiss')))));
+  fill('needs',needs.map(t=>stepOf(t)?card(t,button('Look and answer',()=>open(t.id),'go'),button('Stop',()=>act(t,'cancel'))):t.status==='review'?card(t,button('Look at changes',()=>open(t.id),'go')):t.status==='completed'?card(t,button('Look at the post',()=>open(t.id),'go')):t.status==='waiting'?card(t,link('Answer','/live#'+t.id,'btn go')):card(t,...(runs[t.provider]?[button('Try again',()=>act(t,'retry',{confirm:true}),'go')]:[]),button('Dismiss',()=>act(t,'dismiss')))));
   failed=needs.filter(t=>t.status==='failed');$('clear').hidden=failed.length<3;
-  fill('now',[...busy.sort((a,b)=>(b.id===active)-(a.id===active)).map(t=>card(t,button(t.go&&t.status==='queued'?'Not now':'Stop',()=>act(t,'cancel')))),...chats.map(c=>{const x=el('article','task');x.append(face(c.provider),link(c.title,['secretary','janitor'].includes(c.role)?'/live#'+c.role:c.role==='designer'?'/settings#look':'/chats#'+c.id,'name'),el('small','',c.status==='running'?'Answering your chat':'Your chat waits for its turn'));return x;})]);
+  fill('now',[...busy.sort((a,b)=>!!running[b.id]-!!running[a.id]).map(t=>card(t,button(t.go&&t.status==='queued'?'Not now':'Stop',()=>act(t,'cancel')))),...chats.map(c=>{const x=el('article','task');x.append(face(c.provider),link(c.title,['secretary','janitor'].includes(c.role)?'/live#'+c.role:c.role==='designer'?'/settings#look':'/chats#'+c.id,'name'),el('small','',c.status==='running'?'Answering your chat':'Your chat waits for its turn'));return x;})]);
   fill('saved',saved.map(t=>card(t,button('Start',()=>act(t,'run',{confirm:true}),'go'),button('Delete',()=>remove(t)))));
   fill('done',done.slice(0,many).map(t=>card(t,button('Open',()=>open(t.id)))));$('done').hidden=false;$('more').hidden=done.length<=many;if(!done.length)$('done').querySelector('.cards').append(el('p','empty','Finished work shows up here, with each agent’s answer.'));
   document.title=(needs.length?'('+needs.length+') ':'')+'BlockDevStudio';
@@ -67,26 +69,31 @@ function picks(){
   else if(who)n.textContent=names[who]+' reads the project'+(p?.notes?' and its shared notes':'')+(edits?', works in a separate copy, and cannot push or merge.'+(git.get(p?.id)?.dirty?' Your unsaved changes are not in that copy.':''):' and reports back. It cannot change files.')+' Start sends what it reads to '+maker[who]+' and uses your plan.'+(who==='gemini'&&git.get(p?.id)?.dirty?' It reads your last saved version, without your unsaved changes.':'');
   for(const b of $('buttons').children)b.disabled=blocked||!agents;
 }
+const added=Attach.create($('files'),{area:$('prompt'),fail:say});
 async function add(start){
+  if(added.busy){say('A file is still being added. Try again in a moment.');return;}
   const text=$('prompt').value.trim();if(!text){$('prompt').focus();return;}const [provider,model]=$('agent').value.split('|'),line=text.split('\n')[0].trim(),title=line.length>90?line.slice(0,88).replace(/\s+\S*$/,'')+'…':line;say('');
   for(const b of $('buttons').children)b.disabled=true;
-  try{const t=await api('/api/tasks',{title,prompt:text,projectId:$('project').value||null,provider,model,edit:$('edit').checked&&canEdit(provider),...(!$('tune').hidden&&(modelNow()||$('effort').value)?{use:{model:modelNow(),effort:$('effort').value}}:{})});tuned='';$('prompt').value='';$('edit').checked=false;if(start)await api('/api/tasks/'+t.id+'/run',{confirm:true});}catch(e){say(e.message);}
+  try{const t=await api('/api/tasks',{title,prompt:text,projectId:$('project').value||null,provider,model,edit:$('edit').checked&&canEdit(provider),files:added.ids,...(!$('tune').hidden&&(modelNow()||$('effort').value)?{use:{model:modelNow(),effort:$('effort').value}}:{})});tuned='';$('prompt').value='';added.clear();$('edit').checked=false;if(start)await api('/api/tasks/'+t.id+'/run',{confirm:true});}catch(e){say(e.message);}
   await load().catch(()=>{});picks();
 }
+const stepOf=t=>asks.find(a=>a.task===t.id);
 const remove=t=>{if(confirm('Delete “'+t.title+'” and its answer?'))return act(t,'delete');};
 function open(id){opened=id;shown='';detail();if(!$('detail').open)$('detail').showModal();$('detail').scrollTop=0;}
 function detail(){
   const t=state.tasks.find(t=>t.id===opened);if(!opened)return;if(!t){$('detail').close();return;}
-  const checks=state.tasks.filter(c=>c.checkOf===t.id),key=JSON.stringify([t.work,checks.map(c=>[c.status,c.answer]),t.status,t.answer,t.kept,t.log?.length,t.go,active===t.id]);if(key===shown)return;shown=key;
+  const checks=state.tasks.filter(c=>c.checkOf===t.id),step=stepOf(t),key=JSON.stringify([step?.id,t.work,t.posts,checks.map(c=>[c.status,c.answer]),t.status,t.answer,t.kept,t.log?.length,t.go,!!running[t.id]]);if(key===shown)return;shown=key;
   $('d-title').textContent=t.title;$('d-about').textContent=names[t.provider]+(t.model||t.ran?' ('+(t.model||[t.ran.model,t.ran.effort&&t.ran.effort+' effort'].filter(Boolean).join(', '))+')':'')+' · '+about(t);
   const box=$('d-body'),md=x=>Markdown(x,{embed:(b,w,a)=>b.append(a||w),link:(b,w,x)=>{if(/^https:/i.test(w)){const a=el('a','',x);a.href=w;a.target='_blank';a.rel='noopener noreferrer';b.append(a);}else b.append(x);}}),fold=(name,text)=>{const d=el('details');d.append(el('summary','',name),el('pre','plain',text));return d;};
   const openNow=[...box.querySelectorAll('details[open] summary')].map(s=>s.textContent);box.replaceChildren();
+  if(step)box.append(Steps.show(step,names[t.provider],async body=>{await api('/api/tasks/'+t.id+'/allow',body);await load();}));
   for(const q of t.talk||[])box.append(el('h3','','It asked'),el('p','',q.question),el('h3','','You answered'),el('p','',q.answer));
   if(t.ask)box.append(el('h3','','It asks'),el('p','',t.ask.question));const answer=t.ask?t.ask.context:t.answer;
   if(answer)box.append(el('h3','',t.ask?'What it found so far':'Answer'),md(answer));else if(t.status==='failed')box.append(el('h3','','What happened'),el('pre','plain',(t.log||'No details.').trim().slice(-3000)));
   if(t.work&&t.status!=='waiting'&&!OPEN.includes(t.status))box.append(Changes.show(t,{api,load,say,checks,names,open,md,project:projectOf(t),confirm:x=>confirm(x)}));
+  if(t.posts?.length&&t.status!=='waiting'&&!OPEN.includes(t.status))box.append(Posts.show(t,{api,load,names,confirm:x=>confirm(x)}));
   if(t.notes)box.append(fold('Shared notes it was given ('+t.notes.given.length+')',(t.notes.given.join('\n')||'None')+(t.notes.left?'\n'+t.notes.left+' more did not fit':'')));
-  box.append(fold('What you asked for',t.prompt));if(t.log&&t.status!=='failed')box.append(fold('Technical log',t.log));for(const d of box.querySelectorAll('details'))d.open=openNow.includes(d.firstChild.textContent);
+  box.append(fold('What you asked for',t.prompt+(t.files?.length?'\n\nAdded files: '+t.files.map(f=>f.name).join(', '):'')));if(t.log&&t.status!=='failed')box.append(fold('Technical log',t.log));for(const d of box.querySelectorAll('details'))d.open=openNow.includes(d.firstChild.textContent);
   const tools=[],p=projectOf(t);if(t.status==='waiting')tools.push(link('Answer','/live#'+t.id,'btn go'));if(t.status==='failed'&&runs[t.provider])tools.push(button('Try again',()=>act(t,'retry',{confirm:true}),'go'));
   if(answer&&t.status==='completed')tools.push(button('Copy the answer',async e=>{const b=e.target;try{await navigator.clipboard.writeText(answer);b.textContent='Copied';}catch{b.textContent='Select the text to copy it';}}));
   if(state.hub&&t.status==='completed'&&t.answer){if(t.kept)tools.push(el('span','note','Kept in the studio vault: '+t.kept));else{if(p?.notes)tools.push(button('Keep in '+p.name+' notes',()=>act(t,'keep')));tools.push(button('Keep for every project',()=>act(t,'keep',{everyone:true})));}}
@@ -98,7 +105,7 @@ function plans(){
     for(const w of i.windows||[]){const past=w.resetsAt&&w.resetsAt<Date.now(),known=w.used!=null&&!past,l=el('div','limit'),k=el('div','track'),b=el('i');b.style.width=(known?Math.max(0,100-w.used):0)+'%';b.style.background=w.used>=90?'var(--red)':w.used>=70?'var(--accent)':'var(--green)';k.append(b);l.append(el('span','',w.label+(w.resetsAt&&!past?', resets '+back(w.resetsAt):'')),el('strong','',past?'Reset':known?Math.max(0,Math.round(100-w.used))+'% left':'Within the limit'));if(known)l.append(k);c.append(l);}
     if(i.message)c.append(el('p','note',i.message));return c;}));
 }
-async function load(){const d=await api('/api/state'),now=JSON.stringify(d)+Math.floor(Date.now()/6e4);if(now===was)return;was=now;state=d.state;active=d.active;activity=d.activity;render();}
+async function load(){const d=await api('/api/state'),now=JSON.stringify(d)+Math.floor(Date.now()/6e4);if(now===was)return;was=now;state=d.state;running=d.running||{};asks=d.asks||[];render();}
 async function status(){if(!programs)programs=await api('/api/tools').catch(()=>null);await Promise.all(state.projects.map(async p=>{try{git.set(p.id,await api('/api/project-status?id='+encodeURIComponent(p.id)));}catch{}}));render();}
 $('task-form').onsubmit=e=>{e.preventDefault();add(true);};$('later').onclick=()=>add(false);$('prompt').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('task-form').requestSubmit();}};
 $('project').onchange=()=>{needs='';store('project',$('project').value);picks();};$('edit').onchange=picks;$('model').onchange=$('effort').onchange=$('model-name').oninput=picks;$('agent').onchange=()=>{store('agent',$('agent').value);picks();};

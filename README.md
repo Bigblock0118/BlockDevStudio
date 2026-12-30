@@ -1,4 +1,4 @@
-# BlockDevStudio v0.4
+# BlockDevStudio v0.5
 
 **Your projects. Your agents. One studio.**
 
@@ -53,7 +53,7 @@ Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local
 The launcher accepts native CLI executables or the official Codex npm JavaScript entrypoint, invoked through the current Node executable with a fixed argument array. Windows .cmd/.bat wrappers are never executed. Automatic Windows discovery checks the confirmed Claude, Antigravity and standalone Copilot locations plus the standard Codex installation and npm directories before or alongside PATH. It does not change PATH or sign-in settings. This release uses your actual existing Codex configuration, does **not** change it, and does not infer or enforce subscription billing versus API billing. Verify routing and account settings before every first run. Read-only is the requested Codex sandbox; verify its support on your platform. Existing Codex configuration and tools can have additional capabilities, so review those settings before using it on sensitive projects. Never enter secrets into prompts.
 
 ## Home page
-Describe a task, pick a project and an agent, then choose **Start** or **Save for later**. A task started while another agent is busy waits its turn. After a restart, nothing starts by itself. Below are the tasks that need you, the ones running, and finished answers. Every page has the same menu at the top.
+Describe a task, pick a project and an agent, then choose **Start** or **Save for later**. Up to three agents work at the same time; **Settings, General** changes that from one to six. A task started when every place is taken waits its turn. After a restart, nothing starts by itself. Below are the tasks that need you, the ones running, and finished answers. Every page has the same menu at the top.
 
 ## Guide and Get more
 **Guide** (http://127.0.0.1:4317/guide) has numbered steps for every part, with a button to the right place. **How this works** on each page opens its steps. When you change a page, change its steps in `public/guide.js`; a test checks that every link in it leads somewhere.
@@ -64,12 +64,27 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 - **Connectors**: searches the public MCP registry when you press Search, and sends only your words. Anyone can list a connector there, so check the maker. A line to paste appears only when the address is plain and needs no key.
 - **Models**: downloads a model into Ollama on this computer after you confirm. Cloud models are refused.
 
-Claude tasks started here still run without plugins and connectors. They also do not load `CLAUDE.md` by themselves, so each task tells Claude to read `CLAUDE.md` and `AGENTS.md` first.
+**Posting on GitHub.** An agent never gets GitHub access. It ends its answer with what it wants to post, and the app posts it with your GitHub CLI sign-in, or asks first. **Settings, Roles and permissions** has a choice for each agent and kind: never, ask me (the standard), or by itself. Kinds are its change on a branch of its own (`agents/...`), a pull request, its change merged into the shared test branch, a comment, and a new issue. Only agents that can change files have the first three. A change that touches files which run things or steer agents, holds something like a key, or is too long to check always waits for you. Mentions are switched off, and each text says which agent wrote it. Merging a pull request, pushing to the main branch, force-pushing and deleting are not possible from here.
+
+**What Claude may do while it works.** Settings, Roles and permissions has a choice for each kind of step: never, ask me, or by itself. Ask me is the standard, except for subagents.
+- **Commands and tests**: only in a task that may change files, in its own copy. They run as you, without a sandbox. Commands that reach outside the copy, install something or are hard to undo always ask. That list catches the usual ones, not everything.
+- **The web**, **subagents**, and **your skills, plugins and connectors**. With the last one on, your own Claude Code setup loads, including its hooks. A project's own Claude Code settings never load. Each connector step asks at least once in a task.
+- A waiting step shows on the home page and in the building. Stopping the task counts as no. Permission rules you saved in Claude Code do not skip this.
+- Commands cannot use your GitHub sign-in, and GitHub connectors can only read. Posting goes through the choices above.
+- A task does not start with add-ons on if your Claude Code settings name a key or another provider.
+
+Claude tasks do not load a project's `CLAUDE.md` by themselves, so each task tells Claude to read `CLAUDE.md` and `AGENTS.md` first.
+
+## Pictures and files
+**+ Add pictures or files** is on the home page and in the chat room. You can also paste a picture, or drop files on the text box. Up to 10 files of 25 MB each.
+- They are copied into the data folder (`files`), given only to the agent of that task or chat, and deleted with it. What the agent looks at goes to its maker, like the rest of the task.
+- In a task, Claude, Codex and Copilot open them there, and Gemini gets them in its temporary copy. An agent that changes files can read them but not put them into your project; use the library for that.
+- In a plain chat, text files go into the message, and Claude, Codex, Gemini and local models that can see get the pictures. Copilot can only see them in a task.
 
 ## Letting an agent change files
 Turn on **Let it change files** on the home page before you start a Claude or Codex task. It is off for every new task.
 - The agent works in its own copy (a Git worktree in the data folder). Your unsaved changes are not in that copy.
-- Claude gets file tools only, no terminal. Codex uses its `workspace-write` sandbox with network access off.
+- Claude can also run commands there, each with your yes unless you chose otherwise. Codex uses its `workspace-write` sandbox with network access off.
 - When it is done, look through each changed file. You can send it back with a note, have the other agent check it, try it, add it to your project, or throw it away.
 - **Add** merges exactly the version you looked at into your current branch on this computer. Conflicts are found before any file is touched. Nothing is pushed.
 - Trying it runs the changed code on your computer with your normal rights, outside any sandbox, so look through the changes first.
@@ -112,9 +127,9 @@ Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is 
 - **A wing per project** on either side, with a file room (reading), a work room (thinking, writing, running commands), a meeting room (questions and talking to subagents; queued tasks are notes on its board) and a break room (finished in the last ten minutes).
 - **Subagents** are smaller versions of their main agent and walk back to it to report. Claude tasks started here currently have no access to subagents, so expect them only from Codex.
 
-**How questions work**: Codex and Claude are told to end with one question when only you can decide something. The task then stops, so it uses nothing while it waits, and your answer resumes the same conversation with the same read-only limits. If another agent is busy, your answer is sent when it ends. After a restart, questions are still there but nothing resumes until you answer. Resuming needs the conversation saved by the CLI, so Claude tasks started here now appear in Claude Code's own history on this computer, as Codex tasks already did. Ollama tasks cannot ask.
+**How questions work**: Codex and Claude are told to end with one question when only you can decide something. The task then stops, so it uses nothing while it waits, and your answer resumes the same conversation with the same read-only limits. If every place is taken, your answer is sent when an agent ends. After a restart, questions are still there but nothing resumes until you answer. Resuming needs the conversation saved by the CLI, so Claude tasks started here now appear in Claude Code's own history on this computer, as Codex tasks already did. Ollama tasks cannot ask.
 
-**Agents outside the app**: Claude Code, Codex and Copilot sessions that you run in their own windows show up with a dashed name tag. The page looks at the session files these tools save in your home folder, at most every five seconds and only while it is open. It takes the folder, branch, time, kind of step and the name of a file being opened, never words or commands, and keeps this in memory. A session belongs to a project when its folder is inside the project, a worktree of it, another copy of the same GitHub repository, or in a folder named after the project; the rest are listed under **Other folders**. Ten quiet minutes send an agent to the break room and an hour removes it. A permission question inside those programs is not written to the files, so it looks like work. They can be watched here, not controlled. Turn it off in **Settings, General**.
+**Agents outside the app**: Claude Code, Codex and Copilot sessions that you run in their own windows show up with a dashed name tag. The page looks at the session files these tools save in your home folder, at most every five seconds and only while it is open. It takes the folder, branch, time, kind of step and the name of a file being opened, never words or commands, and keeps this in memory. A session belongs to a project when its folder is inside the project, a worktree of it, another copy of the same GitHub repository, or in a folder named after the project; the rest are listed under **Other folders**. Ten quiet minutes send an agent to the break room and an hour removes it. One that finished its turn leaves after fifteen minutes. A permission question inside those programs is not written to the files, so it looks like work. They can be watched here, not controlled. Turn it off in **Settings, General**.
 
 **Your character** sits at the desk while you use the computer. On Windows, a small PowerShell process reads how many seconds have passed since the last keyboard or mouse input, only while the page is open. It does not read keys, windows or apps. Under five minutes counts as here. Elsewhere, or if that is blocked, only activity on the page counts.
 
