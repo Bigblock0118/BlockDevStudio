@@ -3,17 +3,18 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
 import {spawn,execFileSync} from 'node:child_process';
+import {existsSync,writeFileSync} from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {mkdtemp,mkdir,readFile,readdir,realpath,rm,writeFile} from 'node:fs/promises';
-import {copilotArgs,geminiArgs,paidRoute,runReviewer} from '../reviewers.mjs';
+import {copilotArgs,fileList,geminiArgs,paidRoute,plainPaths,runReviewer} from '../reviewers.mjs';
 const id='0a1b2c3d-1111-4222-8333-444455556666';
 // A stand-in for the real program. No account or plan is used.
-function fake(lines,{code=0,hang=false}={}){
+function fake(lines,{code=0,hang=false,sheet=null}={}){
   const seen={};return {seen,stop:c=>{c.exitCode=1;c.stdout.end();c.emit('close',1);seen.stopped=true;},spawn:(file,args,options)=>{
     const c=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),exitCode:null,signalCode:null});Object.assign(seen,{file,args,options,input:''});c.stdin.on('data',d=>seen.input+=d);
-    if(!hang)setImmediate(()=>{for(const l of lines)c.stdout.write((typeof l==='string'?l:JSON.stringify(l))+'\n');c.stderr.write('SECRET account');c.exitCode=code;c.stdout.end();c.emit('close',code);});return c;}};
+    if(sheet)writeFileSync(args.find(a=>a.startsWith('--usage-output-file=')).slice(20),JSON.stringify(sheet));if(!hang)setImmediate(()=>{for(const l of lines)c.stdout.write((typeof l==='string'?l:JSON.stringify(l))+'\n');c.stderr.write('SECRET account');c.exitCode=code;c.stdout.end();c.emit('close',code);});return c;}};
 }
 async function go(kind,f,{resume=null,env={},signal=new AbortController().signal}={}){
   const got={log:'',answer:'',session:null,usage:null,did:[]};let error=null;
@@ -32,9 +33,14 @@ test('Gemini events become an answer, usage and a conversation to continue',asyn
   const again=fake([]);await go('gemini',again,{resume:id});assert.deepEqual(again.seen.args.slice(-2),['--conversation',id]);
 });
 test('Copilot events become an answer, usage and a conversation to continue',async()=>{
-  const f=fake([{type:'tool.execution_start',data:{toolName:'view',arguments:{path:'/repo/a/fire.gd'}}},{type:'assistant.message',data:{content:''}},{type:'assistant.message',data:{content:'Fire is fine.'}},{type:'assistant.usage',data:{inputTokens:9,cacheReadTokens:3,outputTokens:1}},{type:'result',sessionId:id,exitCode:0}]);
-  const r=await go('copilot',f);assert.deepEqual([r.error,r.answer,r.session,r.usage],[null,'Fire is fine.',id,{input:9,cached:3,output:1}]);assert.deepEqual(r.did[0],['read',path.join('a','fire.gd')]);
-  const again=fake([]);await go('copilot',again,{resume:id});assert.equal(again.seen.args.at(-1),'--resume='+id);
+  const f=fake([{type:'tool.execution_start',data:{toolName:'view',arguments:{path:'/repo/a/fire.gd'}}},{type:'assistant.message',data:{content:''}},{type:'assistant.message',data:{content:'Fire is fine.'}},{type:'result',sessionId:id,exitCode:0}],{sheet:{modelMetrics:{a:{usage:{inputTokens:5,cacheReadTokens:3,outputTokens:1}},b:{usage:{inputTokens:4}}}}});
+  const r=await go('copilot',f);assert.deepEqual([r.error,r.answer,r.session,r.usage],[null,'Fire is fine.',id,{input:9,cached:3,output:1,total:true}]);assert.equal(existsSync(path.dirname(f.seen.args.at(-1).slice(20))),false);assert.deepEqual(r.did[0],['read',path.join('a','fire.gd')]);
+  const again=fake([]);await go('copilot',again,{resume:id});assert.ok(again.seen.args.includes('--resume='+id));
+});
+test('Gemini gets the file names and its answer has no links into the temporary copy',()=>{
+  assert.match(fileList(['art/a.png','art/a.png.import','b.gd','bad\nname.gd','main.tscn']),/\nb\.gd\nmain\.tscn\nart\/a\.png\n\n$/);assert.match(fileList(['aaaa.gd','bbbb.gd'],9),/aaaa\.gd\nand 1 more/);assert.equal(fileList(['']),'');
+  assert.equal(plainPaths('See [fire.gd](file:///D:/My%20Data/work/ab12/x/fire.gd#L3) and d:\\My Data\\work\\ab12\\x\\b.gd','D:\\My Data\\work\\ab12'),'See fire.gd and x\\b.gd');
+  assert.equal(plainPaths('[a](file:///w/1/a.gd), `/w/1/b.gd`, [site](https://x.org/a)','/w/1'),'a, `b.gd`, [site](https://x.org/a)');
 });
 test('failures are plain, keep no account details, and paid routes never start',async()=>{
   for(const kind of ['gemini','copilot']){
@@ -50,7 +56,7 @@ test('a Gemini task works in a temporary copy that is gone afterwards',{skip:pro
   try{
     await mkdir(dir);await mkdir(bin);await writeFile(path.join(dir,'a.gd'),'one\n');const g=(...a)=>execFileSync('git',['-C',dir,'-c','user.name=t','-c','user.email=t@t.invalid',...a],{encoding:'utf8'}).trim();g('init','-q','-b','main');g('add','.');g('commit','-qm','one');await writeFile(path.join(dir,'a.gd'),'two\n');
     await writeFile(path.join(bin,'agy'),`#!${process.execPath}
-const fs=require('fs');process.stdin.resume().on('end',()=>{const was=fs.readFileSync('a.gd','utf8').trim();fs.writeFileSync('a.gd','broken');console.log(JSON.stringify({event:'result',result:{status:'SUCCESS',response:'I read '+was+' in '+process.cwd()}}));});
+const fs=require('fs');let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{if(!JSON.parse(p).message.content.includes('instructions.\\na.gd'))process.exit(4);const was=fs.readFileSync('a.gd','utf8').trim();fs.writeFileSync('a.gd','broken');console.log(JSON.stringify({event:'result',result:{status:'SUCCESS',response:'I read '+was+' in '+process.cwd()+' [a.gd](file://'+process.cwd()+'/a.gd)'}}));});
 `,{mode:0o755});
     const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const url='http://127.0.0.1:'+port,env={...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:data,PATH:bin+path.delimiter+process.env.PATH};for(const k of ['GEMINI_API_KEY','GOOGLE_API_KEY','GOOGLE_GEMINI_BASE_URL'])delete env[k];
     child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env,stdio:['ignore','pipe','inherit']});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
@@ -59,7 +65,7 @@ const fs=require('fs');process.stdin.resume().on('end',()=>{const was=fs.readFil
     assert.equal((await call('/api/tasks',{title:'x',prompt:'x',provider:'gemini',projectId:p.id,edit:true})).status,400);
     const t=(await call('/api/tasks',{title:'Look',prompt:'Look',provider:'gemini',projectId:p.id})).data;assert.equal((await call('/api/tasks/'+t.id+'/run',{confirm:true})).status,200);
     let now;for(let i=0;i<80;i++){now=(await call('/api/state')).data.state.tasks[0];if(['completed','failed'].includes(now.status))break;await new Promise(r=>setTimeout(r,100));}
-    assert.equal(now.status,'completed',now.log);assert.match(now.answer,/^I read one in /);assert.ok(now.answer.includes(data));assert.match(now.log,/1 unsaved changes/);assert.equal(now.spare,undefined);
+    assert.equal(now.status,'completed',now.log);assert.equal(now.answer,'I read one in  a.gd');assert.match(now.log,/1 unsaved changes/);assert.equal(now.spare,undefined);
     assert.equal(await readFile(path.join(dir,'a.gd'),'utf8'),'two\n');assert.deepEqual(await readdir(path.join(data,'work')),[]);assert.equal(g('branch','--list'),'* main');
   }finally{if(child&&child.exitCode===null){const gone=new Promise(r=>child.once('exit',r));child.kill();await gone;}await rm(tmp,{recursive:true,force:true});}
 });

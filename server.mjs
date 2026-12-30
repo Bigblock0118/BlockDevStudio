@@ -8,7 +8,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {runClaudeReview} from './claude.mjs';
 import {killTree} from './processes.mjs';
-import {paidRoute,runReviewer} from './reviewers.mjs';
+import {fileList,paidRoute,plainPaths,runReviewer} from './reviewers.mjs';
 import {ASK_RULES,isSession,parseAsk,replyPrompt} from './asks.mjs';
 import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
 import {createPresence} from './presence.mjs';
@@ -258,9 +258,9 @@ async function runAgent(task,{cwd,exe,controller,resume,chat=false,prompt='',fil
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u),crew:(id,change)=>setCrew(task,id,change),limit:noteClaudeLimit
     });
   } else if(reviewer(task.provider)){
-    await runReviewer(task.provider,exe,cwd,resume?replyPrompt(task.ask.question,task.reply):notes+task.prompt,controller.signal,{
-      resume:resume?task.session:null,session:id=>{task.session=id;},progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
-      activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u)
+    await runReviewer(task.provider,exe,cwd,resume?replyPrompt(task.ask.question,task.reply):(task.spare?await copyFiles(cwd):'')+notes+task.prompt,controller.signal,{
+      resume:resume?task.session:null,session:id=>{task.session=id;},progress:message=>append(task,message),answer:message=>{task.answer=(task.spare?plainPaths(message,cwd):message).slice(-MAX_LOG);},
+      activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>{if(u.total)task.usage=task.usageBefore;addUsage(task,u);}
     });
   } else {
     setActivity(task,'write','a response');
@@ -274,6 +274,7 @@ async function runAgent(task,{cwd,exe,controller,resume,chat=false,prompt='',fil
     buffer+=decoder.decode();if(buffer.trim()){const event=JSON.parse(buffer);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);if(event.done)addUsage(task,{input:event.prompt_eval_count,output:event.eval_count});}
   }
 }
+async function copyFiles(dir){return fileList((await (await copyGit()).at(dir,['ls-files','-z'])).out.split('\0'));}
 async function dropSpare(git,task){if(!task.spare)return;await dropCopy(git,task.spare);await dropBranch(git,task.spare);delete task.spare;}
 // The copy goes back to its last recorded state, but unfinished edits are recorded first so none are lost.
 async function resetWork(git,task){await recordWork(git,task);await resetCopy(git,task.work);}

@@ -77,7 +77,7 @@ Every page has a light and a dark mode. It follows your computer until you choos
 Both can take tasks that read a project and report back. They cannot change files here or answer in the chat room yet.
 
 - **Copilot** gets three tools: view, grep and glob. Writing, commands, web addresses and connectors are off.
-- **Gemini** runs in Antigravity's plan mode with its sandbox. Plan mode is not a hard lock, so the app also gives it a temporary copy of your last saved version, and removes the copy when the task ends. Unsaved changes are not in it. Rules in your own Antigravity settings still apply, so do not set it to always proceed.
+- **Gemini** runs in Antigravity's plan mode with its sandbox. Plan mode is not a hard lock, so the app also gives it a temporary copy of your last saved version, and removes the copy when the task ends. Unsaved changes are not in it. It cannot list files itself, so its instructions include the file names. Rules in your own Antigravity settings still apply, so do not set it to always proceed.
 - Both use your own plan. If a key or another provider is set in the environment (for example `GEMINI_API_KEY` or `COPILOT_PROVIDER_BASE_URL`), the task does not start. Extra use beyond a plan follows the budget in your Google or GitHub account, which the app cannot see.
 - Copilot has no command that only reports its sign-in, so Settings shows it as installed, not connected.
 
