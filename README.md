@@ -63,7 +63,7 @@ The window starts its own local server. Closing it stops the server and any runn
 
 ## Android companion
 
-Desktop pairing starts off. An administrator must first bind Block's Windows account as described in the [threat model and protocol](docs/Phone%20pairing.md). On a trusted Private home network, use **Settings > General > Android pairing > Manage phones** in the Windows app to enable access, pair or revoke individual phones, or turn it off. Closing the app clears all pairings. Never forward the port. Run `node --test test/phone.test.mjs` to check the desktop side with loopback fixtures.
+Desktop pairing starts off. In **Settings > General > Android pairing**, choose a trusted Private home network and confirm access. Pairings are encrypted locally. Automatic restart on that network is optional. Stored task titles may contain the first line of a prompt. Never forward the port. See the [pairing protocol](docs/Phone%20pairing.md) or run `node --test test/phone.test.mjs` with loopback access.
 
 The [Android prototype](android/README.md) shows four bundled sample tasks in a read-only list. It works offline, requests no Android permissions, and has no connection to desktop tasks. The roadmap still lists building and verifying the debug APK as open.
 

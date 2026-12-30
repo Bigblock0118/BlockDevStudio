@@ -6,16 +6,13 @@ import {networkInterfaces} from 'node:os';
 const statuses=new Set(['queued','running','cancelling','cancelled','completed','failed','waiting','answered','review','interrupted']);
 const time=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value?value:null;
 function label(value){
-  if(typeof value!=='string'||!value.trim()||value.length>120||/[\\\x00-\x1f]|\b[A-Za-z]:\/|(?:^|[\s"'=(])(?:~|\.{1,2})?\/|\/\S*\/|\/\S+\.\w+|[A-Za-z0-9_-]{32}|(?:key|token|password)\s*[:=]/i.test(value))return null;
+  if(typeof value!=='string'||value.length>120||/\b[A-Za-z]:[\\/]|\\\\|(?:^|[\s"'=(])~?\/[^\s/]|[A-Za-z0-9_-]{32}|(?:key|token|password)\s*[:=]|-----BEGIN .*KEY/i.test(value))return null;
   return value;
 }
 export function phoneView({projects,tasks}){
   const names=new Map(projects.map(p=>[p.id,label(p.name)]));
   return {projects:projects.map(p=>({name:names.get(p.id)})),tasks:tasks.map(t=>{
-    const title=label(t.title),line=typeof t.prompt==='string'?t.prompt.trim().split('\n',1)[0].trim():'';
-    const copied=!title||t.checkOf||t.colleague||/^(Check: |Question from )/.test(title)||
-      title===line||title.endsWith('…')&&line.startsWith(title.slice(0,-1));
-    return {project:names.get(t.projectId)??null,title:copied?null:title,status:statuses.has(t.status)?t.status:null,
+    return {project:names.get(t.projectId)??null,title:label(t.title),status:statuses.has(t.status)?t.status:null,
       createdAt:time(t.createdAt),startedAt:time(t.startedAt),finishedAt:time(t.finishedAt)};
   })};
 }
@@ -23,7 +20,7 @@ export function phoneView({projects,tasks}){
 const privateIP=ip=>isIPv4(ip)&&/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 const number=ip=>ip.split('.').reduce((n,b)=>n*256+Number(b),0);
 export function homeNetwork(info){
-  if(!info||!info.owner||info.owner!==info.sid||info.category!=='Private'||info.physical!==true||!info.id||
+  if(!info||info.category!=='Private'||info.physical!==true||!info.id||
     !privateIP(info.address)||!Number.isInteger(info.prefix)||info.prefix<8||info.prefix>30)return null;
   const size=2**(32-info.prefix),base=Math.floor(number(info.address)/size)*size;
   const inside=ip=>privateIP(ip)&&number(ip)>base&&number(ip)<base+size-1;
@@ -42,7 +39,7 @@ export function identity(){
   const algorithm=Buffer.from('300a06082a8648ce3d040302','hex'); // ecdsa-with-SHA256
   const name=sequence(der(49,sequence(Buffer.from('0603550403','hex'),der(12,Buffer.from('BlockDevStudio')))));
   const date=ms=>der(23,Buffer.from(new Date(ms).toISOString().replace(/\D/g,'').slice(2,14)+'Z'));
-  const now=Date.now(),valid=sequence(date(now-60000),date(now+86400000));
+  const now=Date.now(),valid=sequence(date(now-60000),date(now+3650*86400000));
   const serial=der(2,Buffer.from([1]),randomBytes(15));
   const version=der(0xa0,der(2,Buffer.from([2]))); // Explicit X.509 v3
   const body=sequence(version,serial,algorithm,name,valid,name,publicKey.export({format:'der',type:'spki'}));
@@ -51,12 +48,13 @@ export function identity(){
 }
 
 const digest=s=>createHash('sha256').update(s).digest('hex');
-export function phoneAccess(snapshot,now=Date.now){
-  const phones=new Map();
-  let pending,serial=0;
+export function phoneAccess(snapshot,now=Date.now,grants=[],save=()=>{}){
+  const phones=new Map(grants);
+  let pending,serial=Math.max(0,...phones.values());
   return {
     list:()=>[...phones.values()],
-    revoke:id=>{for(const [hash,n] of phones)if(n===id)phones.delete(hash);},
+    revoke:id=>{for(const [hash,n] of phones)if(n===id)phones.delete(hash);save([...phones]);},
+    pending:()=>pending&&now()<pending.expires,
     clear(){pending=null;phones.clear();},
     issue(){
       const code=randomBytes(10).toString('hex');
@@ -76,6 +74,7 @@ export function phoneAccess(snapshot,now=Date.now){
         pending=null;
         const key=randomBytes(32).toString('base64url');
         phones.set(digest(key),serial);
+        try{save([...phones]);}catch{phones.delete(digest(key));return [503];}
         return [201,{key}];
       }
       if(req.method!=='GET'||req.url!=='/v1/tasks')return [404];
@@ -88,8 +87,8 @@ export function phoneAccess(snapshot,now=Date.now){
   };
 }
 
-export async function listenPhone(network,probe,snapshot){
-  const {cert,key,pin}=identity(),access=phoneAccess(snapshot),sockets=new Set();
+export async function listenPhone(network,probe,snapshot,saved={},save){
+  const {cert,key,pin}=saved.identity??identity(),access=phoneAccess(snapshot,Date.now,saved.grants,save),sockets=new Set();
   let checking,stopped=false,address,failures=0;
   const server=createServer({cert,key,minVersion:'TLSv1.3',handshakeTimeout:5000,headersTimeout:5000},async(req,res)=>{
     const socket=req.socket;
@@ -121,10 +120,14 @@ export async function listenPhone(network,probe,snapshot){
       return false;
     }).finally(()=>{checking=null;});
   }
-  await new Promise((resolve,reject)=>{
+  const bind=port=>new Promise((resolve,reject)=>{
     server.once('error',reject);
-    server.listen({host:network.address,port:0,exclusive:true},resolve);
+    server.listen({host:network.address,port,exclusive:true},()=>{server.off('error',reject);resolve();});
   });
+  try{await bind(saved.port||0);}catch(e){
+    if(!saved.port||e.code!=='EADDRINUSE')throw e;
+    await bind(0);
+  }
   address=network.address+':'+server.address().port;
   let ticks=0;
   const timer=setInterval(()=>{

@@ -2,18 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once,EventEmitter} from 'node:events';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
 import tls from 'node:tls';
-import {homeNetwork,listenPhone,phoneAccess,phoneView} from '../desktop/phone.mjs';
-import {phoneSettings,connectPhones} from '../desktop/phone-settings.mjs';
+import {homeNetwork,identity,listenPhone,phoneAccess,phoneView} from '../desktop/phone.mjs';
+import {phoneSettings,connectPhones,phoneStore} from '../desktop/phone-settings.mjs';
+import {pairingQR} from '../desktop/pairing-qr.mjs';
 
-const info={sid:'owner',owner:'owner',category:'Private',physical:true,id:'home',name:'Home',address:'192.168.1.34',prefix:25};
+const info={category:'Private',physical:true,id:'home',name:'Home',address:'192.168.1.34',prefix:25};
 const home=homeNetwork(info);
-test('only the designated account on one private physical subnet',()=>{
-  for(const change of [{owner:''},{owner:'someone else',name:'Block'},{category:'Public'},{physical:false},{id:''},{prefix:0},
+test('only a private physical subnet',()=>{
+  for(const change of [{category:'Public'},{physical:false},{id:''},{prefix:0},
     ...['0.0.0.0','localhost','127.0.0.1','::','172.32.1.1','169.254.1.2','203.0.113.1'].map(address=>({address}))])
     assert.equal(homeNetwork({...info,...change}),null);
   assert.ok(home.allows('192.168.1.126'));
@@ -21,11 +22,11 @@ test('only the designated account on one private physical subnet',()=>{
     assert.equal(home.allows(ip),false);
 });
 
-test('off until desktop Settings, account/network check and native consent',async()=>{
-  const origin='http://127.0.0.1:4317',request={url:origin+'/phone-settings',frame:{url:origin+'/settings#general'},method:'POST',webContentsId:4};
+test('off until desktop Settings, network check and native consent',async()=>{
+  const origin='http://127.0.0.1:4317',request={url:origin+'/phone-settings?action=on',frame:{url:origin+'/settings#general'},method:'POST',webContentsId:4};
   let calls=0,starts=0,network=null,yes=0;
-  const dialog=phoneSettings(async()=>{calls++;return yes;},null,async()=>network,async n=>{
-    starts++;assert.equal(n,home);return {active:()=>true,access:{list:()=>[]},stop(){}};
+  const dialog=phoneSettings(async()=>{calls++;return yes;},null,{load:()=>({grants:[]}),save(){}},async()=>network?[network]:[],async n=>{
+    starts++;assert.equal(n,home);return {active:()=>true,address:'localhost:1234',access:phoneAccess(),stop(){}};
   });
   for(const change of [{method:'GET'},{webContentsId:5},{frame:null},{frame:{url:origin+'/live'}},{frame:{url:'https://example.invalid/settings'}}])
     await dialog.open({...request,...change},origin,4);
@@ -35,7 +36,47 @@ test('off until desktop Settings, account/network check and native consent',asyn
   yes=1;await dialog.open(request,origin,4);assert.equal(starts,1);
 });
 
-test('exact allowlist including nulls and first-line title redaction',()=>{
+test('encrypted restart, network selection, QR fallback, off and durable revocation',async t=>{
+  const dir=await mkdtemp(path.resolve('.phone-test-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const records=[];
+  const storage={isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from(String(records.push(s))),decryptString:b=>records[Number(b)-1]};
+  const store=phoneStore(dir,storage);
+  const locked=phoneStore(dir,{isEncryptionAvailable:()=>false});
+  assert.throws(()=>locked.save({}),/encryption/);assert.throws(()=>locked.load(),/encryption/);
+  const origin='http://127.0.0.1:4317',other={...home,identity:'other'};
+  let networks=[other,home],session,starts=0;
+  const create=()=>phoneSettings(async()=>2,()=>({tasks:[]}),store,async()=>networks,async(n,probe,snapshot,saved,save)=>{
+    assert.equal(n,home);starts++;
+    let active=true;
+    session={address:'192.168.1.34:9876',pin:saved.identity.pin,active:()=>active,stop(){active=false;},
+      access:phoneAccess(snapshot,Date.now,saved.grants,save)};
+    return session;
+  });
+  let app=create();
+  const action=a=>app.open({url:origin+'/phone-settings?action='+a,frame:{url:origin+'/settings'},method:'POST',webContentsId:4},origin,4);
+  await app.restore();assert.equal(starts,0);
+  const send=(key,pair=false)=>session.access.request({method:pair?'POST':'GET',url:pair?'/v1/pair':'/v1/tasks',
+    headers:{host:session.address,authorization:'Bearer '+key}},session.address);
+  assert.ok((await action('on')).resume);
+  const {pair}=await action('pair');
+  const uri='blockdevstudio://pair?address=192.168.1.34&port=9876&sha256='+pair.pin.replaceAll(':','')+'&code='+pair.code;
+  assert.deepEqual(pair.grid,pairingQR(uri));assert.equal(pair.grid.length,49);
+  const [,grant]=await send(pair.code,true);
+  assert.ok(!records.at(-1).includes(grant.key));assert.ok(!records.at(-1).includes(pair.code));
+  assert.equal((await readFile(path.join(dir,'phones.bin'),'utf8')),String(records.length));
+  const first=store.load();assert.equal(first.port,9876);assert.equal(first.grants.length,1);
+  app.stop();networks=[other];app=create();await app.restore();assert.equal(starts,1);
+  networks=[home];app=create();await app.restore();assert.equal(starts,2);
+  assert.deepEqual(store.load().identity,first.identity);
+  assert.equal((await send(grant.key))[0],200);
+  await action('off');assert.equal(store.load().resume,null);
+  assert.equal(store.load().grants.length,1);
+  await action('remove-1');assert.deepEqual(store.load().grants,[]);
+  app=create();await app.restore();assert.equal(starts,2);
+});
+
+test('exact allowlist including stored first-line titles',()=>{
   const createdAt='2026-12-30T00:00:00.000Z';
   const project={id:1,name:'Game',path:'private',key:'secret'};
   const task={projectId:1,title:'Review',status:'running',createdAt,prompt:'private',answer:'private',log:'private',files:['private'],key:'private'};
@@ -46,7 +87,11 @@ test('exact allowlist including nulls and first-line title redaction',()=>{
   }
   assert.equal(phoneView({projects:[{name:'Game: Part 2'}],tasks:[]}).projects[0].name,'Game: Part 2');
   assert.deepEqual(view([task]),{projects:[{name:'Game'}],tasks:[{project:'Game',title:'Review',status:'running',createdAt,startedAt:null,finishedAt:null}]});
-  for(const title of ['private','private…','Check: private','C:\\private','/private','token=abc',{value:'private'}])
+  for(const title of ['private','private…','Check: private','Question from someone','UI/UX pass']){
+    const row=view([{...task,title,prompt:title+'\nsecret details',checkOf:'other'}]).tasks[0];
+    assert.equal(row.title,title);assert.ok(!JSON.stringify(row).includes('secret details'));
+  }
+  for(const title of ['C:\\private','/private','token=abc','x'.repeat(121),{value:'private'}])
     assert.deepEqual(view([{...task,title,projectId:null,status:'private',startedAt:'private'}]).tasks[0],
       {project:null,title:null,status:null,createdAt,startedAt:null,finishedAt:null});
 });
@@ -110,6 +155,22 @@ test('isolated TLS listener, pinned first and later connections, network change 
   assert.equal(session.active(),false);assert.deepEqual(access.list(),[]);
 });
 
+test('real TLS listener reuses identity, port and phone grant, with busy port fallback',async t=>{
+  const local={address:'127.0.0.1',identity:'home',allows:ip=>ip==='127.0.0.1'};
+  const saved={identity:identity()};
+  async function start(){
+    const s=await listenPhone(local,async()=>local,()=>({tasks:[]}),saved,g=>{saved.grants=g;});
+    t.after(s.stop);return s;
+  }
+  const first=await start();
+  const result=await pinned(first.address,first.pin,'POST /v1/pair HTTP/1.1\r\nAuthorization: Bearer '+first.access.issue().code);
+  const {key}=JSON.parse(result.split('\r\n\r\n')[1]);
+  saved.port=Number(first.address.split(':')[1]);first.stop();
+  const second=await start();assert.equal(second.address,first.address);
+  assert.match(await pinned(second.address,first.pin,'GET /v1/tasks HTTP/1.1\r\nAuthorization: Bearer '+key),/^HTTP\/1.1 200/);
+  const third=await start();assert.notEqual(third.address,second.address);
+});
+
 test('TLS listener drops a peer outside the selected subnet before handshake',async t=>{
   const session=await listenPhone({...home,address:'127.0.0.1'},async()=>home,assert.fail);
   t.after(session.stop);
@@ -127,10 +188,10 @@ test('session expires after 23 hours',async t=>{
 test('desktop intercept cancels navigation, requests only phoneView and stops on exit',async()=>{
   const child=new EventEmitter(),origin='http://127.0.0.1:4317';
   let intercept,opened,read,stopped=false;
-  const web={onBeforeRequest(filter,fn){assert.deepEqual(filter.urls,['http://127.0.0.1/phone-settings']);intercept=fn;}};
-  connectPhones(child,web,origin,()=>4,null,(_,snapshot)=>{
+  const web={onBeforeRequest(filter,fn){assert.deepEqual(filter.urls,['http://127.0.0.1/phone-settings*']);intercept=fn;}};
+  connectPhones(child,web,origin,()=>4,null,null,(_,snapshot)=>{
     read=snapshot;
-    return {open:(...args)=>{opened=args;},stop:()=>{stopped=true;}};
+    return {restore(){},open:async(...args)=>{opened=args;},stop:()=>{stopped=true;}};
   });
   const request={url:origin+'/phone-settings'};
   intercept(request,result=>assert.deepEqual(result,{cancel:true}));

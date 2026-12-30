@@ -1,6 +1,31 @@
 {
 const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
+// The desktop intercepts and cancels these requests before they reach the local server.
+const phoneAction=action=>fetch('/phone-settings?action='+action,{method:'POST'}).catch(()=>{});
+let lastPhoneState='';
+setInterval(()=>{if(!$('phone-row').hidden&&!document.hidden)phoneAction('status');},2500);
+addEventListener('phone-state',({detail})=>{
+  const signature=JSON.stringify(detail);
+  if(signature===lastPhoneState)return;
+  lastPhoneState=signature;
+  const {on,address,resume,ids,error,pair}=detail;
+  $('phone-status').textContent=(on?'On · https://'+address:'Off')+(resume?' · Resume on saved home network':'')+(error?' · '+error:'');
+  const actions=$('phone-actions'),code=$('phone-code');
+  actions.replaceChildren();code.replaceChildren();
+  const add=(name,action)=>actions.append(button(name,()=>phoneAction(action)));
+  if(!on)add('Turn on','on');
+  if(on||resume)add(on?'Turn off':'Disable resume','off');
+  if(on)add('Pair phone','pair');
+  for(const id of ids)add('Remove phone '+id,'remove-'+id);
+  if(!pair)return;
+  const canvas=el('canvas'),ctx=canvas.getContext('2d');
+  canvas.width=canvas.height=57*6;
+  ctx.fillStyle='white';ctx.fillRect(0,0,342,342);ctx.fillStyle='black';
+  pair.grid.forEach((row,y)=>row.forEach((dark,x)=>{if(dark)ctx.fillRect((x+4)*6,(y+4)*6,6,6);}));
+  code.append('Scan to pair phone '+pair.id+' within two minutes.',canvas,
+    'Or enter https://'+address+'\nSHA-256 '+pair.pin+'\nSingle-use code '+pair.code);
+});
 let state={projects:[],look:{},vaults:[],hub:''},found=null,setup=null,api,was='',waitingFor='';
 const say=text=>{$('notice').textContent=text||'';$('notice').hidden=!text;if(text)$('notice').scrollIntoView({block:'nearest'});};
 const go=async(...a)=>{say('');try{const r=await api(...a);await load();return r;}catch(e){say(e.message);}};
@@ -220,7 +245,7 @@ async function general(){
   $('s-together').value=String(prefs.together);$('s-next').checked=prefs.next;$('s-start').value=prefs.start;$('s-outside').checked=prefs.outside;$('s-name').value=prefs.me?.name||'';$('s-around').checked=prefs.around;$('s-notify').checked=prefs.notify;$('s-approved').checked=prefs.approved;notices();$('s-notify').disabled=!prefs.desktop;if(!prefs.desktop)$('s-notify-note').textContent='Only the desktop app can send notifications. You are using BlockDevStudio in a browser.';themes();
   $('godot-now').textContent=prefs.godot?'Using '+prefs.godot:prefs.godotFound?'Found on this computer. You only need to fill this in to use a different one.':'Not found yet. Paste where the program is.';
   $('phone-row').hidden=!prefs.desktop;
-  $('phone-settings').onclick=()=>fetch('/phone-settings',{method:'POST'}).catch(()=>{}); // Intercepted and cancelled by the desktop.
+  if(prefs.desktop)phoneAction('status');
   $('facts').replaceChildren(...[['Version',prefs.version],['Your data is in',prefs.dataDir],['Running as',prefs.desktop?'Desktop app':'Browser version']].flatMap(([a,b])=>[el('dt','',a),el('dd','',b)]));
 }
 // Which notifications to get.
