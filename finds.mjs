@@ -54,11 +54,11 @@ export async function freeSpace({env=process.env,home=os.homedir(),space=statfs}
   dir||=home;try{const s=await space(dir);return {gb:Math.floor(s.bavail*s.bsize/1e9),place:dir.match(/^[a-z]:/i)?.[0].toUpperCase()||''};}catch{return null;}
 }
 let pull=null;
-export const pulling=()=>pull?{model:pull.model,state:pull.state,percent:pull.percent,message:pull.message}:null;
+export const pulling=()=>pull?{model:pull.model,state:pull.state,percent:pull.percent,message:pull.message,...(pull.on?{on:pull.on}:{})}:null;
 export function stopPull(){if(pull?.state==='busy')pull.stop.abort();}
-export function startPull(model,{get=fetch,url=OLLAMA}={}){
+export function startPull(model,{get=fetch,url=OLLAMA,on=''}={}){
   if(!goodModel(model))throw fail('That is not a model name from the Ollama library, such as qwen3:8b.');if(pull?.state==='busy')throw fail('Another model is still downloading.',409);
-  const me=pull={model,state:'busy',percent:0,message:'Starting',stop:new AbortController()},parts=new Map();
+  const me=pull={model,on,state:'busy',percent:0,message:'Starting',stop:new AbortController()},parts=new Map();
   const line=text=>{
     if(!text.trim())return;const e=JSON.parse(text);if(e.error)throw Error(words(String(e.error),300));if(e.status==='success')me.ok=true;
     if(e.digest&&e.total>0)parts.set(e.digest,[e.completed||0,e.total]);let done=0,all=0;for(const [a,b] of parts.values()){done+=a;all+=b;}
@@ -66,7 +66,7 @@ export function startPull(model,{get=fetch,url=OLLAMA}={}){
   };
   me.done=(async()=>{
     try{
-      let r;try{r=await get(url+'/api/pull',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model}),signal:me.stop.signal,redirect:'error'});}catch(e){if(me.stop.signal.aborted)throw e;throw Error('Ollama is not answering. Start Ollama, then try again.');}
+      let r;try{r=await get(url+'/api/pull',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model}),signal:me.stop.signal,redirect:'error'});}catch(e){if(me.stop.signal.aborted)throw e;throw Error(on?e.message:'Ollama is not answering. Start Ollama, then try again.');}
       if(!r.ok)throw Error(r.status===404?'Ollama does not know that model.':'Ollama answered with an error ('+r.status+').');
       let rest='';const decoder=new TextDecoder();for await(const chunk of r.body){rest+=decoder.decode(chunk,{stream:true});let i;while((i=rest.indexOf('\n'))>=0){line(rest.slice(0,i));rest=rest.slice(i+1);}}line(rest+decoder.decode());
       if(!me.ok)throw Error('The download stopped before it was complete. Start it again to carry on.');me.state='done';me.percent=100;me.message='Ready to use';

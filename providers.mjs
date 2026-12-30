@@ -33,8 +33,9 @@ function executableFile(file) {
 export function nativeExecutable(file) {
   return !!file && !/\.(cmd|bat|ps1)$/i.test(file);
 }
-export async function getModels() {
-  const res=await fetch(OLLAMA+'/api/tags',{signal:AbortSignal.timeout(1800),redirect:'error'});
+// Without a url this asks Ollama on this PC. machines.mjs gives the url of another computer.
+export async function getModels({url=OLLAMA,fetch:get=fetch,timeout=1800}={}) {
+  const res=await get(url+'/api/tags',{signal:AbortSignal.timeout(timeout),redirect:'error'});
   if(!res.ok) throw Error('Ollama returned '+res.status);
   const data=await res.json();
   return (data.models||[]).filter(m=>typeof m.name==='string'&&!/cloud|remote/i.test(m.name)&&!m.remote_host&&!m.remote_model).map(m=>({name:m.name,size:m.size}));
