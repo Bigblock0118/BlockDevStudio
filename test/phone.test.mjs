@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {once} from 'node:events';
+import {once,EventEmitter} from 'node:events';
 import {mkdtemp,rm} from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
 import tls from 'node:tls';
 import {homeNetwork,listenPhone,phoneAccess,phoneView} from '../desktop/phone.mjs';
-import {phoneSettings} from '../desktop/phone-settings.mjs';
+import {phoneSettings,connectPhones} from '../desktop/phone-settings.mjs';
 
 const info={sid:'owner',owner:'owner',category:'Private',physical:true,id:'home',name:'Home',address:'192.168.1.34',prefix:25};
 const home=homeNetwork(info);
@@ -40,6 +40,11 @@ test('exact allowlist including nulls and first-line title redaction',()=>{
   const project={id:1,name:'Game',path:'private',key:'secret'};
   const task={projectId:1,title:'Review',status:'running',createdAt,prompt:'private',answer:'private',log:'private',files:['private'],key:'private'};
   const view=tasks=>phoneView({projects:[project],tasks});
+  for(const title of ['Rain: fix','Fix: controls','UI/UX pass','Review']){
+    const row=view([{...task,title,log:title,answer:title,prompt:'Please '+title}]).tasks[0];
+    assert.equal(row.title,title);
+  }
+  assert.equal(phoneView({projects:[{name:'Game: Part 2'}],tasks:[]}).projects[0].name,'Game: Part 2');
   assert.deepEqual(view([task]),{projects:[{name:'Game'}],tasks:[{project:'Game',title:'Review',status:'running',createdAt,startedAt:null,finishedAt:null}]});
   for(const title of ['private','private…','Check: private','C:\\private','/private','token=abc',{value:'private'}])
     assert.deepEqual(view([{...task,title,projectId:null,status:'private',startedAt:'private'}]).tasks[0],
@@ -83,21 +88,60 @@ async function pinned(address,pin,request){
 }
 test('isolated TLS listener, pinned first and later connections, network change and stop',async t=>{
   const local={address:'127.0.0.1',identity:'home',allows:ip=>ip==='127.0.0.1'};
-  let current=local;
-  const session=await listenPhone(local,async()=>current,()=>({projects:[],tasks:[]}));
+  let current=local,checks=0,fail=false;
+  const session=await listenPhone(local,async()=>{checks++;if(fail)throw Error();return current;},()=>({projects:[],tasks:[]}));
   const {access,address,pin,stop}=session;t.after(stop);
   const pair='POST /v1/pair HTTP/1.1\r\nAuthorization: Bearer '+access.issue().code;
   await assert.rejects(pinned(address,'wrong',pair),/wrong pin/);
+  assert.match(await pinned(address,pin,'GET /v1/tasks HTTP/1.1\r\nAuthorization: Bearer wrong'),/^HTTP\/1.1 403/);
+  assert.equal(checks,0);
   const result=await pinned(address,pin,pair);assert.match(result,/^HTTP\/1.1 201/);
   const key=JSON.parse(result.split('\r\n\r\n')[1]).key;
   const read='GET /v1/tasks HTTP/1.1\r\nAuthorization: Bearer '+key;
   await assert.rejects(pinned(address,'wrong',read),/wrong pin/);
+  fail=true;
+  assert.match(await pinned(address,pin,read),/^HTTP\/1.1 503/);
+  fail=false;
   assert.match(await pinned(address,pin,read),/"projects":\[\],"tasks":\[\]/);
   assert.match(await pinned(address,pin,'GET /api/bootstrap HTTP/1.1'),/^HTTP\/1.1 404/);
   await assert.rejects(fetch('http://'+address+'/v1/tasks'));
   current={...local,identity:'different'};
   assert.equal(await pinned(address,pin,read).catch(()=>''),'');
   assert.equal(session.active(),false);assert.deepEqual(access.list(),[]);
+});
+
+test('TLS listener drops a peer outside the selected subnet before handshake',async t=>{
+  const session=await listenPhone({...home,address:'127.0.0.1'},async()=>home,assert.fail);
+  t.after(session.stop);
+  await assert.rejects(pinned(session.address,session.pin,'GET /v1/tasks HTTP/1.1'),{code:'ECONNRESET'});
+});
+
+test('session expires after 23 hours',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const session=await listenPhone({address:'127.0.0.1',allows:()=>true},async()=>null,assert.fail);
+  t.after(session.stop);
+  t.mock.timers.tick(23*3600000-1);assert.equal(session.active(),true);
+  t.mock.timers.tick(1);assert.equal(session.active(),false);
+});
+
+test('desktop intercept cancels navigation, requests only phoneView and stops on exit',async()=>{
+  const child=new EventEmitter(),origin='http://127.0.0.1:4317';
+  let intercept,opened,read,stopped=false;
+  const web={onBeforeRequest(filter,fn){assert.deepEqual(filter.urls,['http://127.0.0.1/phone-settings']);intercept=fn;}};
+  connectPhones(child,web,origin,()=>4,null,(_,snapshot)=>{
+    read=snapshot;
+    return {open:(...args)=>{opened=args;},stop:()=>{stopped=true;}};
+  });
+  const request={url:origin+'/phone-settings'};
+  intercept(request,result=>assert.deepEqual(result,{cancel:true}));
+  assert.deepEqual(opened,[request,origin,4]);
+  child.postMessage=type=>{
+    assert.equal(type,'phoneView');
+    child.emit('message',{type:'other',view:'private'});
+    child.emit('message',{type,view:{projects:[],tasks:[]}});
+  };
+  assert.deepEqual(await read(),{projects:[],tasks:[]});
+  child.emit('exit');assert.ok(stopped);
 });
 
 test('real loopback server retains Host, Origin and token checks and no phone routes',{timeout:15000},async t=>{

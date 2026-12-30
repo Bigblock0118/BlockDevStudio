@@ -6,6 +6,14 @@ Trust Block's locked Windows session, the installed desktop code, the administra
 
 Treat websites, other LAN devices, proxies and even paired phones as untrusted. The normal HTTP app stays on loopback. Only the desktop Settings frame can open the native management dialog. Only native confirmation enables a separate, session-only listener. No remote management, discovery, forwarding, relay or firewall changes. Select only a trusted home Windows Private network. Require one eligible physical IPv4 interface, bind its exact RFC1918 address and accept only same-subnet peers. Recheck network identity and stop on change or failure. Never forward this port or use a proxy. The app cannot detect a router disguising forwarded traffic as local, a compromised PC, a stolen unlocked phone or someone photographing the screen.
 
+## Windows setup
+
+1. While signed in as Block, run `whoami /user` in a local terminal. Note the SID locally. Do not use the administrator's SID if it differs.
+2. Have an administrator open Registry Editor and go to `HKEY_LOCAL_MACHINE\SOFTWARE`. Create the `BlockDevStudio` key if absent. Inside it create a String Value (REG_SZ) named `BlockSid` and enter Block's exact SID. Keep write access restricted to administrators. This step alone leaves pairing off.
+3. Check that only one physical adapter has a Private home network with one eligible IPv4 address. Never mark a public network Private to enable access.
+
+The desktop verifies Windows policy and network identity for each authenticated request and periodically while idle. Invalid credentials cannot trigger the Windows query. A temporary query failure returns 503 without data. Retry later with the same pin. Three consecutive failures, a confirmed policy denial or a changed network end the session.
+
 ## Pairing and removal
 
 1. In Settings > General open Android pairing. Check the network and enable access. Each start creates a fresh self-signed certificate and random port. Access starts off and ends after 23 hours, on network change, on manual stop or at app exit. Pair again after any stop.
@@ -27,6 +35,6 @@ Send `GET /v1/tasks` with `Authorization: Bearer <key>`. Both endpoints require 
 }
 ```
 
-Project is a name or null. Times are UTC ISO strings or null. Status is queued, running, cancelling, cancelled, completed, failed, waiting, answered, review, interrupted or null. Names and titles are nullable display text, never identifiers. Home and Chat derive titles from prompts, so expect null for those tasks. The filter also suppresses path-like and key-like labels. Keep private information out of labels because filters cannot recognize every secret.
+Project is a name or null. Times are UTC ISO strings or null. Status is queued, running, cancelling, cancelled, completed, failed, waiting, answered, review, interrupted or null. Names and titles are nullable display text, never identifiers. Home, Chat and Building derive titles from prompts, so expect null for those titles. A distinct title stays visible when repeated in a log or answer. The filter also suppresses path-like and key-like labels. Keep private information out of labels because filters cannot recognize every secret.
 
 No details, paths, prompts, answers, files, logs or credentials in this feed. No caching. Invalid credentials return 403 and unsupported routes or methods return 404. Neither endpoint can act on work. The Android prototype remains offline.

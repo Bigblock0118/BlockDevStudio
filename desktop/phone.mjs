@@ -1,18 +1,20 @@
 import {createHash,generateKeyPairSync,randomBytes,sign,X509Certificate} from 'node:crypto';
 import {createServer} from 'node:https';
 import {isIPv4} from 'node:net';
+import {networkInterfaces} from 'node:os';
 
 const statuses=new Set(['queued','running','cancelling','cancelled','completed','failed','waiting','answered','review','interrupted']);
 const time=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value?value:null;
 function label(value){
-  if(typeof value!=='string'||!value.trim()||value.length>120||/[\\/\x00-\x1f]|[A-Za-z]:|[A-Za-z0-9_-]{32}|(?:key|token|password)\s*[:=]/i.test(value))return null;
+  if(typeof value!=='string'||!value.trim()||value.length>120||/[\\\x00-\x1f]|\b[A-Za-z]:\/|(?:^|[\s"'=(])(?:~|\.{1,2})?\/|\/\S*\/|\/\S+\.\w+|[A-Za-z0-9_-]{32}|(?:key|token|password)\s*[:=]/i.test(value))return null;
   return value;
 }
 export function phoneView({projects,tasks}){
   const names=new Map(projects.map(p=>[p.id,label(p.name)]));
   return {projects:projects.map(p=>({name:names.get(p.id)})),tasks:tasks.map(t=>{
-    const title=label(t.title),words=title?.replace(/^Check: /,'').replace(/…$/,'').trim();
-    const copied=!words||/^(Check: |Question from )/.test(title)||[t.prompt,t.answer,t.log].some(s=>typeof s==='string'&&s.includes(words));
+    const title=label(t.title),line=typeof t.prompt==='string'?t.prompt.trim().split('\n',1)[0].trim():'';
+    const copied=!title||t.checkOf||t.colleague||/^(Check: |Question from )/.test(title)||
+      title===line||title.endsWith('…')&&line.startsWith(title.slice(0,-1));
     return {project:names.get(t.projectId)??null,title:copied?null:title,status:statuses.has(t.status)?t.status:null,
       createdAt:time(t.createdAt),startedAt:time(t.startedAt),finishedAt:time(t.finishedAt)};
   })};
@@ -42,7 +44,8 @@ export function identity(){
   const date=ms=>der(23,Buffer.from(new Date(ms).toISOString().replace(/\D/g,'').slice(2,14)+'Z'));
   const now=Date.now(),valid=sequence(date(now-60000),date(now+86400000));
   const serial=der(2,Buffer.from([1]),randomBytes(15));
-  const body=sequence(serial,algorithm,name,valid,name,publicKey.export({format:'der',type:'spki'}));
+  const version=der(0xa0,der(2,Buffer.from([2]))); // Explicit X.509 v3
+  const body=sequence(version,serial,algorithm,name,valid,name,publicKey.export({format:'der',type:'spki'}));
   const leaf=new X509Certificate(sequence(body,algorithm,der(3,Buffer.from([0]),sign('sha256',body,privateKey))));
   return {cert:leaf.toString(),key:privateKey.export({type:'pkcs8',format:'pem'}),pin:leaf.fingerprint256};
 }
@@ -60,19 +63,24 @@ export function phoneAccess(snapshot,now=Date.now){
       pending={hash:digest(code),expires:now()+120000,left:5};
       return {code,id:++serial};
     },
-    async request(req,host){
+    async request(req,host,check=()=>true){
       const h=req.headers;
       if(h.host!==host||h.origin!==undefined||h['transfer-encoding']||Number(h['content-length']??0)!==0)return [403];
       const hash=digest(/^Bearer ([\w-]+)$/.exec(h.authorization)?.[1]||'');
       if(req.method==='POST'&&req.url==='/v1/pair'){
         if(!pending||now()>=pending.expires)return [403];
         if(hash!==pending.hash){if(!--pending.left)pending=null;return [403];}
+        const candidate=pending;
+        if(!await check())return [503];
+        if(candidate!==pending||now()>=candidate.expires)return [403];
         pending=null;
         const key=randomBytes(32).toString('base64url');
         phones.set(digest(key),serial);
         return [201,{key}];
       }
       if(req.method!=='GET'||req.url!=='/v1/tasks')return [404];
+      if(!phones.has(hash))return [403];
+      if(!await check())return [503];
       if(!phones.has(hash))return [403];
       const data=await snapshot();
       return phones.has(hash)?[200,data]:[403];
@@ -82,13 +90,12 @@ export function phoneAccess(snapshot,now=Date.now){
 
 export async function listenPhone(network,probe,snapshot){
   const {cert,key,pin}=identity(),access=phoneAccess(snapshot),sockets=new Set();
-  let checking,stopped=false,address;
+  let checking,stopped=false,address,failures=0;
   const server=createServer({cert,key,minVersion:'TLSv1.3',handshakeTimeout:5000,headersTimeout:5000},async(req,res)=>{
     const socket=req.socket;
     if(!network.allows(socket.remoteAddress)||socket.localAddress!==network.address)return socket.destroy();
     try{
-      if(!await check())return;
-      const [status,body]=await access.request(req,address);
+      const [status,body]=await access.request(req,address,check);
       const json=JSON.stringify(body)??'';
       res.writeHead(status,{'Content-Type':'application/json','Content-Length':Buffer.byteLength(json),'Cache-Control':'no-store',Connection:'close'});
       res.end(json);
@@ -100,19 +107,31 @@ export async function listenPhone(network,probe,snapshot){
     sockets.add(s);s.once('close',()=>sockets.delete(s));s.setTimeout(10000,()=>s.destroy());
   });
   function stop(){
+    if(stopped)return;
     stopped=true;clearInterval(timer);clearTimeout(expiry);access.clear();
     server.close();for(const s of sockets)s.destroy();
   }
   function check(){
-    return checking??=probe().then(n=>n?.identity===network.identity).catch(()=>false)
-      .then(ok=>{if(!ok)stop();return ok&&!stopped;}).finally(()=>{checking=null;});
+    return checking??=probe().then(n=>{
+      failures=0;
+      if(n?.identity!==network.identity)stop();
+      return !stopped;
+    }).catch(()=>{
+      if(++failures>=3)stop();
+      return false;
+    }).finally(()=>{checking=null;});
   }
   await new Promise((resolve,reject)=>{
     server.once('error',reject);
     server.listen({host:network.address,port:0,exclusive:true},resolve);
   });
   address=network.address+':'+server.address().port;
-  const timer=setInterval(check,10000),expiry=setTimeout(stop,23*3600000);
+  let ticks=0;
+  const timer=setInterval(()=>{
+    try{
+      if(++ticks%6===0||failures||!Object.values(networkInterfaces()).flat().some(i=>i.address===network.address))void check();
+    }catch{void check();}
+  },10000),expiry=setTimeout(stop,23*3600000);
   server.on('error',stop);
   return {access,address,pin,stop,active:()=>!stopped};
 }

@@ -72,7 +72,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Not tested yet
 
-- Live Windows pairing dialogs, policy and network changes, and a real Android connection. Automated tests use a simulated home network and loopback TLS.
+- Live Windows pairing dialogs, policy and network changes, and a real Android connection. Tests cover desktop wiring with stand-ins, loopback TLS including rejected peers, recovery from a failed network check and session expiry.
 
 - Local test versions with the live desktop UI, queued agents and Godot playback. Git operations have been tested in temporary repositories.
 - **Add approved changes automatically** with the real Claude and Codex, and with a real Godot project. Only stand-ins were used. Godot's start check sees only scripts that the game loads, so a broken script that nothing uses yet passes.
