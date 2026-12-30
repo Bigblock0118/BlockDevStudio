@@ -24,11 +24,12 @@ The app does not start a cloud agent when it finds an API key or another provide
 
 **Edits are off by default.** With **Let it change files** on, an agent works in a separate copy of the project's latest commit. Look through the change, have another agent check it, throw it away, or add it on this computer without pushing. Local models can instead be given every file on the PC, a separate switch that is off at first. Look through code before you run its tests or start a game, since these run with your normal computer permissions.
 
-**Add approved changes automatically** is off by default under **Settings > Projects** for each project. With it on, a change by Claude or Codex goes in by itself after the other one approves that exact version and any Node tests or Godot start check passed. Changes to files that can run things or steer agents, and anything else, keep waiting for you. Nothing is pushed, and you can take the newest change back out.
+Under **Settings > Projects > Add approved changes automatically**, choose **Wait for me** (default), **Add to test version**, or **Add to project** (kept for projects with the old switch on). With either automatic option, a change by Claude or Codex goes in by itself after the other one approves that exact version and any Node tests or Godot start check passed. Changes to files that can run things or steer agents, and anything else, keep waiting for you. Nothing is pushed.
+
+With **Add to test version**, later jobs use the local test changes. Under **Home > Projects**, see who made and checked each one, play a Godot copy, or return a change to review. Remove dependent changes first. New project commits sync before jobs, play and promotion. Conflicts stop the operation. Choose **Move all to project** on a clean working tree to merge locally. The shared GitHub **Test builds** page is separate.
 
 ### Planned
 
-- Collect approved changes in a separate test version of a project.
 - Pair the Android companion with the desktop app using authentication.
 
 ## Start the Windows desktop app

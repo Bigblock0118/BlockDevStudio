@@ -32,6 +32,8 @@
 - [ ] Confirm cost and account route explicitly; no paid fallback.
 
 ## Milestone 2 — safe repository editing
+- [x] Collect approved changes locally for later jobs and let the person move them into the project together.
+- [ ] Verify local test version playback and promotion in the desktop app with a Godot game.
 - [x] Isolated Git worktrees per editing task. Tried with real Claude and Codex on Windows.
 - [x] Review-only by default, with a separate choice to allow changes for one task.
 - [x] Choose per agent what may be posted on GitHub: never, ask first, or by itself.

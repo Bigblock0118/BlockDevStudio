@@ -8,7 +8,8 @@ import path from 'node:path';
 import {APP_SERVER} from './codex-app.mjs';
 import {claude} from './stand-in-claude.mjs';
 import {parseSteps} from '../staff.mjs';
-import {acts,addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryOut} from '../changes.mjs';
+import {jobState,jobWait} from '../team.mjs';
+import {destination,openJobCopy,promoteVersion,removeFromVersion,syncVersion,acts,addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryOut} from '../changes.mjs';
 import {editArgs,reviewArgs} from '../claude.mjs';
 import {findCommand} from '../providers.mjs';
 const there=p=>access(p).then(()=>true,()=>false),gitExe=findCommand(['git']);
@@ -48,8 +49,72 @@ test('agent suggestions cannot enable automatic additions',()=>{
   for(const role of ['secretary','janitor','supervisor'])assert.deepEqual(parseSteps(role,reply,{projects:[project],tasks:[]}).cards,[]);
   assert.equal(project.autoAdd,undefined);
 });
+test('only project settings choose a destination and the old switch keeps its meaning',()=>{
+  assert.equal(destination({}),'wait');assert.equal(destination({autoAdd:false,testOnly:true}),'wait');
+  assert.equal(destination({autoAdd:true}),'project');
+  const project={id:'p',name:'Game',autoAdd:true,testOnly:true};
+  for(const role of ['secretary','janitor','supervisor']){
+    const reply='\x60\x60\x60steps\n[{"do":"auto-add","project":"Game","enabled":true,"testOnly":false},{"do":"promote","project":"Game"}]\n\x60\x60\x60';
+    assert.deepEqual(parseSteps(role,reply,{projects:[project],tasks:[]}).cards,[]);
+    assert.equal(destination(project),'test');
+  }
+});
 const maker=work=>({id:'m',provider:'codex',projectId:'p',title:'Speed',status:'review',work:{...work,autoReview:'c'}});
 const approval={id:'c',checkOf:'m',projectId:'p',checked:'rev',provider:'claude',status:'completed',answer:'Looks good.'};
+async function withVersion(run){
+  const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-version-')));
+  try{
+    const {dir,g}=await repo(tmp),git=gitFor(gitExe,path.join(tmp,'none')),p={id:'p',path:dir,autoAdd:true,testOnly:true};
+    const job=async id=>{
+      const t={...maker(await openJobCopy(git,p,path.join(tmp,'work'),id)),id,title:id},w=t.work;
+      const edit=async(file,text)=>{await writeFile(path.join(w.dir,file),text);await record(git,w);};
+      const add=async(answer='Looks good.')=>addApproved(git,p,t,{...approval,checkOf:id,checked:w.head,answer});
+      return {t,w,edit,add};
+    };
+    await run({dir,g,git,p,job});
+  }finally{await rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
+}
+test('a waiting job sees the checked test change and only promotion changes the project',()=>withVersion(async({dir,g,git,p,job})=>{
+  const start=g('rev-parse','HEAD'),a=await job('firstjob');
+  await a.edit('player.gd','speed = 7\n');
+  assert.equal(await a.add('Needs work'),false);assert.equal(p.testVersion,undefined);
+  assert.equal(await a.add(),true,a.w.autoReason);
+  const [e]=p.testVersion.entries;assert.deepEqual([e.maker,e.checker],['codex','claude']);
+  const first={n:1,taskId:a.t.id,title:'First'},second={after:[1]},plan={jobs:[first]};
+  first.state=jobState(first,[a.t]);assert.ok(jobWait(plan,second));
+  a.t.status='completed';first.state=jobState(first,[a.t]);assert.equal(jobWait(plan,second),null);
+  const b=await job('secondjob');assert.equal(await readFile(path.join(b.w.dir,'player.gd'),'utf8'),'speed = 7\n');
+  await b.edit('old.txt','second\n');assert.equal(await b.add(),true,b.w.autoReason);
+  assert.equal(g('rev-parse','HEAD'),start);assert.equal(g('status','--porcelain'),'');
+  const head=p.testVersion.head;
+  await assert.rejects(removeFromVersion(git,p,a.t.id),/later change/);assert.equal(p.testVersion.head,head);
+  await writeFile(path.join(dir,'mine.txt'),'mine');
+  await assert.rejects(promoteVersion(git,p,head),/uncommitted/);assert.equal(await readFile(path.join(dir,'mine.txt'),'utf8'),'mine');
+  g('add','mine.txt');g('commit','-qm','my change');
+  await assert.rejects(promoteVersion(git,p,head),/changed/);
+  assert.equal(g('show',p.testVersion.head+':mine.txt'),'mine');
+  await promoteVersion(git,p,p.testVersion.head);assert.equal(p.testVersion,undefined);
+  assert.equal(g('show','HEAD:player.gd'),'speed = 7');assert.equal(g('show','HEAD:old.txt'),'second');assert.equal(g('show','HEAD:mine.txt'),'mine');
+}));
+test('taking out one independent change preserves the other and blocks stale copies',()=>withVersion(async({git,p,g,job,dir})=>{
+  const a=await job('firstjob'),b=await job('parallel');
+  await a.edit('player.gd','changed\n');await b.edit('old.txt','parallel\n');
+  assert.equal(await a.add(),true);assert.equal(await b.add(),true,b.w.autoReason);
+  const stale=await job('stalejob');await stale.edit('more.txt','more');
+  await writeFile(path.join(dir,'mine.txt'),'mine');g('add','mine.txt');g('commit','-qm','project work');
+  await syncVersion(git,p);
+  await removeFromVersion(git,p,a.t.id);
+  assert.equal(g('show',p.testVersion.head+':mine.txt'),'mine');
+  assert.equal(g('show',p.testVersion.head+':player.gd'),g('show','HEAD:player.gd'));assert.equal(g('show',p.testVersion.head+':old.txt'),'parallel');
+  assert.equal(await stale.add(),false);assert.match(stale.w.autoReason,/no longer/);
+  await removeFromVersion(git,p,b.t.id);assert.equal(p.testVersion,undefined);
+}));
+test('a conflict with the project stops sync, promotion and the next job without losing either version',()=>withVersion(async({git,p,g,job,dir})=>{
+  const a=await job('firstjob');await a.edit('old.txt','agent\n');assert.equal(await a.add(),true);
+  const head=p.testVersion.head;await writeFile(path.join(dir,'old.txt'),'person\n');g('commit','-qam','person');
+  for(const action of [()=>syncVersion(git,p),()=>job('secondjob'),()=>promoteVersion(git,p,head)])await assert.rejects(action,/old.txt/);
+  assert.equal(p.testVersion.head,head);assert.equal(g('show',head+':old.txt'),'agent');assert.equal(g('show','HEAD:old.txt'),'person');assert.equal(g('status','--porcelain'),'');
+}));
 test('automatic additions require independent approval of the current revision and passing tests',()=>{
   const t=maker({head:'rev'});
   const claude={...t,provider:'claude'},codex={...approval,provider:'codex',answer:'Reading files\nlooks good'};
@@ -109,7 +174,7 @@ async function startTestServer(t,tmp,bin){
     const find=async id=>(await call('/api/state')).state.tasks.find(t=>t.id===id),until=async(id,want)=>{let t;for(let i=0;i<80;i++){t=await find(id);if(t.status===want)return t;await new Promise(r=>setTimeout(r,100));}assert.fail(t.status+': '+t.log);};
     return {call,until,url};
 }
-test('final Codex verdict controls automatic addition before the next queued task starts',async t=>{
+for(const testOnly of [false,true])test(testOnly?'the next queued task reads the local test version before the person promotes it':'final Codex verdict controls automatic addition before the next queued task starts',async t=>{
   const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-verdict-'))),bin=path.join(tmp,'bin'),data=path.join(tmp,'data');
   try{
     const {dir}=await repo(tmp),git=gitFor(gitExe,path.join(tmp,'none')),id='abcd1234-1234',project={id:'game',name:'Game',path:dir};
@@ -139,9 +204,10 @@ let prompt='';process.stdin.on('data',c=>prompt+=c).on('end',()=>{
 });
 `,{mode:0o755});
     const {call,until,url}=await startTestServer(t,tmp,bin);
-    const route='/api/projects/game/',setting={enabled:true,path:dir,confirm:true};
+    const route='/api/projects/game/',setting={enabled:true,path:dir,confirm:true,...(testOnly?{testOnly:true}:{})};
     assert.equal((await call(route+'auto-add',setting)).status,403);
-    await call(route+'update',{autoAdd:true});
+    await call(route+'update',{autoAdd:true,testOnly:true});
+    assert.equal((await call('/api/state')).state.projects[0].testOnly,undefined);
     assert.equal((await call('/api/state')).state.projects[0].autoAdd,undefined);
     assert.equal((await call(route+'auto-add',setting,{Origin:url,'Sec-Fetch-Site':'same-origin'})).status,200);
     const review=()=>call('/api/tasks/'+id+'/changes/check',{confirm:true,provider:'codex'});
@@ -154,6 +220,22 @@ let prompt='';process.stdin.on('data',c=>prompt+=c).on('end',()=>{
     await writeFile(path.join(data,'release'),'');
     assert.equal((await until(next.id,'completed')).answer,'approved');
     const done=await until(id,'completed');assert.equal(done.work.state,'added');assert.equal(done.autoAdds[0].check,second.id);
+    const file=path.join(dir,'player.gd');
+    if(testOnly){
+      assert.equal(await readFile(file,'utf8'),'speed = 1\njump = 2\n');
+      const current=async()=>(await call('/api/state')).state.projects[0].testVersion;
+      const v=await current(),person={Origin:url,'Sec-Fetch-Site':'same-origin'},body={head:v.head,confirm:true,path:dir,task:id};
+      assert.equal(v.entries[0].checker,'codex');
+      assert.equal((await call(route+'test-version/promote',body)).status,403);
+      assert.equal((await call(route+'test-version/remove',body,person)).status,200);
+      assert.equal(await current(),undefined);
+      assert.equal((await until(id,'review')).work.head,work.head);
+      const again=await review();assert.equal(again.status,201);
+      await until(id,'completed');
+      assert.equal((await call(route+'test-version/promote',{...body,head:(await current()).head},person)).status,200);
+      assert.equal(await current(),undefined);
+    }
+    assert.equal(await readFile(file,'utf8'),'approved');
   }finally{t.after(()=>rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200}));}
 });
 test('a handoff adds its change only at the end, and never after the person stopped it',{skip:process.platform==='win32'},async t=>{

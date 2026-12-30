@@ -2,6 +2,7 @@
 // Every start goes through the same door as a click: permissions, stop points and limits are checked there again.
 import {randomUUID} from 'node:crypto';
 import {PERMISSIONS} from './controls.mjs';
+import {destination} from './changes.mjs';
 import {readFlow} from './flow.mjs';
 import {outOfUsage} from './limits.mjs';
 import {blankTeam,colleaguePrompt,ended,isLocal,jobPrompt,jobState,jobWait,localWait,onThisPc} from './team.mjs';
@@ -42,7 +43,7 @@ export function createDispatch(app){
     let why=await waitFor(p,job,seen);
     if(why&&p.backup){const b=position(p.backup);if(b&&(!b.projects.length||b.projects.includes(job.projectId))&&!await waitFor(b,job,seen)){p=b;why='';}}
     if(why){job.why=why;return false;}
-    const direct=job.edit&&p.agent==='ollama'&&reach()==='pc';
+    const direct=job.edit&&p.agent==='ollama'&&reach()==='pc'&&destination(getState().projects.find(x=>x.id===job.projectId))!=='test';
     if(direct&&plan.by!=='you'&&!job.ok){job.why='It would change your real files at once, so it needs your yes.';job.asks=true;return false;}
     const edit=job.edit&&!direct,checker=edit&&job.check&&position(job.check),flow=checker&&PERMISSIONS.check.includes(checker.agent)?readFlow({check:checker.agent,rounds:2,tests:'ask'}):null;
     const task={id:randomUUID(),title:job.title,prompt:jobPrompt(plan,job).slice(0,60000),projectId:job.projectId,provider:p.agent,model:p.agent==='ollama'?p.model:null,status:'queued',createdAt:now(),log:'',answer:'',auto:true,position:p.id,plan:plan.id,...(edit?{edit:true}:{}),...(direct?{direct:true}:{}),...(flow?{flow}:{}),...(job.card?{card:job.card}:{}),...(p.agent!=='ollama'&&(p.model||p.effort)?{use:{...(p.model?{model:p.model}:{}),...(p.effort?{effort:p.effort}:{})}}:{})};

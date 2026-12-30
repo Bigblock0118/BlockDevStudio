@@ -55,6 +55,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - A person chooses per agent what may be posted on GitHub: never, ask first, or by itself. Repairing and merging pull requests are on that list too. An agent starts on them by itself only in projects where that is switched on.
 - A merge that raises the version, changes files that can run things or steer agents, had no checks, or comes from a fork waits for a person even when the agent may merge by itself. Only the version one can be allowed ahead, per project. Agents never push to a main branch.
 - This should become the place where nearly all of the studio's work happens, so agents need their full abilities here, within limits a person sets.
+- **Settings > Projects** can also send approved changes to a private local test version. Later jobs use that version. Home shows the changes, runs a Godot copy, returns changes to review, and lets the person merge the batch locally. GitHub test builds remain separate.
 - A change can go from builder to reviewer to tests by itself. Adding it to the project waits for a person, unless they switched on **Add approved changes automatically** for that project (off at first, turned on in Settings and not through an agent's answer; as with every setting, a program running on the PC could still call the local server). Even then a change to a file that can run things or steer agents waits for a person, also when the Team page started the work. Changed tests do not wait, because the other agent checks them too and most work brings its own. Its tests wait too, unless the person chose otherwise for that task, or a team plan made it in a project with that switch on.
 - The released app comes without local AI set up. Goose, OpenCode, Qwen Code and Aider are an offer in Settings until someone installs one, the app never picks among someone's local models, and a suggested team chart leaves them out unless the chart already had one. An agent or local model that is not on the PC cannot get a position, and one that has gone since says so on the chart and starts nothing. What suits one person's PC goes in that person's settings, not in the code.
 - Nothing pays for usage by itself. Paid routes and credits need a person's yes each time.
@@ -68,6 +69,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Not tested yet
 
+- Local test versions with the live desktop UI, queued agents and Godot playback. Git operations have been tested in temporary repositories.
 - **Add approved changes automatically** with the real Claude and Codex, and with a real Godot project. Only stand-ins were used. Godot's start check sees only scripts that the game loads, so a broken script that nothing uses yet passes.
 - The Chat page with real agents, above all going on with a finished task in the same session, and on Windows. Only a stand-in for Claude was used.
 - The one chat with the real Claude, above all writing on in a finished thread. Local models and Goose were tried there on Windows, and so were the secretary passing work on, moving rooms and the task box.
