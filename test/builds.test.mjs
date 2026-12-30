@@ -60,9 +60,9 @@ test('an agent gets Everyone and its own project, never another project',async()
   try{
     await writeFile(path.join(root,'Start here.md'),'MINE');await layOut(root,'Studio');assert.equal(await readFile(path.join(root,'Start here.md'),'utf8'),'MINE');
     await shareProject(root,'Game A');await shareProject(root,'Game B');for(const n of ['..','a/b','con','.x'])await assert.rejects(shareProject(root,n),undefined,n);
-    await writeFile(path.join(root,'Everyone','Style.md'),'EVERYONE');await writeFile(path.join(root,'Projects','Game A','Rain.md'),'RAIN_A');await writeFile(path.join(root,'Projects','Game B','Rain.md'),'SECRET_B');await writeFile(path.join(root,'Loose.md'),'LOOSE');
-    const n=await notesFor(root,'Game A','fix the rain');assert.match(n.text,/EVERYONE/);assert.match(n.text,/RAIN_A/);assert.ok(!/SECRET_B|LOOSE|MINE/.test(n.text));assert.equal(n.given[0],'Projects/Game A/Start here.md');assert.equal(n.given[1],'Projects/Game A/Rain.md');
-    await writeFile(path.join(root,'Everyone','Long.md'),'x'.repeat(500));const small=await notesFor(root,'Game A','rain',200);assert.deepEqual(small.left,['Everyone/Long.md']);assert.ok(small.text.includes('did not fit'));
+    await writeFile(path.join(root,'Everyone','Style.md'),'EVERYONE');await writeFile(path.join(root,'Projects','Game A','Rain.md'),'RAIN_A');await writeFile(path.join(root,'Projects','Game B','Rain.md'),'SECRET_B');await writeFile(path.join(root,'Loose.md'),'LOOSE');await mkdir(path.join(root,'Projects','Game A','Archive'));await writeFile(path.join(root,'Projects','Game A','Archive','Rain.md'),'OLD_RAIN');
+    const n=await notesFor(root,'Game A','fix the rain');assert.match(n.text,/EVERYONE/);assert.match(n.text,/RAIN_A/);assert.ok(!/SECRET_B|LOOSE|MINE|OLD_RAIN/.test(n.text));assert.equal(n.given[0],'Projects/Game A/Start here.md');assert.equal(n.given[1],'Everyone/Rules for shared files.md');assert.equal(n.given[2],'Projects/Game A/Rain.md');
+    await writeFile(path.join(root,'Everyone','Long.md'),'x'.repeat(500));const small=await notesFor(root,'Game A','rain',200);assert.deepEqual(small.left.sort(),['Everyone/Long.md','Everyone/Rules for shared files.md']);assert.ok(small.text.includes('did not fit'));
     assert.equal(await keepNote(root,'Game A','../../What: now?','one'),'Projects/Game A/Reports/What now.md');assert.equal(await keepNote(root,'Game A','../../What: now?','two'),'Projects/Game A/Reports/What now 2.md');
   }finally{await rm(root,{recursive:true,force:true});}
 });

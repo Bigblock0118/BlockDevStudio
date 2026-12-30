@@ -15,6 +15,8 @@ import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
 import {choices,held,may,pickUse,setControl,useArgs,useFor} from './controls.mjs';
 import {createPresence} from './presence.mjs';
 import {readToolbox} from './toolbox.mjs';
+import {claudeSwitches,codexSwitches,flip} from './switches.mjs';
+import os from 'node:os';
 import {findVaults,listVault,readNote,sendFile,vaultFile} from './vaults.mjs';
 import {listHistory,readHistory} from './history.mjs';
 import {tidy,untidy} from './cleanup.mjs';
@@ -23,7 +25,8 @@ import {chooseTool,findTools,launch,openTool,shownFile,TOOLS} from './tools.mjs'
 import {backUp,checkUpdate,fetchUpdate} from './updates.mjs';
 import {createMeshy} from './meshy.mjs';
 import {badName,keepNote,layOut,logBuild,notesFor,shareProject} from './hub.mjs';
-import {draftPr,ghApi,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
+import {checkFolder,saveBuild,saved} from './testfolder.mjs';
+import {draftPr,gameFile,ghApi,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
 import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
 import {canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
 import {agentStates,findProjects,LOOKS,openTerminal,setCharacter,setLabel} from './setup.mjs';
@@ -126,7 +129,7 @@ async function lookForUpdate(force){
   const found=await checkUpdate(gh,version);fresh={at:Date.now(),found};return found;
 }
 const updateView=f=>({version,installed,found:f?{newer:f.newer,version:f.version||'',at:f.at||'',notes:f.notes||'',size:f.file?.size||0,problem:f.problem||''}:null,fetching:fetching&&{percent:fetching.percent,error:fetching.error}});
-const inTheWay=()=>active?'An agent is working. Update when it is done.':trials.size?'A change is being tried. Update when that is done.':meshy?.busy()?'A Meshy model is being made. Update when it is done.':'';
+const inTheWay=()=>[...savings.values()].some(s=>!s.error)?'A test build is being saved. Update when it is done.':active?'An agent is working. Update when it is done.':trials.size?'A change is being tried. Update when that is done.':meshy?.busy()?'A Meshy model is being made. Update when it is done.':'';
 async function installUpdate(){
   if(!installed||!desktop)throw error('Only the installed desktop app can update itself.',409);if(fetching&&!fetching.error)throw error('The update is already on its way.',409);const wait=inTheWay();if(wait)throw error(wait,409);
   const me=fetching={percent:0,error:''};
@@ -142,7 +145,7 @@ function libraryPlace(id){
   const vault=hub();if(!vault)throw error('Make the studio vault first. The library is kept inside it.',409);if(id==='everyone')return [vault.path,null];
   const p=state.projects.find(p=>p.id===id);if(!p)throw error('Project not found',404);if(!p.notes)throw error(p.name+' does not share notes yet. Turn that on in Settings, under Shared notes, to give it a library.',409);return [vault.path,p.notes];
 }
-const buildReads=new Map();
+const buildReads=new Map(),savings=new Map(); // Builds on their way into the Test builds folder.
 async function buildSetup(p){
   const git=findCommand(['git']),gh=findCommand(['gh']);
   let remote='';if(nativeExecutable(git))try{remote=(await exec(git,['-C',p.path,'remote','get-url','origin'],{timeout:4000,windowsHide:true})).stdout;}catch{}
@@ -221,6 +224,15 @@ function getToolbox(){
   if(!toolbox||toolbox.key!==key||Date.now()-toolbox.at>60e3){const scan={key,at:Date.now(),result:readToolbox(state.projects)};scan.result.catch(()=>{if(toolbox===scan)toolbox=null;});toolbox=scan;}
   return toolbox.result;
 }
+// ---- Add-on switches. One change at a time, so two presses cannot cross.
+let turning=Promise.resolve();
+const switchTools=()=>{const c=findProviderExecutable(providers.find(p=>p.id==='claude'));return {claude:nativeExecutable(c)?c:null,codex:resolveCodexLaunch(),home:os.homedir()};};
+async function getSwitches(){
+  const t=switchTools(),problems=[],get=async(name,found,read)=>{if(!found)return [];try{return await read();}catch(e){problems.push(name+': '+(e.status?e.message:'could not be read.'));return [];}};
+  const lists=await Promise.all([get('Claude Code',t.claude,()=>claudeSwitches(t.claude)),get('Codex',t.codex,()=>codexSwitches(t.codex,t.home))]);
+  return {items:lists.flat().map(({key,app,kind,name,on,plugin})=>({key,app,kind,name,on,plugin:plugin||''})),problems};
+}
+function turn(key,on){const go=turning.then(()=>flip(switchTools(),key,on));turning=go.catch(()=>{});return go.finally(()=>{toolbox=null;});}
 let agents=null;
 function getAgents(){if(!agents||Date.now()-agents.at>3000)agents={at:Date.now(),result:agentStates()};return agents.result;}
 // Asks the desktop app to show the system's folder window. The page itself has no access to it.
@@ -549,14 +561,22 @@ const server=http.createServer(async(req,res)=>{
       else{const v=hub();if(!v)throw error('Make the studio vault first.',409);const name=p.name.replace(/[<>:"/\\|?*\x00-\x1f]/g,' ').replace(/\s+/g,' ').trim().replace(/[. ]+$/,'')||'Project';if(state.projects.some(x=>x!==p&&x.notes?.toLowerCase()===name.toLowerCase()))throw error('Another project already uses that notes folder. Rename one of them first.',409);p.notes=await shareProject(v.path,name);}
       await save();return json(res,200,{ok:true,notes:p.notes||null});
     }
-    const built=route.match(/^\/api\/projects\/([\w-]+)\/builds(?:\/(setup|played|pr))?$/);
+    if(req.method==='POST'&&route==='/api/test-folder'){const b=await body(req);state.testFolder=b.path===''?'':await checkFolder(b.path);await save();return json(res,200,{folder:state.testFolder});}
+    const built=route.match(/^\/api\/projects\/([\w-]+)\/builds(?:\/(setup|played|pr|save|show))?$/);
     if(built){
       const p=state.projects.find(p=>p.id===built[1]);if(!p)throw error('Project not found',404);const marks=()=>state.played?.[p.id]||{};
-      if(req.method==='GET'&&!built[2]){const seen=await getBuilds(p,url.searchParams.has('fresh'));return json(res,200,{...seen,builds:seen.builds.map(b=>({...b,played:marks()[b.sha]||null,...(b.state==='passed'&&b.total?{draft:draftPr(b,seen.updates)}:{})}))});}
+      if(req.method==='GET'&&!built[2]){const seen=await getBuilds(p,url.searchParams.has('fresh'));const at=state.testFolder||'',kept=await Promise.all(seen.builds.map(b=>at?saved(at,p.notes||p.name,b):null));return json(res,200,{...seen,folder:at,canShow:process.platform==='win32',builds:seen.builds.map((b,i)=>({...b,game:gameFile(b),saved:kept[i],saving:savings.get(b.sha)||null,played:marks()[b.sha]||null,...(b.state==='passed'&&b.total?{draft:draftPr(b,seen.updates)}:{})}))});}
       if(req.method==='POST'&&built[2]){
         const b=await body(req);
         if(built[2]==='setup'){if(!goodBranch(b.branch)||!goodBranch(b.main)||b.branch===b.main)throw error('Use two different branch names.');const need=b.need===undefined?p.builds?.need:Array.isArray(b.need)&&b.need.length<=30&&b.need.every(n=>typeof n==='string'&&n.trim()&&n.length<=80)?b.need.map(n=>n.trim()):null;if(need===null)throw error('Those checks could not be read.');p.builds={branch:b.branch,main:b.main,...(need?{need}:{})};buildReads.delete(p.id);await save();return json(res,200,{ok:true});}
         const seen=await getBuilds(p),build=seen.builds.find(x=>x.sha===b.sha);if(!build)throw error('That build is no longer waiting.',404);
+        if(built[2]==='show'){if(process.platform!=='win32')throw error('This works in Windows only.',409);const dir=state.testFolder&&await saved(state.testFolder,p.notes||p.name,build);if(!dir)throw error('That build is not in the folder any more.',404);await launch(path.join(process.env.SystemRoot||'C:\\Windows','explorer.exe'),[dir],dataDir);return json(res,200,{ok:true});}
+        if(built[2]==='save'){
+          if(!state.testFolder)throw error('Choose the Test builds folder first.',409);if(build.state!=='passed')throw error('The tests for this build have not all passed.',409);
+          if([...savings.values()].some(s=>!s.error))throw error('Another build is being saved. Wait for it to finish.',409);const file=gameFile(build);if(!file)throw error('This build has no game to download.',409);
+          await checkFolder(state.testFolder);const s=await buildSetup(p),me={percent:0,error:''};savings.set(b.sha,me);
+          void saveBuild(findCommand(['gh']),s.repo,state.testFolder,p.notes||p.name,build,file,{progress:n=>{me.percent=n;}}).then(()=>savings.delete(b.sha),e=>{me.error=e.status?e.message:'The build could not be saved.';});return json(res,202,{ok:true});
+        }
         if(built[2]==='played'){
           const result=oneOf(b.result,['works','problem','clear']),note=typeof b.note==='string'?b.note.trim().slice(0,2000):'';if(result==='problem'&&!note)throw error('Say what went wrong.');
           const all={...marks()};if(result==='clear')delete all[b.sha];else all[b.sha]={result,note,at:now()};(state.played||={})[p.id]=Object.fromEntries(Object.entries(all).slice(-200));await save();
@@ -631,6 +651,8 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&route==='/api/more/connectors')return json(res,200,await findConnectors(url.searchParams.get('q')));
     if(req.method==='GET'&&route==='/api/more/models')return json(res,200,{models:await getModels().catch(()=>null),pull:pulling(),free:await freeSpace()});
     if(req.method==='POST'&&route==='/api/more/models'){const b=await body(req);if(b.stop===true)stopPull();else{if(b.confirm!==true)throw error('Confirm first.');void startPull(typeof b.model==='string'?b.model.trim():'');}return json(res,200,{ok:true});}
+    if(req.method==='GET'&&route==='/api/switches')return json(res,200,await getSwitches());
+    if(req.method==='POST'&&route==='/api/switches'){const b=await body(req);if(b.confirm!==true)throw error('Confirm first.');await turn(b.key,b.on);return json(res,200,{on:b.on});}
     if(req.method==='GET'&&route==='/api/toolbox')return json(res,200,await getToolbox());
     if(req.method==='GET'&&route==='/api/providers')return json(res,200,await detect());
     if(req.method==='GET'&&route==='/api/project-status'){const p=state.projects.find(p=>p.id===url.searchParams.get('id'));if(!p)throw error('Project not found',404);return json(res,200,await gitInfo(p.path));}
