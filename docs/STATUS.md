@@ -73,4 +73,5 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Page scripts and styles must be separate files: the content policy blocks inline ones.
 - GitHub answers 415 if a build artifact is downloaded with the header that release files need.
 - Claude Code reports its limits only while it works.
+- Windows keeps an old modified date on a file while a program holds it open and writes to it, as Codex does with its sessions. Use the times inside the file.
 - Pull request 10 holds older work that conflicts with `main`. Do not merge it.

@@ -19,7 +19,7 @@ test('sessions in other windows are found with their project, step and state, an
   const game=path.join(dir,'game'),at={cwd:game,gitBranch:'main'};
   await put(claude(1),1,{type:'user',message:{content:'SECRET'},...at},tool('Read',{file_path:path.join(game,'src','a.gd')},at));
   await put(claude(2),1,{type:'user',message:{content:'SECRET'},...at},tool('AskUserQuestion',{questions:['SECRET']},at));
-  await put(claude(3),20,{...said('SECRET'),...at},{type:'system',subtype:'turn_duration',...at});
+  await put(claude(3),12,{...said('SECRET'),...at},{type:'system',subtype:'turn_duration',...at});
   await put(claude(4),15,tool('Bash',{command:'SECRET'},at));
   await put(claude(5),90,tool('Bash',{command:'SECRET'},at)); // Too long ago.
   await put(claude(6),1,tool('Bash',{command:'git push SECRET'},at)); // Started by BlockDevStudio itself.
@@ -67,3 +67,15 @@ test('Copilot between two turns still counts as working, and a detached copy has
 test('a stopped Codex turn counts as finished',()=>{
   assert.equal(codexState([{type:'event_msg',payload:{type:'turn_started'}},{type:'event_msg',payload:{type:'turn_aborted'}},{type:'event_msg',payload:{type:'token_count'}}]).step.kind,'end');
 });
+test('a Codex file with an old date still counts while it grows, and an old one stays hidden',()=>home(async(dir,put)=>{
+  const meta=()=>({type:'session_meta',payload:{cwd:dir,source:'exec'}}),say=(min,type)=>({timestamp:new Date(Date.now()-min*60e3).toISOString(),type:'event_msg',payload:{type}}),of=async()=>(await outsideAgents({home:dir,projects:[]})).map(o=>[o.id.slice(-2),o.status]);
+  const live=await put(codex(1),264,meta(),say(264,'task_started'),say(1,'agent_reasoning'));await put(codex(2),264,meta(),say(200,'task_started'));
+  assert.deepEqual(await of(),[['01','running']]);
+  const old=new Date(Date.now()-264*60e3);await writeFile(live,[meta(),say(264,'task_started'),say(1,'agent_reasoning'),say(0,'task_complete')].map(x=>JSON.stringify(x)).join('\n')+'\n');await utimes(live,old,old);
+  assert.deepEqual(await of(),[['01','idle']]);
+}));
+test('a finished session leaves after a while, and a program’s own data folder is no project',()=>home(async(dir,put)=>{
+  const end=[{type:'session_meta',payload:{cwd:dir}},{type:'event_msg',payload:{type:'task_complete'}}];await put(codex(1),5,...end);await put(codex(2),20,...end);
+  assert.deepEqual((await outsideAgents({home:dir,projects:[]})).map(o=>o.id.slice(-2)),['01']);
+  const projects=[{id:'p',name:'My Game',path:path.join(dir,'My Game')}];assert.equal((await projectFor(path.join(dir,'My Game vault','x'),projects))?.id,'p');assert.equal(await projectFor(path.join(dir,'AppData','Roaming','my game','data'),projects),null);assert.equal((await projectFor(path.join(dir,'AppData','Local','Temp','my game copy'),projects))?.id,'p');
+}));

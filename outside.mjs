@@ -6,7 +6,7 @@ import path from 'node:path';
 // Codex and Copilot write on this computer. Files are only read. What leaves this module is the program,
 // folder, branch, time and kind of step, and the name of a file it opens. Never words or commands.
 const MIN=60e3,TAIL=256*1024,HEAD=64*1024,MOST=20,ID=/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
-export const WORKING=10*MIN,IDLE=60*MIN; // Quiet this long: no longer counted as working, and no longer shown.
+export const WORKING=10*MIN,IDLE=60*MIN,DONE=15*MIN; // Quiet this long: no longer counted as working, and no longer shown.
 const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const base=p=>typeof p==='string'?p.split(/[\\/]/).pop().slice(0,80):'';
 const PR=/\bgit\s+push\b|\bgh\s+pr\s+create\b/;
@@ -81,7 +81,15 @@ async function codexHead(f){
   const r={cwd:typeof p.cwd==='string'?p.cwd:'',branch:typeof p.git?.branch==='string'?p.git.branch:'',helper:isObj(p.source),parent:typeof spawn?.parent_thread_id==='string'?spawn.parent_thread_id:'',name:typeof spawn?.agent_nickname==='string'?spawn.agent_nickname:'',exec:p.source==='exec',started:Date.parse(p.timestamp||v.timestamp)||null};
   if(v.type==='session_meta')heads.set(f.file,r);return r;
 }
-const look=async(out,file,since,more)=>{try{const s=await stat(file);if(s.mtimeMs>=since&&s.size)out.push({file,size:s.size,at:s.mtimeMs,began:s.birthtimeMs||null,...more});}catch{}};
+// Windows keeps an old date on a file for as long as a program holds it open and writes to it, as Codex does.
+// So the time comes from the newest entry inside, read again only when the file grew.
+const stamps=new Map(),OLDEST=30*24*60*MIN;
+async function lastWrite(file,s){
+  const was=stamps.get(file);if(was?.size===s.size)return Math.max(was.at,s.mtimeMs);let at=0;
+  for(const n of [HEAD,HEAD*16]){for(const v of rows(await part(file,s.size,Math.max(0,s.size-n),n)).reverse()){at=Date.parse(v.timestamp)||0;if(at)break;}if(at||n>=s.size)break;}
+  at=Math.min(at,Date.now());stamps.set(file,{size:s.size,at});return Math.max(at,s.mtimeMs);
+}
+const look=async(out,file,since,more)=>{try{const s=await stat(file),held=more.provider!=='claude'&&s.mtimeMs>since-OLDEST;if(!s.size||s.mtimeMs<since&&!held)return;const at=held?await lastWrite(file,s):s.mtimeMs;if(at>=since)out.push({file,size:s.size,at,began:s.birthtimeMs||null,...more});}catch{}};
 async function recent(home,since){
   const out=[],root=path.join(home,'.claude','projects');
   for(const d of await readdir(root,{withFileTypes:true}).catch(()=>[]))if(d.isDirectory()){
@@ -139,7 +147,8 @@ export async function projectFor(cwd,projects){
   const repo=await repoOf(cwd);
   if(repo)for(const p of projects){const r=await repoOf(p.path);if(r&&(r.git===repo.git||r.remote&&r.remote===repo.remote))return {id:p.id,copy:true};}
   // Last, a folder named after the project, such as a worktree of "My Game vault".
-  const names=cwd.split(/[\\/]/).map(s=>s.toLowerCase()),named=projects.filter(p=>p.name?.length>3&&names.some(n=>n===p.name.toLowerCase()||n.startsWith(p.name.toLowerCase()+' '))).sort((a,b)=>b.name.length-a.name.length)[0];
+  // Programs keep their own data under AppData, so a name in there says nothing. Temporary folders are left in: agents keep copies of projects there.
+  if(/[\\/]AppData[\\/](?!Local[\\/]Temp[\\/])/i.test(cwd))return null;const names=cwd.split(/[\\/]/).map(s=>s.toLowerCase()),named=projects.filter(p=>p.name?.length>3&&names.some(n=>n===p.name.toLowerCase()||n.startsWith(p.name.toLowerCase()+' '))).sort((a,b)=>b.name.length-a.name.length)[0];
   return named?{id:named.id,copy:true}:null;
 }
 
@@ -155,6 +164,7 @@ export async function outsideAgents({home=os.homedir(),projects=[],skip=()=>fals
   for(const {f,h,r,cwd} of mains){
     if(f.provider==='copilot'&&r.step.kind==='end'&&now-f.at<20e3)r.step={kind:'think'}; // It ends several turns within one task.
     const quiet=now-f.at>WORKING,status=r.step.kind==='ask'?'waiting':r.step.kind==='end'?'idle':quiet?'quiet':'running',place=await projectFor(cwd,projects),crew=[];
+    if(status==='idle'&&now-f.at>DONE)continue; // Finished a while ago: it left the building.
     if(status==='running'){
       for(const k of f.provider==='claude'?(await helpers(f,now-2*MIN)).map(k=>({f:k,name:'Subagent'})):kids.filter(k=>k.h.parent===f.id&&now-k.f.at<2*MIN).slice(0,6).map(k=>({f:k.f,name:k.h.name||'Subagent'}))){
         const s=(await read(k.f)).step;if(s)crew.push({id:k.f.id,name:k.name,kind:s.kind==='end'||s.kind==='ask'?'talk':s.kind,detail:s.detail||'',state:s.kind==='end'?'reporting':'working'});
@@ -162,6 +172,6 @@ export async function outsideAgents({home=os.homedir(),projects=[],skip=()=>fals
     }
     out.push({id:f.provider+'-'+f.id,provider:f.provider,projectId:place?.id||null,copy:!!place?.copy,folder:cwd,branch:(r.branch||h?.branch||'').replace(/^HEAD$/,'').slice(0,120),status,kind:['ask','end'].includes(r.step.kind)?'think':r.step.kind,detail:r.step.detail||'',at:new Date(f.at).toISOString(),crew});
   }
-  for(const m of [heads,states])if(m.size>500)m.clear();
+  for(const m of [heads,states])if(m.size>500)m.clear();if(stamps.size>5000)stamps.clear();
   return out;
 }
