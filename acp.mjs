@@ -31,6 +31,18 @@ const word=(o,...names)=>{for(const n of names)if(typeof o?.[n]==='string'&&o[n]
 const place=p=>{if(/^~(?=$|[\\/])/.test(p))return path.join(os.homedir(),p.slice(1));if(!/^file:/i.test(p))return p;try{return fileURLToPath(p);}catch{return p;}};
 // Grok adds the name of the hook that asked to its titles.
 const titleOf=c=>String(c?.title||'').replace(/ — hook '[\s\S]*$/,'');
+// The places a search for files can reach: a pattern like {a,b}/*.gd is written out first, so each part is judged by itself.
+// One that could lead out of its folder in a way a path does not show gives nothing, so it is refused.
+export function globbed(pattern){
+  let all=[pattern];
+  for(let i=0;i<all.length;){
+    const m=all[i].match(/\{([^{}]*,[^{}]*)\}/);if(!m){i++;continue;}
+    all.splice(i,1,...m[1].split(',').map(p=>all[i].slice(0,m.index)+p+all[i].slice(m.index+m[0].length)));if(all.length>60)return [];
+  }
+  // Left over: ".." after a wildcard, groups like @(a|b), dots or slashes in [ ], unclear braces, and a colon that is not a drive's.
+  const unclear=p=>/[*?[].*\.\.|[?*+@!]\(|\[[^\]]*[.\\/~:]|[{}]/.test(p)||p.slice(2).includes(':');
+  all=[...new Set(all)];return all.some(unclear)?[]:all;
+}
 // Puts a step in the words the app's own rules use. What cannot be read clearly gives an empty list, which means no.
 // first is what the program called the step when it began: Copilot names a connector only there, as "name-step".
 export function stepsOf(call,{id='',connectors=[],first=''}={}){
@@ -41,8 +53,7 @@ export function stepsOf(call,{id='',connectors=[],first=''}={}){
     if(['plan','background_task_action'].includes(tool?.kind))return [['Own',{}]]; // Its own list, and commands it started itself.
     if(tool?.name==='search_tool')return [['Own',{}]]; // Looks up which tools there are. Using one is a step of its own.
     if(tool?.name==='spawn_subagent')return [['Agent',{description:word(raw,'description')||title}]];
-    // This can be a pattern. One that could lead out of its folder in a way a path does not show is not read, so it is refused.
-    if(tool?.kind==='list'||raw.variant==='ListDir'){const dir=word(raw,'target_directory')||'.';return /[*?[{(!].*\.\.|[{(][^})]*[\\/~:]/.test(dir)?[]:[['Read',{file_path:place(dir)}]];}
+    if(tool?.kind==='list'||raw.variant==='ListDir')return globbed(word(raw,'target_directory')||'.').map(p=>['Read',{file_path:place(p)}]);
     if(call.kind==='search'&&typeof raw.pattern==='string')return [['Read',{file_path:place(word(raw,'path')||'.')}]];
   }
   if(id==='copilot'&&call?.kind==='other'){
