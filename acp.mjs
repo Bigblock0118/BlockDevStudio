@@ -121,7 +121,7 @@ export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,a
   }catch(e){
     if(signal.aborted)return;if(broken)throw broken;
     if(e.code===-32000)throw Error(signIn);if(e.code===undefined&&!/stopped before it was done|could not start/.test(e.message))throw e;
-    throw Error(reason(name,e.code===undefined?'':e.message)||reason(name,noise)||(e.code===undefined?e.message:name+' reported a problem. Check that it is up to date, then try again.'));
+    throw Error(reason(name,e.code===undefined?'':e.message)||reason(name,noise)||(e.code===undefined?e.message+' If this happens every time, update '+name+'.':name+' reported a problem. Check that it is up to date, then try again.'));
   }finally{
     signal.removeEventListener('abort',abort);for(const h of helpers)crew(h,{state:'reporting'});
     if(signal.aborted||broken)stop(child);else await leave(child,stop);
