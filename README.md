@@ -21,6 +21,8 @@ npm run dist
 
 It lands in `dist`. It is not code-signed, so Windows SmartScreen warns the first time you run it. `npm run desktop` opens the app without installing it and uses the same `.forge-data` folder as the browser version, so run one of them at a time.
 
+**Updates.** When `main` gets a new version number and its tests pass, GitHub Actions builds the installer and publishes it as a release in this private repository. **Settings, About** shows a newer version and what changed. **Update and restart** downloads it with the GitHub CLI and your own sign-in, compares it with the checksum GitHub gives, saves a copy of your data in `backups`, and runs the installer. It waits while an agent works. Raise `version` in `package.json` for each version you want to publish. The installer is not code-signed.
+
 The window shows only BlockDevStudio's own pages. Other https links open in your normal browser, pages have no access to Electron or Node, and all permission requests are refused. The npm version of Codex still needs Node.js installed.
 
 ## Windows quick start (browser version)

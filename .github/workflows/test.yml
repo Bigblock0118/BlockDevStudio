@@ -20,3 +20,36 @@ jobs:
       - run: node --check server.mjs
       - run: node --check public/app.js
       - run: npm test
+  # A new version number on main becomes a release that the app's update button can find.
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" > /dev/null 2>&1; then echo "new=no" >> "$GITHUB_OUTPUT"; else echo "new=yes" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.version.outputs.new == 'yes'
+        run: npm ci && npm run dist
+      - if: steps.version.outputs.new == 'yes'
+        run: gh release create "v$V" "dist/BlockDevStudio-Setup-$V.exe" --target "$GITHUB_SHA" --title "BlockDevStudio $V" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.version.outputs.v }}

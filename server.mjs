@@ -20,6 +20,7 @@ import {listHistory,readHistory} from './history.mjs';
 import {tidy,untidy} from './cleanup.mjs';
 import {bringFiles,libraryFor,openLibrary,readLibrary,saveToLibrary} from './library.mjs';
 import {chooseTool,findTools,launch,openTool,shownFile,TOOLS} from './tools.mjs';
+import {backUp,checkUpdate,fetchUpdate} from './updates.mjs';
 import {createMeshy} from './meshy.mjs';
 import {badName,keepNote,layOut,logBuild,notesFor,shareProject} from './hub.mjs';
 import {draftPr,ghApi,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
@@ -116,6 +117,23 @@ async function sharedNotes(project,about,edit=false){
 async function shownFolder(from){
   const [,kind,id]=String(from).match(/^(project|vault|library)\/([\w-]+)$/)||[];if(kind==='library')return openLibrary(...libraryPlace(id));
   const at=(kind==='project'?state.projects:kind==='vault'?state.vaults:null)?.find(v=>v.id===id);if(!at)throw error('Project or vault not found',404);return at.path;
+}
+// ---- Newer versions of this app.
+let fresh={at:0,found:null},fetching=null;const installed=process.env.FORGE_INSTALLED==='1';
+async function lookForUpdate(force){
+  if(!force&&fresh.found&&Date.now()-fresh.at<6*3600e3)return fresh.found;const gh=findCommand(['gh']);if(!nativeExecutable(gh))throw error('Updates come through the GitHub CLI, which was not found. Install it from cli.github.com, then run gh auth login.',409);
+  const found=await checkUpdate(gh,version);fresh={at:Date.now(),found};return found;
+}
+const updateView=f=>({version,installed,found:f?{newer:f.newer,version:f.version||'',at:f.at||'',notes:f.notes||'',size:f.file?.size||0,problem:f.problem||''}:null,fetching:fetching&&{percent:fetching.percent,error:fetching.error}});
+const inTheWay=()=>active?'An agent is working. Update when it is done.':trials.size?'A change is being tried. Update when that is done.':meshy?.busy()?'A Meshy model is being made. Update when it is done.':'';
+async function installUpdate(){
+  if(!installed||!desktop)throw error('Only the installed desktop app can update itself.',409);if(fetching&&!fetching.error)throw error('The update is already on its way.',409);const wait=inTheWay();if(wait)throw error(wait,409);
+  const me=fetching={percent:0,error:''};
+  void (async()=>{try{
+    const found=await lookForUpdate(true);if(!found.newer)throw error('You already have the newest version.',409);
+    const file=await fetchUpdate(findCommand(['gh']),found.file,path.join(dataDir,'updates'),{progress:n=>{me.percent=n;}});
+    const late=inTheWay();if(late)throw error(late,409);await save();await backUp(dataFile,path.join(dataDir,'backups'),version);const last=inTheWay();if(last)throw error(last,409);desktop.postMessage({type:'update',file});
+  }catch(e){me.error=e.message;}})();
 }
 let meshy=null; // Makes 3D models. Set once the saved data is read.
 // Where the file library of a project is. "everyone" is the one that every shared project may use.
@@ -489,6 +507,8 @@ const server=http.createServer(async(req,res)=>{
       const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);for(const k of ['notify','next'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}
       state.settings=next;await save();desktop?.postMessage({type:'theme',theme:settings().theme});return json(res,200,settings());
     }
+    if(req.method==='GET'&&route==='/api/update')return json(res,200,updateView(url.searchParams.get('look')==='no'?fresh.found:await lookForUpdate(url.searchParams.get('look')==='now')));
+    if(req.method==='POST'&&route==='/api/update'){if((await body(req)).confirm!==true)throw error('Confirm first.');await installUpdate();return json(res,202,updateView(fresh.found));}
     if(req.method==='GET'&&route==='/api/controls')return json(res,200,{offered:await choices(),now:state.settings?.agents||{}});
     if(req.method==='POST'&&route==='/api/controls'){const b=await body(req),offered=await choices(),agents=setControl(state.settings?.agents,b.id,b.change,offered);state.settings={...state.settings,agents};await save();return json(res,200,agents);}
     if(req.method==='POST'&&route==='/api/look'){

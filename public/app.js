@@ -108,4 +108,6 @@ $('clear').onclick=async()=>{for(const t of [...failed])if(!await act(t,'dismiss
   const every=(fn,ms)=>{const go=async()=>{try{await fn();}catch{}setTimeout(go,ms);};go();};
   every(async()=>{agents=await api('/api/task-agents');const e=$('edit').checked;picks();$('edit').checked=e;},60e3);every(status,30e3);every(async()=>{limits=await api('/api/limits');plans();},60e3);
 })();
+// Says when a newer version is ready. Nothing is downloaded until you ask for it in Settings.
+api('/api/update').then(d=>{if(d.found?.newer){$('newer').replaceChildren('Version '+d.found.version+' of BlockDevStudio is ready. ',link('See what is new and update','/settings#about',''));$('newer').hidden=false;}},()=>{});
 }

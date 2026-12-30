@@ -67,7 +67,9 @@
 - [x] Desktop app with a Windows installer and import of older data.
 - [x] Build and run the desktop app on the owner’s Windows PC.
 - [ ] Validate installing it and importing older data there.
-- [ ] Code signing, automatic updates and first-run onboarding.
+- [x] Update button that installs a newer release after a press.
+- [ ] Try a real update from one installed version to the next on Windows.
+- [ ] Code signing and first-run onboarding.
 - [ ] Accessibility and cross-platform UI verification.
 - [ ] Trademark/domain clearance before public launch.
 - [ ] Optional secure remote access only after threat modeling and authentication.

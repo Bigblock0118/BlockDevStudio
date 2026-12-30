@@ -143,10 +143,21 @@ function characters(){
 }
 // ---- One part of Settings at a time, kept in the address so other pages can link to it.
 const parts=[['general','General'],['projects','Projects'],['agents','Agents'],['roles','Roles and permissions'],['notes','Shared notes'],['tests','Tests and builds'],['tools','Game tools'],['look','Building style'],['labels','Room labels'],['characters','Characters'],['history','Bring in chats'],['about','About and your data']];
-const helps={projects:'add-project',agents:'add-agent',roles:'permissions',notes:'studio-vault',tests:'builds',tools:'open-tools',look:'style',labels:'labels',characters:'characters',history:'bring-chats',general:'settings',about:'data'};
+const helps={projects:'add-project',agents:'add-agent',roles:'permissions',notes:'studio-vault',tests:'builds',tools:'open-tools',look:'style',labels:'labels',characters:'characters',history:'bring-chats',general:'settings',about:'update'};
 for(const [id,to] of Object.entries(helps)){const h=$(id).querySelector('h2'),a=el('a','how','How this works');a.href='/guide#'+to;h.after(a);}
-function part(){const want=location.hash.slice(1),now=parts.some(p=>p[0]===want)?want:'general';if(now==='tools')tools();for(const [id] of parts)$(id).hidden=id!==now;$('parts').replaceChildren(...parts.map(([id,name])=>{const a=el('a','',name);a.href='#'+id;if(id===now)a.setAttribute('aria-current','true');return a;}));const on=$('parts').querySelector('[aria-current]');$('parts').scrollLeft=on.offsetLeft-$('parts').clientWidth/2+on.offsetWidth/2;document.title=parts.find(p=>p[0]===now)[1]+' · Settings';if(now==='look')look();if(now==='labels')labels();}
+function part(){const want=location.hash.slice(1),now=parts.some(p=>p[0]===want)?want:'general';if(now==='tools')tools();if(now==='about')updates();for(const [id] of parts)$(id).hidden=id!==now;$('parts').replaceChildren(...parts.map(([id,name])=>{const a=el('a','',name);a.href='#'+id;if(id===now)a.setAttribute('aria-current','true');return a;}));const on=$('parts').querySelector('[aria-current]');$('parts').scrollLeft=on.offsetLeft-$('parts').clientWidth/2+on.offsetWidth/2;document.title=parts.find(p=>p[0]===now)[1]+' · Settings';if(now==='look')look();if(now==='labels')labels();}
 addEventListener('hashchange',()=>{part();scrollTo(0,0);});
+// ---- Newer versions of this app.
+let updateTimer=0;
+async function updates(look=''){
+  clearTimeout(updateTimer);const now=$('u-now'),row=$('u-do');let d;const again=button('Check for updates',()=>{now.textContent='Looking for a newer version.';updates('now');});
+  try{d=await api('/api/update'+(look?'?look='+look:''));}catch(e){if(look==='no'){now.textContent='Installing. BlockDevStudio closes and opens again by itself.';row.replaceChildren();return;}now.textContent=e.message;$('u-notes').replaceChildren();row.replaceChildren(again);return;}
+  const f=d.found,go=d.fetching&&!d.fetching.error;
+  now.textContent=go?d.fetching.percent>=100?'Downloaded. BlockDevStudio closes and opens again by itself.':'Downloading version '+f.version+', '+d.fetching.percent+'%.':d.fetching?.error?d.fetching.error:f.newer?'Version '+f.version+' is ready'+(f.at?', from '+f.at:'')+'. You have '+d.version+'.':f.problem||'You have the newest version, '+d.version+'.';
+  $('u-notes').replaceChildren(...(f?.newer&&f.notes?[el('pre','note',f.notes.replace(/^#+\s*/gm,'').replace(/^[*-] /gm,'• '))]:[]));
+  row.replaceChildren(...(go?[]:[...(f?.newer?[d.installed?button('Update and restart',async()=>{say('');try{await api('/api/update',{confirm:true});updates('no');}catch(e){say(e.message);}},'go'):el('p','note','This copy was not installed, so it cannot replace itself. Get the newest code with Git, or use the installer.')]:[]),again]));
+  if(go)updateTimer=setTimeout(()=>updates('no'),1000);
+}
 // ---- Programs for making the game.
 async function tools(){
   let d;try{d=await api('/api/tools');}catch(e){$('tool-list').replaceChildren(el('p','note',e.message));return;}
