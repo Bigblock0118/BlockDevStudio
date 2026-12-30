@@ -23,11 +23,11 @@ test('local server rejects cross-origin requests, queues and executes a mocked r
   if test "$7" = "resume"; then
     test "$1 $2 $3 $4 $5 $6 $8 $9" = "--ask-for-approval never exec --sandbox read-only --json ${session} -" || exit 7
     grep -q '^Answer: Keep' || exit 6
-    printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"Codex kept them."}}'; exit 0
+    printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"Codex kept them."}}' '{"type":"turn.completed","usage":{"input_tokens":150,"cached_input_tokens":90,"output_tokens":12}}'; exit 0
   fi
   test "$1" = "--ask-for-approval" && test "$2" = "never" && test "$3" = "exec" && test "$4" = "--sandbox" && test "$5" = "read-only" && test "$6" = "--json" && test "$7" = "-" || exit 8
   if grep -q ASK_ME; then
-    printf '%s\\n' '{"type":"thread.started","thread_id":"${session}"}' '${JSON.stringify({type:'item.completed',item:{type:'agent_message',text:ask('Codex: keep old saves?')}})}'; exit 0
+    printf '%s\\n' '{"type":"thread.started","thread_id":"${session}"}' '${JSON.stringify({type:'item.completed',item:{type:'agent_message',text:ask('Codex: keep old saves?')}})}' '{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":7}}'; exit 0
   fi
   printf '%s\\n' '{"type":"item.completed","item":{"type":"error","message":"Mock notice"}}'
   printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"Mock audit completed."}}'
@@ -112,7 +112,7 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     const busy=await make('claude','Review repository');
     assert.equal((await request('/api/tasks/'+codexAsk+'/answer','POST',{text:'Keep'})).status,200);await until(codexAsk,'answered');
     assert.equal((await request('/api/tasks/'+codexAsk+'/answer','POST',{text:'Drop'})).status,409);
-    const done=await until(codexAsk,'completed','failed');assert.equal(done.status,'completed',done.log);assert.equal(done.answer,'Codex kept them.');assert.equal(done.ask,undefined);assert.equal(done.talk[0].answer,'Keep');await until(busy,'completed');
+    const done=await until(codexAsk,'completed','failed');assert.equal(done.status,'completed',done.log);assert.equal(done.answer,'Codex kept them.');assert.deepEqual(done.usage,{input:150,cached:90,output:12});assert.equal(done.ask,undefined);assert.equal(done.talk[0].answer,'Keep');await until(busy,'completed');
     assert.equal((await request('/api/tasks/'+claudeAsk+'/answer','POST',{text:'My own words'})).status,200);assert.equal((await until(claudeAsk,'completed','failed')).answer,'Claude used your words.');
     // A failed task can be tried again or dismissed.
     const broken=await make('claude','Unexpected');await until(broken,'failed');assert.equal((await request('/api/tasks/'+broken+'/retry','POST',{})).status,400);

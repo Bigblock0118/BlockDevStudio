@@ -136,7 +136,7 @@ async function startTask(task){
   const controller=new AbortController();
   active={id:task.id,controller,activity:{kind:'think',detail:''},crew:new Map()};
   task.status='running';task.answer='';task.finishedAt=null;
-  if(resume)append(task,'Continuing with your answer.\n');else{task.startedAt=now();task.log='';}
+  if(resume)append(task,'Continuing with your answer.\n');else{task.startedAt=now();task.log='';task.usageBefore=task.usage;}
   try {await save();}
   catch(e){active=null;task.status='failed';task.finishedAt=now();append(task,'Task was not started because it could not be saved: '+e.message+'\n');throw e;}
   void executeTask(task,project,exe,controller,resume);
@@ -155,6 +155,7 @@ async function executeTask(task,project,exe,controller,resume){
         let i;while((i=buffer.indexOf('\n'))>=0){
           const line=buffer.slice(0,i);buffer=buffer.slice(i+1);
           try{const e=JSON.parse(line);if(e.type==='thread.started'&&isSession(e.thread_id))task.session=e.thread_id;if(e.type==='item.started')codexActivity(task,e.item);codexCrew(task,e.item);if(e.type==='item.completed')setActivity(task,'think');
+          if(e.type==='turn.completed'&&e.usage)task.usage=task.usageBefore; // Codex reports the whole conversation so far, not one turn.
           if(e.type==='turn.completed'&&e.usage)addUsage(task,{input:e.usage.input_tokens,cached:e.usage.cached_input_tokens,output:e.usage.output_tokens});
           if(e.type==='item.completed'&&e.item?.type==='agent_message'){task.answer=(task.answer+'\n'+e.item.text).trim().slice(-MAX_LOG);append(task,'Assistant response received.\n');}
           else if(e.item?.type==='error')append(task,'Codex reported: '+(e.item.message||JSON.stringify(e.item))+'\n');
