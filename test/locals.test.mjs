@@ -72,7 +72,7 @@ require('readline').createInterface({input:process.stdin}).on('line',l=>{const m
  if(m.method==='initialize')out({id:m.id,result:{agentCapabilities:{loadSession:true}}});else if(m.method==='session/new')out({id:m.id,result:{sessionId:process.env.ID,modes:{currentModeId:'auto'}}});else if(m.method==='session/prompt'){turn=m.id;next();}else out({id:m.id,result:{}});}).on('close',()=>process.exit(0));`;
 async function live(dir,id,plan,{say=()=>({ok:true}),session='20261230_4',...more}={}){
   const file=path.join(dir,'acp.cjs'),seen=path.join(dir,'seen');await writeFile(file,ACP);await writeFile(seen,'');const got={asks:[],log:'',answer:'',usage:[]};
-  try{await runLive(id,{command:process.execPath,prefix:[file]},dir,'Do it',new AbortController().signal,{able:ask,edit:true,kit:path.join(dir,'kit'),use:{model:'m:9b'},approve:async s=>{got.asks.push(s.text);return say(s);},progress:m=>got.log+=m,answer:m=>got.answer=m,usage:u=>got.usage.push(u),session:s=>got.session=s,...more},{env:{PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,...SECRETS},ready:async m=>'blockdevstudio-'+m,spawn:(c,a,o)=>spawn(c,a,{...o,env:{...o.env,PLAN:JSON.stringify(plan),SEEN:seen,ID:session}})});}catch(e){got.error=e.message;}
+  try{await runLive(id,{command:process.execPath,prefix:[file]},dir,'Do it',new AbortController().signal,{able:ask,edit:true,kit:path.join(dir,'kit'),use:{model:'m:9b'},approve:async s=>{got.asks.push(s.text);return say(s);},progress:m=>got.log+=m,answer:m=>got.answer=m,usage:u=>got.usage.push(u),session:s=>got.session=s,...more},{env:{PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,...SECRETS},...(more.slow?{stop:c=>setTimeout(()=>c.kill(),300)}:{}),ready:async m=>'blockdevstudio-'+m,spawn:(c,a,o)=>spawn(c,a,{...o,env:{...o.env,PLAN:JSON.stringify(plan),SEEN:seen,ID:session}})});}catch(e){got.error=e.message;}
   got.seen=(await readFile(seen,'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);got.yes=got.seen.filter(s=>s.step).map(s=>s.yes);return got;
 }
 const goose=(toolName,rawInput,more)=>({call:{title:toolName,rawInput,_meta:{goose:{toolCall:{toolName}}}},...more});
@@ -84,7 +84,7 @@ test('Goose is put in its asking mode, and each step goes through this app',()=>
   const reads=await live(dir,'goose',[goose('shell',{command:'npm test'}),goose('edit',{path:'a.txt'}),{text:'Done.'}],{able:null,edit:false});assert.deepEqual(reads.yes,[false,false],reads.error);assert.deepEqual(reads.asks,[]);
 }));
 test('an agent that keeps trying refused steps is stopped',()=>temp(async dir=>{
-  const r=await live(dir,'goose',[...Array(9)].map((_,i)=>goose('shell',{command:'node x'+i+'.js'})),{say:()=>({ok:false})});assert.match(r.error,/kept trying steps that were refused/);assert.equal(r.asks.length,6);
+  const r=await live(dir,'goose',[...Array(9)].map((_,i)=>goose('shell',{command:'node x'+i+'.js'})),{say:()=>({ok:false}),slow:true});assert.match(r.error,/kept trying steps that were refused/);assert.equal(r.asks.length,6);
 }));
 test('a step taken without a question stops a free agent',()=>temp(async dir=>{
   assert.match((await live(dir,'goose',[goose('shell',{command:'cat a.txt'},{quiet:3000}),{text:'Done.'}])).error,/without asking first/);

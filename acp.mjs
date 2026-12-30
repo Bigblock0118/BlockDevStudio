@@ -94,7 +94,7 @@ export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,c
   };
   const permission=async p=>{
     const call=join(calls.get(p.toolCall?.toolCallId),p.toolCall||{}),pick=k=>(p.options||[]).find(o=>o.kind===k)?.optionId;
-    if(!live)return {outcome:{outcome:'cancelled'}};
+    if(!live||broken)return {outcome:{outcome:'cancelled'}}; // Stopping takes a moment on Windows, and no more questions may come up meanwhile.
     const verdict=signal.aborted?{ok:false}:await decide(read(call).map(([n,i])=>n==='Own'?{yes:true}:weigh(n,i,{able,cwd,edit,roots})),approve).catch(()=>({ok:false,why:''}));
     if(signal.aborted)return {outcome:{outcome:'cancelled'}};
     if(verdict.why)progress('Refused: '+String(call.title||'a step').replace(/\s+/g,' ').slice(0,200)+'. '+verdict.why+'\n');
