@@ -10,7 +10,9 @@ const clock=ms=>{const s=Math.max(0,Math.floor(ms/1000)),m=Math.floor(s/60);retu
 // Work on a picture, model, sound or video happens in the room made for it.
 const roomFor=a=>{const m=['read','write'].includes(a?.kind)&&/\.(\w+)$/.exec(a.detail||'');return m&&(({glb:'model',gltf:'model',fbx:'model',obj:'model',blend:'model',bbmodel:'model',mp4:'film',webm:'film',mov:'film',ogv:'film',mp3:'sound',wav:'sound',ogg:'sound',flac:'sound',m4a:'sound'})[m[1].toLowerCase()]||(/^(png|jpe?g|gif|webp|svg|bmp|aseprite|kra|psd)$/i.test(m[1])?'art':''))||undefined;};
 // Rooms that open a page.
-const doors={vault:'/vault',chat:'/chats',pr:'/builds',model:'/studio#kind=model',art:'/studio#kind=picture',sound:'/studio#kind=sound',film:'/studio#kind=video'},doorOf=s=>s.room==='files'&&s.project?'/studio#from='+encodeURIComponent('project/'+s.project):doors[s.room];
+const doors={vault:'/vault',chat:'/chats',pr:'/builds',model:'/studio#kind=model',art:'/studio#kind=picture',sound:'/studio#kind=sound',film:'/studio#kind=video'},ownDoor=s=>s.room==='files'&&s.project?'/studio#from='+encodeURIComponent('project/'+s.project):doors[s.room];
+// Every other room opens its workspace here. Open floors have nothing in them.
+const deskOf=s=>s.key==='wait'||s.key==='you'?'office':s.room==='studio'||s.project&&s.room!=='files'?s.room:'';
 // Tasks as people: running and waiting ones, plus those that ended a moment ago.
 const outOf=id=>{const i=limits?.[id];return i?.out&&(!i.until||i.until>Date.now())?i:null;};
 const backAt=i=>i.until?(i.until-Date.now()<20*3600e3?'back at ':'back ')+new Date(i.until).toLocaleString([],i.until-Date.now()<20*3600e3?{hour:'numeric',minute:'2-digit'}:{weekday:'short',hour:'numeric',minute:'2-digit'}):'no reset time given';
@@ -57,6 +59,9 @@ function select(id){
   if(open){placeTalk();$('talk').scrollIntoView({block:'nearest'});($('talk').querySelector(chatOf(open)?'textarea':$('talk').querySelector('.step')?'.x':'.cards button,textarea,.go')||$('talk')).focus({preventScroll:true});}
 }
 // The chat bubble over an agent that is waiting for you.
+let everybody=[],reload=async()=>render();
+const roomDesk=Rooms.workspace({dialog:$('room'),pick:id=>{if(selected!==id||!open)select(id);},arrange:()=>arrange.open(true),data:()=>({projects:model.projects,look:model.look,tasks:model.tasks,chats:model.chats,main:everybody,doing,names})});
+const arrange=Rooms.arranger({building,stage:$('stage'),bar:$('rooms-bar'),list:$('rooms-list'),toggle:$('arrange'),call:(...a)=>chatCall(...a),changed:()=>reload(),data:()=>model});
 let act=async()=>{},chatCall=async()=>{},chatBox=null;
 function talk(){
   const box=$('talk'),t=model.tasks.find(x=>x.id===open),c=chatOf(open);building.held=open==='janitor';
@@ -109,7 +114,7 @@ function row(p){
   b.append(face,el('b','',p.parent?p.name:p.name+': '+p.task.title),time,el('small','',doing(p)+(!p.parent&&total(p.task)?' · '+short(total(p.task))+' tokens':'')),el('span','state '+(p.reporting?'waiting':p.status),state));li.append(b);return li;
 }
 function render(){
-  const floors=model.projects.map(p=>({id:p.id,name:p.name,style:p.style,layout:p.layout,labels:p.labels}));const wings=[...floors];
+  const floors=model.projects.map(p=>({id:p.id,name:p.name,style:p.style,layout:p.layout,rooms:p.rooms,labels:p.labels}));const wings=[...floors];
   for(const f of floors)f.queued=model.tasks.filter(t=>floorOf(t)===f.id&&t.status==='queued').length;
   const main=[...people(model.tasks),...chatters(),...outsiders()];
   // The waiting area has three chairs. Questions come first, and the one you picked always gets a seat.
@@ -120,7 +125,13 @@ function render(){
   building.desk=(model.chats||[]).some(c=>c.role==='secretary'&&c.status==='running');
   building.update(wings,everyone,!!you,model.look||{});const plan=building.signs();$('stage').style.aspectRatio=plan.ratio;$('stage').hidden=$('empty-note').hidden=false;$('empty-note').hidden=!!wings.length;
   for(const [k,s] of signs)if(!plan.signs.some(x=>x.key===k)){s.door?.remove();s.remove();signs.delete(k);}
-  for(const s of plan.signs){let x=signs.get(s.key);if(!x){const to=doorOf(s);x=el(to&&!window.LiveSample?'a':'span','sign');if(x.tagName==='A'){x.href=to;x.door=el('a','door');x.door.href=to;x.door.tabIndex=-1;x.door.setAttribute('aria-hidden','true');x.door.title='Open '+s.text;$('stage').append(x.door);}signs.set(s.key,x);$('stage').append(x);}x.textContent=s.key==='wait'&&outside.size?s.text+' · +'+outside.size+' more':s.text;x.classList.toggle('head',s.head);for(const k of ['left','top','width','height'])x.style[k]=s[k]+'%';if(x.door){for(const k of ['left','top','width'])x.door.style[k]=s[k]+'%';x.door.style.height=s.deep+'%';}}
+  for(const s of plan.signs){
+    let x=signs.get(s.key);if(!x){
+      const to=!window.LiveSample&&ownDoor(s),desk=deskOf(s),make=cls=>{const b=el(to?'a':'button',cls);if(to)b.href=to;else{b.type='button';b.onclick=()=>roomDesk.open(desk,s.project);}return b;};
+      x=to||desk?make('sign'):el('span','sign');if((to||desk)&&s.deep){x.door=make('door');x.door.tabIndex=-1;x.door.setAttribute('aria-hidden','true');x.door.title='Open '+s.text;$('stage').append(x.door);}
+      signs.set(s.key,x);$('stage').append(x);}
+    x.textContent=s.key==='wait'&&outside.size?s.text+' · +'+outside.size+' more':s.text;x.classList.toggle('head',s.head);for(const k of ['left','top','width','height'])x.style[k]=s[k]+'%';if(x.door){for(const k of ['left','top','width'])x.door.style[k]=s[k]+'%';x.door.style.height=s.deep+'%';}}
+  if(arrange.on)arrange.show();everybody=main;roomDesk.show();
   $('building').setAttribute('aria-label','Building with shared rooms in the middle and a wing for each project. '+(you?'You are at your desk. ':'Your desk is empty. ')+(everyone.map(p=>p.name+': '+doing(p)).join('; ')||'Nobody is working.'));
   for(const [id,tag] of tags)if(!STAFF[id]&&!everyone.some(p=>p.id===id)){tag.remove();tags.delete(id);}
   for(const p of everyone){let tag=tags.get(p.id);if(!tag){tag=el('button','tag'+(p.parent?' sub':'')+(p.id===selected?' on':''));tag.dataset.agent=p.id;tag.onclick=()=>select(p.id);tag.append(el('span','',p.name));tags.set(p.id,tag);$('stage').append(tag);}tag.title=p.name+': '+doing(p);tag.classList.toggle('out',p.status==='out');tag.classList.toggle('else',!!p.outside);tag.firstChild.textContent=p.name+(p.status==='out'?' · '+backAt(outOf(p.provider)||{}):'');}
@@ -195,7 +206,7 @@ async function boot(){
       const data=await get('/api/state'),now=JSON.stringify(data)+Math.floor(Date.now()/60e3);
       if(now!==was||failure){was=now;failure='';model={projects:data.state.projects,chats:data.state.chats||[],vaults:data.state.vaults||[],running:data.running||{},look:data.state.look,tasks:data.state.tasks.map(t=>data.running?.[t.id]?{...t,...data.running[t.id],asks:(data.asks||[]).filter(a=>a.task===t.id)}:t)};render();}
     };
-    const poll=async()=>{try{await load();}catch{failure='BlockDevStudio is not responding. Check that it is still running.';render();}setTimeout(poll,1000);};await poll();
+    reload=load;const poll=async()=>{try{await load();}catch{failure='BlockDevStudio is not responding. Check that it is still running.';render();}setTimeout(poll,1000);};await poll();
     // On Windows the app reports whether the keyboard or mouse was used lately. Elsewhere, use of this page counts.
     let touched=Date.now();for(const e of ['pointermove','keydown','pointerdown'])addEventListener(e,()=>touched=Date.now(),{passive:true});
     const look=async()=>{let now=Date.now()-touched<300e3;try{const p=await get('/api/presence');if(p.known)now=p.active;}catch{}if(now!==you){you=now;render();}setTimeout(look,5000);};look();
@@ -205,6 +216,7 @@ async function boot(){
   }
   const view=$('stage').parentElement;view.scrollLeft=(view.scrollWidth-view.clientWidth)/2; // On a phone, start at the office.
   // The page grows while the building and the limits load, so stay at the asked section until you move.
+  if(location.hash==='#arrange')arrange.open(true);
   if(location.hash==='#usage'){const at=$('usage'),stay=new ResizeObserver(()=>at.scrollIntoView()),stop=()=>stay.disconnect();stay.observe(document.body);at.scrollIntoView();for(const e of ['wheel','pointerdown','keydown'])addEventListener(e,stop,{once:true,passive:true});setTimeout(stop,20000);}
   if(location.hash.length>1&&(chatOf(location.hash.slice(1))||model.tasks.some(t=>t.id===location.hash.slice(1))))select(location.hash.slice(1));
   setInterval(times,1000);requestAnimationFrame(frame);

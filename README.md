@@ -102,6 +102,7 @@ Every page has a light and a dark mode. It follows your computer until you choos
 - **Characters**: change the manager (name, skin, hair, beard, glasses, hat, outfit, colors, desk and chair), the secretary, the janitor, and each agent's color and head.
 - **Your own designs**: describe a room style or a sky, and Claude, Codex or a local model draws it. A design is only a name, colors and rectangles. You see it before you keep it.
 - **Room labels**: every room has a standard name until you type your own, for the whole building or for one project. Clear the box to go back.
+- **Arrange rooms** (on the building page): drag rooms where you want them, give a room a floor of its own, swap project wings, and switch rooms off. Work of a room that is off happens in another room. Your office always stays on, because agents wait there for answers.
 - **Building style**: seven room styles for each project and your office, four layouts per project, project order, and the sky outside.
 
 ## When a task fails
@@ -122,7 +123,7 @@ Both can take tasks that read a project and report back. They cannot change file
 Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is one building:
 
 - **Secretary and janitor**: click one to talk. See below.
-- **Shared rooms in the center**: a chat room, a vault, a studio meeting room, a 3D workshop, an art room, a sound room, a screening room and a Shipping room around your office. Agents go to the workshop, art, sound or screening room when they read or write that kind of file, and to Shipping when a command pushes or opens a pull request. Click a room with an underlined name to open its page. The file room in a project's wing opens that project in the Studio. Nothing sends agents to the vault or studio meeting room yet.
+- **Shared rooms in the center**: a chat room, a vault, a studio meeting room, a 3D workshop, an art room, a sound room, a screening room and a Shipping room around your office. Agents go to the workshop, art, sound or screening room when they read or write that kind of file, and to Shipping when a command pushes or opens a pull request. Click a room with an underlined name to open its page. The file room in a project's wing opens that project in the Studio. Work, Meeting, Break, the studio meeting room and your office open a workspace on the page: who is there, what they do, what is next, and buttons for the next step. Nothing sends agents to the vault or studio meeting room yet.
 - **Your office and waiting area** in the middle. An agent that asks you a question or fails sits here. Click it to open its chat bubble: pick an answer card or write your own, and the agent carries on. A failed agent offers **Try again** or **Dismiss**, and leaves after a day.
 - **A wing per project** on either side, with a file room (reading), a work room (thinking, writing, running commands), a meeting room (questions and talking to subagents; queued tasks are notes on its board) and a break room (finished in the last ten minutes).
 - **Subagents** are smaller versions of their main agent and walk back to it to report. Claude tasks started here currently have no access to subagents, so expect them only from Codex.
