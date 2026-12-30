@@ -1,7 +1,7 @@
 // The same menu on every page, with the light and dark switch.
 {
-const bar=document.querySelector('.top-nav'),pages=[['/','BlockDevStudio'],['/live','Building'],['/chats','Chat room'],['/builds','Test builds'],['/vault','Vaults'],['/studio','Studio'],['/toolbox','Toolbox'],['/more','Get more'],['/settings','Settings'],['/guide','Guide']],here=location.pathname==='/setup'?'/settings':location.pathname,root=document.documentElement;
-const helps={'/':'start-task','/live':'building','/chats':'chat','/builds':'builds','/vault':'vaults','/studio':'studio','/toolbox':'add-ons','/more':'find-more'};
+const bar=document.querySelector('.top-nav'),pages=[['/','BlockDevStudio'],['/live','Building'],['/chats','Chat room'],['/godot','Run and test'],['/builds','Test builds'],['/vault','Vaults'],['/studio','Studio'],['/toolbox','Toolbox'],['/more','Get more'],['/settings','Settings'],['/guide','Guide']],here=location.pathname==='/setup'?'/settings':location.pathname,root=document.documentElement;
+const helps={'/':'start-task','/live':'building','/chats':'chat','/godot':'run-game','/builds':'builds','/vault':'vaults','/studio':'studio','/toolbox':'add-ons','/more':'find-more'};
 const isDark=()=>root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;
 // Shows a theme at once and saves it. Settings uses this too.
 window.setTheme=async theme=>{if(theme==='system')delete root.dataset.theme;else root.dataset.theme=theme;dispatchEvent(new Event('themechange'));const {token}=await (await fetch('/api/bootstrap')).json(),r=await fetch('/api/settings',{method:'POST',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:JSON.stringify({theme})});if(!r.ok)throw Error('The choice could not be saved.');};

@@ -15,6 +15,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Home | Give an agent a task, answer its questions, look through its changes, see usage left |
 | Building | Everyone at work, as pixel characters in rooms per project. Includes Claude Code, Codex and Copilot running outside the app |
 | Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
+| Run and test | Play a Godot project from this computer, run its own tests or some of them, export it, and hand an error to an agent |
 | Test builds | Builds from the shared `playtest` branch: checks, play, save to a synced folder, one pull request when a build works |
 | Vaults | Pictures, videos, sounds and notes from Obsidian vaults, read-only |
 | Studio | View and compare 3D models, images, audio and video. Make models with Meshy, with the cost shown first |
@@ -52,6 +53,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Making a brand new `playtest` branch from the app on the real GitHub.
 - Saving a build with the button on the page, and syncing it to a second computer.
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
+- The Run and test page on Windows. It was tried with Godot 4.8 on Linux and a small test project: play, tests, a real export, and a fix by a stand-in agent.
 - Opening Godot from the app, and making a real Meshy model.
 
 ## What agents cannot do from the app yet
@@ -74,4 +76,6 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - GitHub answers 415 if a build artifact is downloaded with the header that release files need.
 - Claude Code reports its limits only while it works.
 - Windows keeps an old modified date on a file while a program holds it open and writes to it, as Codex does with its sessions. Use the times inside the file.
+- Godot prints errors on a separate stream from normal text, so in the console an error can appear a moment away from the line before it.
+- A Windows program started hidden keeps its first window hidden too, so `godot.mjs` starts the game itself without that option.
 - Pull request 10 holds older work that conflicts with `main`. Do not merge it.

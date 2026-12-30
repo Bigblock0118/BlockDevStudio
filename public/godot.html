@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Run and test</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="live.css"><link rel="stylesheet" href="nav.css"><link rel="stylesheet" href="builds.css"><link rel="stylesheet" href="godot.css"></head>
+<body><nav id="back" class="top-nav"></nav><header><h1>Run and test</h1></header>
+<p id="notice" role="alert" hidden></p>
+<main><div id="projects" class="row-chips" role="group" aria-label="Project"></div>
+<p id="status" class="note" role="status"></p>
+<div id="work" hidden><div id="start">
+<article class="box"><h2>Play</h2><p id="version" class="note"></p><div class="do"><button id="play" class="go" type="button">Play the game</button></div></article>
+<article class="box" id="tests"><h2>Tests</h2><p id="no-tests" class="note" hidden>No tests were found. The app looks in the tests folder for files that end in _test or _check.</p><ul id="test-list"></ul><div class="do"><button id="run-tests" type="button">Run the ticked tests</button></div>
+<details id="groups" hidden><summary>Run only some checks</summary><label>Find a group<input id="g-find" type="search"></label><div id="g-list"></div><p id="g-more" class="note"></p><div class="do"><button id="run-groups" type="button">Run these groups</button></div></details></article>
+<article class="box" id="exports"><h2>Export</h2><p id="no-exports" class="note" hidden>This project has no exports yet. In Godot, open Project, then Export, and add one.</p><p id="templates" class="mark problem" hidden>Godot’s export files for this version were not found. In Godot, open Editor, then Manage Export Templates, and download them.</p><div id="export-list" class="do"></div><label id="debug-row" class="tick"><input id="debug" type="checkbox">Debug version, which shows more about errors</label></article>
+</div><div id="result">
+<article class="box" id="run" hidden><div class="b-head"><h2 id="r-name"></h2><span id="r-state" class="st" role="status"></span><button id="stop" type="button">Stop</button></div><p id="r-about" class="note"></p><ul id="steps"></ul><div id="r-do" class="do"></div></article>
+<article class="box" id="problems" hidden><div class="b-head"><h2 id="p-name">Problems</h2><label id="who-row">Agent<select id="who"></select></label></div><p id="p-note" class="note"></p><div id="p-list"></div><details id="warnings" hidden><summary></summary><div></div></details></article>
+<article class="box" id="console-box" hidden><div class="b-head"><h2>Console</h2><label>Show only lines with<input id="filter" type="search"></label></div><div id="console" tabindex="0" role="log" aria-live="off" aria-label="What Godot printed"></div></article>
+<p id="nothing" class="note">Start something, and what Godot prints shows up here with every error.</p>
+</div></div></main>
+<script src="nav.js"></script><script src="godot.js"></script></body></html>
