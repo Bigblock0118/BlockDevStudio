@@ -14,6 +14,19 @@ export function isToolRequest(url){
 }
 // A website tool stays on its own site. Its other links open in the normal browser.
 export function sameSite(url,home){try{return new URL(url).origin===new URL(home).origin;}catch{return false;}}
+// Where the window opens: where it was last time if that is still on a screen, otherwise most of the main screen, so a widescreen is used from the start.
+// areas: the free part of each screen, the main one first.
+export const placeKept=(now,came,asked)=>Object.fromEntries(['x','y','width','height'].map(k=>[k,came&&now[k]===came[k]&&Number.isInteger(asked?.[k])?asked[k]:now[k]]));
+export function windowPlace(saved,areas){
+  const whole=v=>Number.isInteger(v)&&Math.abs(v)<1e5,area=areas[0],fit=(v,min,max)=>Math.max(min,Math.min(v,max));
+  if(saved&&['x','y','width','height'].every(k=>whole(saved[k]))){
+    // Enough of the title bar has to be in reach to move the window.
+    const on=areas.find(a=>Math.min(saved.x+saved.width,a.x+a.width)-Math.max(saved.x,a.x)>=200&&saved.y>=a.y-10&&saved.y<a.y+a.height-60);
+    if(on)return {x:saved.x,y:saved.y,width:fit(saved.width,420,on.width),height:fit(saved.height,500,on.height),maximized:saved.maximized===true};
+  }
+  const size=(all,least)=>Math.min(all,Math.max(least,Math.round(all*.9)));
+  return {width:size(area.width,1440),height:size(area.height,940),maximized:saved?.maximized===true};
+}
 export const hasState=dir=>existsSync(path.join(dir,'state.json'));
 // Copies projects and tasks from an older folder. Never changes the old one or replaces newer data.
 // Only an installer that the server fetched into its own updates folder may be started.

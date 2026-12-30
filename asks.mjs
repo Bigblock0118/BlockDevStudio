@@ -7,7 +7,7 @@ export function parseAsk(reply){
   let v;try{v=JSON.parse(m[1]);}catch{return null;}
   const question=line(v?.question,1000);if(!question)return null;
   const options=(Array.isArray(v.options)?v.options:[]).map(o=>typeof o==='string'?{label:line(o,120),detail:''}:{label:line(o?.label,120),detail:line(o?.detail,300)}).filter(o=>o.label).slice(0,4);
-  return {question,options,context:reply.slice(0,m.index).trim().slice(-6000)};
+  const to=line(v.to,60);return {question,options,...(to?{to}:{}),context:reply.slice(0,m.index).trim().slice(-6000)};
 }
 // OpenCode and Goose name their conversations in their own way.
 export const isSession=id=>typeof id==='string'&&/^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|ses_[0-9a-z]{10,40}|\d{8}_\d{1,6})$/i.test(id);

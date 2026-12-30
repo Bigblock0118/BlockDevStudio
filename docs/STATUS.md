@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, and `README.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: December 30, 2026, for version 0.7.0._
+_Last updated: December 30, 2026, for version 0.8.0._
 
 ## What it is
 
@@ -15,9 +15,11 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Home | Give an agent a task, have its change checked, fixed and tested by itself, answer its questions, look through its changes, see usage left |
 | Board | Cards for you, your team and your agents, who is online, and a warning when work overlaps. Shared through the studio vault |
 | Building | Everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Every other page opens on top of it in tabs, from its room or from the shelf of tools above the building, which also opens programs on this computer. The Research room has a screen each for Steam, YouTube and TikTok. Includes Claude Code, Codex, Copilot, Gemini, Grok Build and Cursor running outside the app |
+| Team | An employment chart of the agents: who reports to whom, what work and which projects each is for. A supervisor splits goals into jobs, hands them out, sets the order and time, follows up, and advises who should do what with the least paid usage. A switch lets posted tasks and plans start by themselves, and agents ask each other. Rules say when local models may use this PC |
 | Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
 | Run and test | Play a Godot project from this computer, run its own tests or some of them, export it, and hand an error to an agent |
 | Test builds | Builds from the shared `playtest` branch: checks, a playtest report per person, save to a synced folder, take an update out or go back to an earlier build, one pull request when a build works |
+| Pull requests | Open pull requests per project with their state. Claude, Codex, Copilot or Grok repairs conflicts and failed checks, looks a pull request over and merges it, on a press or by itself |
 | Vaults | Pictures, videos, sounds and notes from Obsidian vaults, read-only |
 | Studio | View and compare 3D models, images, audio and video. Review library files: approval, license, source and import checks. Make images, sound effects, video and 3D models, with the cost or what it uses shown first |
 | Toolbox, Game tools | Open Blockbench, Pixelorama and other website tools inside the window, with their files saved in the library. Open, install or add programs. Connect agents to Graphify |
@@ -37,15 +39,21 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Every project linked to GitHub gets a `playtest` branch.
 - Playtest reports are one file per person per build in the studio vault, so synced computers never write the same file. `state.me` (`id`, `name`) says who uses this computer.
 - Going back never rewrites the test branch: it adds a version on top, and keeps what came from `main`.
+- Work starts by itself only after the person switches it on once, on the Team page. It then follows the same permissions, stop points and limits as a click. Changes to a project, and changes to the chart, still wait for a person.
+- The supervisor puts quality first, then saves paid usage by giving short, clear work to free local models.
+- Local models that start by themselves follow the person's rules for this PC. One the person starts runs at once.
+- Only board cards that nobody else wrote on reach the supervisor by themselves, because text from others could steer an agent.
 - The building is the main hub: the desktop app starts there once there is a project (a setting can change that), and most tools and resources are reachable without leaving it.
 - Rooms in the building can be switched off and arranged freely. The manager's office stays on, because questions from agents arrive there.
 - Playable builds are shared through a synced folder with a section per game.
 - The janitor only cleans up and organizes. It gets no other abilities.
 - The task board and online status are plain files in the studio vault, so they are free to share. Each computer writes only its own file, so two people never cause a sync conflict. A project that is not shared keeps its board on this computer.
+- From 1700 pixels wide, a page uses the whole window and puts its parts side by side. Text keeps a readable line length.
 - Every page has light and dark mode and clear settings, and every feature has short steps in the Guide.
 - Files that agents or tools make are saved in the organized library, where other agents can find them.
 - Agents put only approved library files into a game, unless that is turned off in Settings. An approval counts for one exact file.
-- A person chooses per agent what may be posted on GitHub: never, ask first, or by itself. Merging and the main branch stay with people.
+- A person chooses per agent what may be posted on GitHub: never, ask first, or by itself. Repairing and merging pull requests are on that list too. An agent starts on them by itself only in projects where that is switched on.
+- A merge that raises the version, changes files that can run things or steer agents, had no checks, or comes from a fork waits for a person even when the agent may merge by itself. Only the version one can be allowed ahead, per project. Agents never push to a main branch.
 - This should become the place where nearly all of the studio's work happens, so agents need their full abilities here, within limits a person sets.
 - A change can go from builder to reviewer to tests by itself. Adding it to the project always waits for a person, and so do its tests unless the person chose otherwise for that task.
 - Nothing pays for usage by itself. Paid routes and credits need a person's yes each time.
@@ -59,6 +67,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Not tested yet
 
+- Repairing and merging pull requests on the real GitHub with a real agent. Only reading the list was tried there. Conflicts, repairs and merges were tried with real Git and a stand-in for GitHub and the agent.
 - Ollama on a real second computer, its firewall steps, and downloading a model onto it. Only a stand-in was used, on one computer.
 - A full update from one installed version to the next through the button.
 - Gemini and Copilot looking at a picture you added, with a real account.
@@ -71,6 +80,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
 - File reviews with real art in a real Godot project, and reviews synced between two computers. If two people review the same file at once, the sync tool keeps both notes and the app reads only the first.
 - **Fix this error** on the Run and test page with a real agent. Play, tests, a found error and an export work with Godot 4.8 on Windows.
+- Pausing a local model when a person really comes back to the PC; it was tried on Windows with a pretend idle time. The supervisor, its plans and the rules for local models were tried there with qwen3.5:9b.
 - The board between two real computers through Syncthing, and its pull request check on the real GitHub. Two copies sharing one folder on one computer work.
 - Pixelorama, AudioMass and BeepBox inside the window, installs through winget, and the real Windows file window for choosing a program. Blockbench and jsfxr open on Windows, and a jsfxr sound was saved into the library.
 - Connecting an agent to Graphify and signing in. The lines were tried with the real Claude Code and Copilot programs, without a sign-in; Gemini’s follows its documentation.
@@ -83,6 +93,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Goose, OpenCode, Qwen Code and Aider: web pages, added files and shared notes with a real model. Reading, changing files, a yes and a no to a command, answering a question and stopping were tried on Windows with qwen3.5:9b.
 - A real ComfyUI. Only a stand-in was used.
 - Playing a TikTok video on the Research page. On a real PC the player only showed TikTok’s own cover, as it does on TikTok’s site there. Steam and YouTube work with the real sites, except that finding a channel by its @ address was added after that.
+- The window size and place on a screen that stands upright. Two other screens work on Windows.
 - Opening Godot from the app, and making a real Meshy model.
 
 ## What agents cannot do from the app yet
@@ -138,7 +149,13 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Only one instance may use a data folder. `storage.mjs` takes over a leftover `instance.lock` only when its process is gone or its port refuses connections. A blocked connection (a firewall, a sandbox) does not count as closed.
 - Godot prints errors on a separate stream from normal text, so in the console an error can appear a moment away from the line before it.
 - A Windows program started hidden keeps its first window hidden too, so `godot.mjs` starts the game itself without that option.
+- Work that starts by itself goes through `dispatch.mjs`. A task it starts has `auto`, and only those pause for the person. `hold` keeps a queued task back, and `wait` says why it has not started.
+- A task whose question went to a colleague has the status `waiting` with `ask.helper`. It does not need the person, so check for that wherever `waiting` means “needs you”.
+- Only games that take over a third of the graphics card's memory are noticed, and only on NVIDIA cards.
 - A new page needs a name in `NAMES` in `public/panel.js`, or its links leave the building; a test compares it with the menu. Use `goTo(address)` from `nav.js` instead of `location.href`, listen for `hashchange` when the address can name something, and for `panelshow` when the page picks up something left for it (it stays loaded behind the building).
+- The page width is `--page` in `theme.css`, never a fixed number; a test checks it. Each page's widescreen rules stand at the end of its own CSS file, in `@media(min-width:1700px)`. Windows scaling counts: a 2560 pixel screen at 150% is 1707 wide.
 - Pages may be framed only by the app itself (`frame-ancestors 'self'`). Everything else stays `'none'`.
 - A new room in the building needs an entry in `office.js` (drawing, seats, what replaces it when it is off) and in `ROOMS` in `setup.mjs`. A test fails when the two lists differ. Saved arrangements pick up new rooms by themselves.
+- A pull request's `mergeable_state` is `clean` only when GitHub's own rules are met. An owner's sign-in can merge past those rules through the API, so `pulls.mjs` refuses every other state.
+- GitHub works out `mergeable` a moment after a change and says null until then.
 - Pull request 10 holds older work that conflicts with `main`. Do not merge it.

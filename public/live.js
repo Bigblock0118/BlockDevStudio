@@ -10,7 +10,7 @@ const clock=ms=>{const s=Math.max(0,Math.floor(ms/1000)),m=Math.floor(s/60);retu
 // Work on a picture, model, sound or video happens in the room made for it.
 const roomFor=a=>{const m=['read','write'].includes(a?.kind)&&/\.(\w+)$/.exec(a.detail||'');return m&&(({glb:'model',gltf:'model',fbx:'model',obj:'model',blend:'model',bbmodel:'model',mp4:'film',webm:'film',mov:'film',ogv:'film',mp3:'sound',wav:'sound',ogg:'sound',flac:'sound',m4a:'sound'})[m[1].toLowerCase()]||(/^(png|jpe?g|gif|webp|svg|bmp|aseprite|kra|psd)$/i.test(m[1])?'art':''))||undefined;};
 // Rooms that open a page.
-const doors={vault:'/vault',research:'/research',board:'/board',test:'/godot',tools:'/tools',chat:'/chats',pr:'/builds',model:'/studio#kind=model',art:'/studio#kind=picture',sound:'/studio#kind=sound',film:'/studio#kind=video'},ownDoor=s=>s.room==='files'&&s.project?'/studio#from='+encodeURIComponent('project/'+s.project):doors[s.room];
+const doors={vault:'/vault',research:'/research',board:'/board',test:'/godot',tools:'/tools',chat:'/chats',pr:'/pulls',model:'/studio#kind=model',art:'/studio#kind=picture',sound:'/studio#kind=sound',film:'/studio#kind=video'},ownDoor=s=>s.room==='files'&&s.project?'/studio#from='+encodeURIComponent('project/'+s.project):doors[s.room];
 // Every other room opens its workspace here. Open floors have nothing in them.
 const deskOf=s=>s.key==='wait'||s.key==='you'?'office':s.room==='studio'||s.project&&s.room!=='files'?s.room:'';
 // Tasks as people: running and waiting ones, plus those that ended a moment ago.
@@ -21,13 +21,13 @@ function people(tasks){
   const stuck=new Set(); // The last task each agent failed while out of usage stays in view until it resets.
   const isStuck=t=>{if(t.status!=='failed'||t.dismissed||!outOf(t.provider)||stuck.has(t.provider)||Date.now()-Date.parse(t.finishedAt)>864e5)return false;stuck.add(t.provider);return true;};
   return tasks.map(t=>[t,isStuck(t)]).filter(([t,out])=>out||['running','cancelling','waiting','answered','review'].includes(t.status)||t.finishedAt&&!t.dismissed&&Date.now()-Date.parse(t.finishedAt)<(t.status==='failed'?864e5:RECENT)).map(([t,out])=>({
-    id:t.id,task:t,provider:t.provider,floor:floorOf(t),name:names[t.provider]||t.provider,kind:t.activity?.kind||'think',room:roomFor(t.activity),
-    status:out?'out':t.asks?.length?'waiting':t.status==='review'&&passing(t)?'done':['waiting','review'].includes(t.status)?'waiting':t.status==='failed'?'failed':['running','cancelling'].includes(t.status)?'running':'done',
+    id:t.id,task:t,provider:t.provider,floor:floorOf(t),name:names[t.provider]||t.provider,kind:t.ask?.helper?'talk':t.activity?.kind||'think',room:roomFor(t.activity),
+    status:out?'out':t.asks?.length?'waiting':t.ask?.helper?'running':t.status==='review'&&passing(t)?'done':['waiting','review'].includes(t.status)?'waiting':t.status==='failed'?'failed':['running','cancelling'].includes(t.status)?'running':'done',
     crew:(t.crew||[]).map(s=>({id:t.id+'/'+s.id,parent:t.id,provider:t.provider,floor:floorOf(t),name:s.name,status:'running',kind:s.kind,room:roomFor(s),detail:s.detail,reporting:s.state==='reporting'}))}));
 }
 // Chats show up as people while they answer. The secretary and janitor have their own places.
 const STAFF={secretary:'Secretary',janitor:'Janitor'},staffName=r=>model.look?.people?.[r]?.name||STAFF[r];
-const chatters=()=>(model.chats||[]).filter(c=>c.role==='chat'&&(['running','queued','failed'].includes(c.status)||c.status==='idle'&&Date.now()-Date.parse(c.updatedAt)<RECENT)).map(c=>({id:c.id,chat:c,task:{...c,activity:model.running?.[c.id]?.activity||null,startedAt:null,usage:c.usage},provider:c.provider,floor:c.place?.project&&model.projects.some(p=>p.id===c.place.project)?c.place.project:NO_PROJECT,name:names[c.provider]||c.provider,kind:model.running?.[c.id]?.activity?.kind||'think',status:c.status==='failed'?'failed':['running','queued'].includes(c.status)?'running':'done',crew:[]}));
+const chatters=()=>(model.chats||[]).filter(c=>['chat','supervisor'].includes(c.role)&&(['running','queued','failed'].includes(c.status)||c.status==='idle'&&Date.now()-Date.parse(c.updatedAt)<RECENT)).map(c=>({id:c.id,chat:c,task:{...c,activity:model.running?.[c.id]?.activity||null,startedAt:null,usage:c.usage},provider:c.provider,floor:c.place?.project&&model.projects.some(p=>p.id===c.place.project)?c.place.project:NO_PROJECT,name:c.role==='supervisor'?'Supervisor':names[c.provider]||c.provider,kind:model.running?.[c.id]?.activity?.kind||'think',status:c.status==='failed'?'failed':['running','queued'].includes(c.status)?'running':'done',crew:[]}));
 // Agents in their own windows, outside this app. They are shown, not controlled from here.
 const ELSE='else',steps={read:'Reading',run:'Running a command',write:'Changing files',think:'Thinking',talk:'Working with its subagents',pr:'Pushing or opening a pull request'};
 const outsiders=()=>others.map(o=>{const floor=model.projects.some(p=>p.id===o.projectId)?o.projectId:NO_PROJECT;return {id:'out-'+o.id,outside:o,provider:o.provider,floor,list:floor===NO_PROJECT?ELSE:floor,name:names[o.provider]||o.provider,kind:o.kind,room:roomFor(o),
@@ -38,9 +38,10 @@ function outsideDoing(p){
   const now=o.status==='waiting'?'Has a question for you in its own window':o.status==='idle'?'Finished its turn '+ago(o.at)+' ago':o.status==='quiet'?'Quiet for '+ago(o.at):(steps[o.kind]||'Working')+(o.kind==='talk'||!o.detail?'':' '+o.detail);
   return now+' · '+o.folder+(o.branch?' · branch '+o.branch:'');
 }
-const chatOf=id=>STAFF[id]?{role:id,id:Chat.latest(model.chats||[],id)}:(model.chats||[]).some(c=>c.id===id)?{role:'chat',id}:null;
+const chatOf=id=>STAFF[id]?{role:id,id:Chat.latest(model.chats||[],id)}:(model.chats||[]).some(c=>c.id===id)?{role:model.chats.find(c=>c.id===id).role,id}:null;
 function doing(p){
   if(p.outside)return outsideDoing(p);
+  if(p.chat?.role==='supervisor')return ({running:'Planning the work',queued:'Waits for its turn',failed:'Could not answer',idle:'Planned the work'})[p.chat.status];
   if(p.chat)return ({running:'Answering you in the chat room',queued:'Waits for its turn',failed:'Could not answer',idle:'Answered you'})[p.chat.status];
   if(p.reporting)return 'Reporting back';
   if(p.status==='out')return 'Out of usage, '+backAt(outOf(p.provider)||{});
@@ -48,6 +49,7 @@ function doing(p){
   if(!p.parent&&!p.outside&&passing(p.task)&&p.task.status==='review')return p.task.flow.state==='test'?'Its tests are running':'Its change is being checked';
   if(p.task?.status==='review'&&!p.parent)return 'Has a change for you to look at';
   if(!p.parent&&p.task.asks?.length)return 'Wants to '+p.task.asks[0].what;
+  if(p.task?.ask?.helper)return 'Asks '+p.task.ask.who+': '+p.task.ask.question;
   if(p.status==='waiting')return 'Asks: '+(p.task.ask?.question||'needs your answer');
   if(p.status==='failed')return 'Stopped with an error';
   if(p.task?.status==='answered')return 'Has your answer, starts next';
@@ -127,7 +129,7 @@ function render(){
   if(main.some(p=>(p.list||p.floor)===NO_PROJECT)||model.tasks.some(t=>!t.projectId&&t.status==='queued'))floors.push({id:NO_PROJECT,name:Office.labelOf('chat',model.look),queued:model.tasks.filter(t=>!t.projectId&&t.status==='queued').length});
   if(main.some(p=>p.list===ELSE))floors.push({id:ELSE,name:'Other folders',queued:0,note:'These agents work in folders that are not in your projects. Add the folder in Settings and they move to its wing.'});
   building.desk=(model.chats||[]).some(c=>c.role==='secretary'&&c.status==='running');
-  building.update(wings,everyone,!!you,model.look||{});const plan=building.signs();$('stage').style.aspectRatio=plan.ratio;$('stage').hidden=$('empty-note').hidden=false;$('empty-note').hidden=!!wings.length;
+  building.update(wings,everyone,!!you,model.look||{});const plan=building.signs();$('stage').style.aspectRatio=plan.ratio;document.body.style.setProperty('--shape',plan.ratio);$('stage').hidden=$('empty-note').hidden=false;$('empty-note').hidden=!!wings.length;
   for(const [k,s] of signs)if(!plan.signs.some(x=>x.key===k)){s.door?.remove();s.remove();signs.delete(k);}
   for(const s of plan.signs){
     let x=signs.get(s.key);if(!x){

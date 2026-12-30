@@ -10,3 +10,4 @@
 .c-design{display:block;width:100%;margin:8px 0;border-radius:8px;image-rendering:pixelated}
 
 .chat .go{border-color:var(--go)}
+.c-note summary{cursor:pointer;min-height:36px;display:flex;align-items:center;justify-content:center;text-decoration:underline}.c-note[open] p{margin:0;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere}

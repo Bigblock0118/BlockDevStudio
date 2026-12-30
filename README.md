@@ -12,6 +12,8 @@ A standalone local-first dashboard for development agents, separate from Stone a
 
 The desktop app is the same hub in its own window. It starts the local server itself and stops it, with any running agent, when you close it. The first start offers to copy your projects and tasks from an older BlockDevStudio folder; the old copy is not changed. Its data is then kept in `%APPDATA%\BlockDevStudio\data`.
 
+The window first opens over most of your screen and later where and how you closed it. On a widescreen (1700 pixels or wider, after Windows scaling) every page uses the full width: the building fits the height of the window with your agents, limits and tokens beside it, the home page shows the task form, tasks and projects side by side, and the console stands beside the test results.
+
 While you are elsewhere, Windows shows a notification when an agent needs you, when a task fails or finishes, and when a chat has an answer. Press one to open it. Settings, General switches each kind on or off and sends a test.
 
 ## Search
@@ -84,7 +86,7 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 - **Connectors**: searches the public MCP registry when you press Search, and sends only your words. Anyone can list a connector there, so check the maker. A line to paste appears only when the address is plain and needs no key.
 - **Models**: downloads a model into Ollama on this computer after you confirm. Cloud models are refused.
 
-**Posting on GitHub.** An agent never gets GitHub access. It ends its answer with what it wants to post, and the app posts it with your GitHub CLI sign-in, or asks first. **Settings, Roles and permissions** has a choice for each agent and kind: never, ask me (the standard), or by itself. Kinds are its change on a branch of its own (`agents/...`), a pull request, its change merged into the shared test branch, a comment, and a new issue. Only agents that can change files have the first three. A change that touches files which run things or steer agents, holds something like a key, or is too long to check always waits for you. Mentions are switched off, and each text says which agent wrote it. Merging a pull request, pushing to the main branch, force-pushing and deleting are not possible from here.
+**Posting on GitHub.** An agent never gets GitHub access. It ends its answer with what it wants to post, and the app posts it with your GitHub CLI sign-in, or asks first. **Settings, Roles and permissions** has a choice for each agent and kind: never, ask me (the standard), or by itself. Kinds are its change on a branch of its own (`agents/...`), a pull request, its change merged into the shared test branch, a comment, and a new issue. Only agents that can change files have the first three. A change that touches files which run things or steer agents, holds something like a key, or is too long to check always waits for you. Mentions are switched off, and each text says which agent wrote it. Pushing to the main branch, force-pushing and deleting are not possible from here. Repairing and merging pull requests are two more choices in the same table, and are started from the **Pull requests** page.
 
 **What Claude may do while it works.** Settings, Roles and permissions has a choice for each kind of step: never, ask me, or by itself. Ask me is the standard, except for subagents.
 - **Commands and tests**: only in a task that may change files, in its own copy. They run as you, without a sandbox. Commands that reach outside the copy, install something or are hard to undo always ask. That list catches the usual ones, not everything.
@@ -218,6 +220,17 @@ All three are conversations with Claude, Codex or a local model, and they share 
 
 Suggestions are cards. The app checks each one against that role's fixed list, drops anything else, and runs it only after your click. The janitor's bin is a hidden `.blockdev-bin` folder in the same place; empty it yourself when you are sure.
 
+## Team page
+
+An employment chart, a supervisor, and a switch that lets work start by itself (http://127.0.0.1:4317/team). The Guide has the steps.
+
+- **Who does what**: each position has an agent or model, someone it reports to, the kinds of work it is for, and its projects. **Suggest a chart** fills in a first version from the agents you have.
+- **Supervisor**: tell it what should get done. It splits the goal into jobs, picks who does each, and sets the order and time. It also advises who should do what for which project, with quality first and free local models where they are good enough. You start a plan or change the chart with a click.
+- **Work starts by itself** is off until you switch it on. Then posted tasks and started plans begin when their agent is free, and an agent with a question asks a colleague before it asks you. Permissions, stop points and usage limits still apply, and changes to a project still wait for you.
+- **Local models on this PC**: work that starts by itself can wait until you are away, for set hours, or for a game to stop using the graphics card. A local model you start yourself runs at once.
+
+Limits: plans do not repeat on a schedule yet. Only NVIDIA cards are read, and only programs that take over a third of the card's memory are noticed. This was tested with stand-in programs, not with real models or on Windows.
+
 ## Vaults page
 
 Open **Vaults**, or http://127.0.0.1:4317/vault, to browse the pictures, videos, notes and sounds in an Obsidian vault or any folder. Search, filter by type or folder, and open notes with working links. Hidden folders are left out, nothing is written, pictures from the web are not loaded, and canvases and bases are not shown.
@@ -226,6 +239,15 @@ Open **Vaults**, or http://127.0.0.1:4317/vault, to browse the pictures, videos,
 A new studio vault starts with `Everyone/Rules for shared files.md`: where things go, how to name them, and what never belongs there. Every agent that gets notes gets this page. Edit it as you like; the app never replaces it.
 
 Notes in a folder named `Reference` are for people, and ones in `Archive` are out of date: the app hands neither to agents. One vault can be the studio vault, shared by several projects. It has an `Everyone` folder and a folder per project under `Projects`. Choose the projects that share it on the Vaults page. A task or a project chat is then given the notes in `Everyone` and in its own project's folder, up to about 40,000 characters, with the most related notes first. The task shows which notes it was given. This decides what an agent is handed; it does not stop a read-only agent from opening other files on the computer. A finished answer can be kept as a new note, and existing notes are never replaced.
+
+## Pull requests page
+Lists the open pull requests of a project (the 30 oldest) with their state: ready, conflicts, checks failed, checks running, draft, or not allowed yet. Claude looks after them unless you choose Codex, Copilot or Grok.
+
+- **Repair.** The agent works in a separate copy of the pull request's branch. For conflicts, the newest main version is merged into that copy first and the agent solves what clashes. For failed checks it gets the end of what each one printed. The repair is added to the branch with a normal push, never a forced one. It is not sent while conflicts are left, or when someone changed the pull request in the meantime.
+- **Merge.** The agent first looks the pull request over in a copy it only reads. Only a clear "looks good" leads to a merge, and only of exactly the version it looked at. Every check must have passed and GitHub must allow it. The app never goes around a branch rule, also when your sign-in could.
+- **Never, Ask me, By itself.** Both have this choice per agent in **Settings, Roles and permissions**, with **Ask me** as the standard.
+- **Let it start by itself.** Off at first, per project. While the app is open it looks every five minutes. Each version is looked over once and repaired at most twice in a row. After that it is your turn.
+- **Always yours.** Pull requests that raise the version number (which can publish a release, as it does for this repository), change files that can run things or steer agents, change too many files to check, or had no checks wait for your press. You can allow the version ones per project. Agents leave alone what comes from a fork, a shared test build, a draft, and anything marked "do not merge" or "on hold".
 
 ## Test builds page
 Watches a shared test branch (`playtest` unless changed) of a project hosted on GitHub. It lists each tested version, its updates and who added them, its check results and its download. Reading uses the official GitHub CLI (`gh`) with its own sign-in.

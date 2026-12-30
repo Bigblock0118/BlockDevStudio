@@ -11,11 +11,11 @@ import {choices,setControl} from '../controls.mjs';
 
 const block=(...list)=>'All done.\n```github\n'+JSON.stringify(list)+'\n```';
 test('an agent is offered only what it may post, and asking first is the standard',async()=>{
-  assert.equal(levelOf({},'codex','pr'),'ask');const offered=await choices(async()=>[]);assert.deepEqual(offered.ollama.posts,[]);assert.deepEqual(offered.copilot.posts,offered.codex.posts);
+  assert.equal(levelOf({},'codex','pr'),'ask');const offered=await choices(async()=>[]);assert.deepEqual(offered.ollama.posts,[]);assert.deepEqual(offered.copilot.posts,offered.codex.posts);assert.equal(levelOf({},'claude','merge'),'ask');assert.ok(offered.claude.posts.includes('merge')&&!offered.gemini.posts.includes('merge'));assert.doesNotMatch(postRules({},'claude',{edit:true}),/merge/);
   let all=setControl({},'codex',{post:{what:'pr',level:'auto'}},offered);all=setControl(all,'codex',{post:{what:'comment',level:'never'}},offered);assert.deepEqual(all.codex.posts,{pr:'auto',comment:'never'});
   const rules=postRules(all,'codex',{edit:true});assert.match(rules,/"pr"/);assert.doesNotMatch(rules,/"comment"/);assert.doesNotMatch(postRules(all,'codex'),/"pr"/);
   assert.deepEqual(setControl(all,'codex',{post:{what:'pr',level:'ask'}},offered).codex.posts,{comment:'never'});
-  for(const [id,p] of [['ollama',{what:'pr',level:'auto'}],['ollama',{what:'comment',level:'ask'}],['codex',{what:'merge',level:'auto'}],['codex',{what:'pr',level:'always'}]])assert.throws(()=>setControl({},id,{post:p},offered),/cannot be given/);
+  for(const [id,p] of [['ollama',{what:'pr',level:'auto'}],['ollama',{what:'comment',level:'ask'}],['codex',{what:'delete',level:'auto'}],['gemini',{what:'merge',level:'auto'}],['ollama',{what:'repair',level:'ask'}],['codex',{what:'pr',level:'always'}]])assert.throws(()=>setControl({},id,{post:p},offered),/cannot be given/);
 });
 test('requests are read from the answer, and unknown ones are dropped',()=>{
   const got=parsePosts(block({kind:'pr',title:'Fix  it',body:'Why\r\n\n```js\nx\n```\nmore'},{kind:'merge'},{kind:'comment',number:0,body:'x'},{kind:'comment',number:7,body:'Hi'},{kind:'branch'},{kind:'branch'}));

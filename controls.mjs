@@ -22,10 +22,10 @@ const KINDS={
 // What each agent may do. Everything it is able to do is on until the person switches it off.
 // An agent missing from a list cannot be given that here, whatever is saved.
 const ALL=['claude','codex','gemini','copilot','grok','ollama'],SAFE_EDIT=['claude','codex','gemini','copilot','grok'],FREE=['goose','opencode','qwen','aider'],WORK=[...ALL,...FREE],EDIT=[...SAFE_EDIT,'ollama',...FREE],CHECK=['claude','codex','copilot','grok']; // Gemini reads a copy of the saved version, so it would not see the change it checks.
-export const PERMISSIONS=Object.freeze({task:WORK,edit:EDIT,check:CHECK,notes:WORK,chat:ALL,secretary:ALL,designer:ALL,janitor:ALL});
+export const PERMISSIONS=Object.freeze({task:WORK,edit:EDIT,check:CHECK,notes:WORK,chat:ALL,secretary:ALL,supervisor:ALL,designer:ALL,janitor:ALL});
 export const may=(agents,id,what,projectId=null)=>!!PERMISSIONS[what]?.includes(id)&&!agents?.[id]?.off&&!agents?.[id]?.deny?.includes(what)&&!(projectId&&agents?.[id]?.keepOut?.includes(projectId));
 // Agents that cannot change files have no change to post, and a local model gets no GitHub at all.
-export const canPost=(id,what)=>id!=='ollama'&&ALL.includes(id)&&(!needsFiles(what)||SAFE_EDIT.includes(id));
+export const canPost=(id,what)=>id!=='ollama'&&ALL.includes(id)&&(!needsFiles(what)||SAFE_EDIT.includes(id))&&(!['repair','merge'].includes(what)||CHECK.includes(id)); // Looking after pull requests takes an agent that can also check a change.
 export const goodName=v=>typeof v==='string'&&/^[a-z0-9][\w.:/ ()[\]-]{0,79}$/i.test(v);
 // Codex keeps a list of the models your plan can use. Only names and levels are read from it.
 export async function codexModels({home=os.homedir(),env=process.env}={}){

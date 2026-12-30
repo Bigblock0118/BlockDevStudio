@@ -35,6 +35,7 @@
 - [x] Isolated Git worktrees per editing task. Tried with real Claude and Codex on Windows.
 - [x] Review-only by default, with a separate choice to allow changes for one task.
 - [x] Choose per agent what may be posted on GitHub: never, ask first, or by itself.
+- [x] Let an agent repair, look over and merge pull requests, with a choice per agent and a switch per project. Not yet tried on the real GitHub.
 - [x] Warn when cards, agents' changes, unsaved changes and open pull requests touch the same files or systems.
 - [ ] Test execution and diff inspection, explicit push/merge controls.
 
@@ -44,13 +45,17 @@
 - [ ] Agent handoff documents.
 - [ ] Scoped Obsidian knowledge access and per-provider sharing controls.
 - [ ] Game-specific task templates: graphics, animation, progression, multiplayer, QA.
-- [ ] Resource-aware scheduling and local GPU telemetry.
+- [x] Team page: an employment chart, a supervisor that plans and advises, posted tasks that start by themselves, and agents that ask each other. Tested with stand-ins only.
+- [x] Local models wait for set hours, for you to be away, or for a game to stop using an NVIDIA card.
+- [ ] Try the supervisor and the local model rules with real models on Windows.
+- [ ] Plans that repeat, such as every night.
 - [x] Live agents page: one building with shared rooms and the manager's office in the center, a wing per project, subagents, subscription limits, out-of-usage display, and token usage.
 - [x] Set up page: find and add projects, connect agents, room styles and layouts.
 - [x] Move building rooms, switch them off, and open a workspace from each room.
 - [x] The building as the hub: a shelf of tools, every page in a tab on top of it, and rooms for the board, testing and add-ons.
 - [x] Vaults page: pictures, videos, notes and sounds, read-only.
 - [x] Chat room, a secretary that suggests task steps, and a janitor limited to cleanup.
+- [x] Widescreen layouts for every page, and a desktop window that remembers its size and place.
 - [x] Character options, new projects, and copying in saved Claude Code and Codex chats.
 - [x] Ask an agent to design a room style or sky.
 - [x] Studio vault split by project, with only a project's own notes given to its agents.
