@@ -69,6 +69,7 @@ Every page has a light and a dark mode. It follows your computer until you choos
 - **Bring in your chats**: lists conversations saved by Claude Code and Codex in your home folder and copies one to the chat room. The original is only read. When you carry on, the copied words are sent to the agent as a new conversation.
 - **Characters**: change the manager (name, skin, hair, beard, glasses, hat, outfit, colors, desk and chair), the secretary, the janitor, and each agent's color and head.
 - **Your own designs**: describe a room style or a sky, and Claude, Codex or a local model draws it. A design is only a name, colors and rectangles. You see it before you keep it.
+- **Room labels**: every room has a standard name until you type your own, for the whole building or for one project. Clear the box to go back.
 - **Building style**: seven room styles for each project and your office, four layouts per project, project order, and the sky outside.
 
 ## Live agents page
@@ -76,7 +77,7 @@ Every page has a light and a dark mode. It follows your computer until you choos
 Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is one building:
 
 - **Secretary and janitor**: click one to talk. See below.
-- **Shared rooms in the center**: a chat room, a vault, a studio meeting room, a 3D workshop and a PR dock around your office. The PR dock is used when a command pushes or opens a pull request. Click the vault or chat room sign to open its page. Nothing sends agents to the vault, studio or workshop yet.
+- **Shared rooms in the center**: a chat room, a vault, a studio meeting room, a 3D workshop and a Shipping room around your office. Shipping is used when a command pushes or opens a pull request. Click the vault or chat room sign to open its page. Nothing sends agents to the vault, studio or workshop yet.
 - **Your office and waiting area** in the middle. An agent that asks you a question or fails sits here. Click it to open its chat bubble: pick an answer card or write your own, and the agent carries on. A failed agent offers **Try again** or **Dismiss**, and leaves after a day.
 - **A wing per project** on either side, with a file room (reading), a work room (thinking, writing, running commands), a meeting room (questions and talking to subagents; queued tasks are notes on its board) and a break room (finished in the last ten minutes).
 - **Subagents** are smaller versions of their main agent and walk back to it to report. Claude tasks started here currently have no access to subagents, so expect them only from Codex.

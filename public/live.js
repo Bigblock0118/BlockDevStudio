@@ -92,13 +92,13 @@ function row(p){
   b.append(face,el('b','',p.parent?p.name:p.name+': '+p.task.title),time,el('small','',doing(p)+(!p.parent&&total(p.task)?' · '+short(total(p.task))+' tokens':'')),el('span','state '+(p.reporting?'waiting':p.status),state));li.append(b);return li;
 }
 function render(){
-  const floors=model.projects.map(p=>({id:p.id,name:p.name,style:p.style,layout:p.layout}));const wings=[...floors];
+  const floors=model.projects.map(p=>({id:p.id,name:p.name,style:p.style,layout:p.layout,labels:p.labels}));const wings=[...floors];
   for(const f of floors)f.queued=model.tasks.filter(t=>floorOf(t)===f.id&&t.status==='queued').length;
   const main=[...people(model.tasks),...chatters()];
   // The waiting area has three chairs. Questions come first, and the one you picked always gets a seat.
   const line=main.filter(p=>p.status==='waiting'||p.status==='failed').sort((a,b)=>(b.id===selected)-(a.id===selected)||(b.status==='waiting')-(a.status==='waiting')),outside=new Set(line.slice(3));
   const everyone=main.filter(p=>!outside.has(p)).flatMap(p=>[p,...p.crew]);
-  if(main.some(p=>p.floor===NO_PROJECT)||model.tasks.some(t=>!t.projectId&&t.status==='queued'))floors.push({id:NO_PROJECT,name:'Chat room',queued:model.tasks.filter(t=>!t.projectId&&t.status==='queued').length});
+  if(main.some(p=>p.floor===NO_PROJECT)||model.tasks.some(t=>!t.projectId&&t.status==='queued'))floors.push({id:NO_PROJECT,name:Office.labelOf('chat',model.look),queued:model.tasks.filter(t=>!t.projectId&&t.status==='queued').length});
   building.desk=(model.chats||[]).some(c=>c.role==='secretary'&&c.status==='running');
   building.update(wings,everyone,!!you,model.look||{});const plan=building.signs();$('stage').style.aspectRatio=plan.ratio;$('stage').hidden=$('empty-note').hidden=false;$('empty-note').hidden=!!wings.length;
   for(const [k,s] of signs)if(!plan.signs.some(x=>x.key===k)){s.remove();signs.delete(k);}
@@ -144,7 +144,7 @@ function usage(){
   for(const t of [...model.tasks,...(model.chats||[]).map(c=>({...c,projectId:c.place?.project||null,startedAt:c.updatedAt}))]){if(!t.startedAt||Date.parse(t.startedAt)<from)continue;const key=group==='provider'?t.provider:floorOf(t),s=sums.get(key)||{tokens:0,runs:0,unknown:0,split:new Map()};s.runs++;if(t.usage){s.tokens+=total(t);s.split.set(t.provider,(s.split.get(t.provider)||0)+total(t));}else s.unknown++;sums.set(key,s);}
   const rows=[...sums].sort((a,b)=>b[1].tokens-a[1].tokens),max=Math.max(1,...rows.map(r=>r[1].tokens));
   $('bars').replaceChildren(...rows.map(([key,s])=>{
-    const row=el('div','row'),track=el('div','track'),label=group==='provider'?names[key]||key:model.projects.find(p=>p.id===key)?.name||(key===NO_PROJECT?'Chat room':'Removed project');
+    const row=el('div','row'),track=el('div','track'),label=group==='provider'?names[key]||key:model.projects.find(p=>p.id===key)?.name||(key===NO_PROJECT?Office.labelOf('chat',model.look):'Removed project');
     for(const [p,n] of s.split){const i=el('i');i.style.width=n/max*100+'%';i.style.background=Office.color(p);i.title=(names[p]||p)+' '+short(n);track.append(i);}
     const value=el('div','',short(s.tokens)+' tokens');value.append(el('small','',s.runs+(s.runs===1?' task':' tasks')+(s.unknown?', '+s.unknown+' not reported':'')));row.append(el('strong','',label),track,value);return row;}));
   if(!rows.length)$('bars').append(el('p','empty','No tasks in this period.'));

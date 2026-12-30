@@ -19,7 +19,7 @@ import {badName,keepNote,layOut,logBuild,notesFor,shareProject} from './hub.mjs'
 import {draftPr,ghApi,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
 import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,openCopy,readChanges,record,resetCopy,takeBack,tryKind,tryOut} from './changes.mjs';
 import {canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
-import {agentStates,findProjects,LOOKS,openTerminal,setCharacter} from './setup.mjs';
+import {agentStates,findProjects,LOOKS,openTerminal,setCharacter,setLabel} from './setup.mjs';
 import {acquireLock,replaceFile} from './storage.mjs';
 import { detect, findCommand, nativeExecutable, getModels, OLLAMA, resolveCodexLaunch,findProviderExecutable,providers } from './providers.mjs';
 const exec=promisify(execFile);
@@ -401,6 +401,10 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='POST'&&route==='/api/look'){
       const b=await body(req);state.look={...state.look,...(b.sky!==undefined?{sky:oneOf(b.sky,looksNow('skies'))}:{}),...(b.office!==undefined?{office:oneOf(b.office,looksNow('styles'))}:{})};await save();return json(res,200,state.look);
+    }
+    if(req.method==='POST'&&route==='/api/labels'){
+      const b=await body(req);if(b.projectId){const p=state.projects.find(p=>p.id===b.projectId);if(!p)throw error('Project not found',404);p.labels=setLabel(p.labels,b.room,b.name,true);}
+      else state.look={...state.look,labels:setLabel(state.look?.labels,b.room,b.name)};await save();return json(res,200,{ok:true});
     }
     if(req.method==='POST'&&route==='/api/characters'){const b=await body(req);state.look={...state.look,people:setCharacter(state.look?.people,b.who,b.change)};await save();return json(res,200,state.look.people);}
     if(req.method==='POST'&&route==='/api/look/forget'){const {id}=await body(req),own=state.look?.own;if(!own||![...own.styles,...own.skies].some(d=>d.id===id))throw error('That design was not found',404);
