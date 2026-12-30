@@ -36,6 +36,8 @@ export async function openCopy(git,project,workRoot,id,from=''){
 }
 // Records what the copy holds now. Later steps use this record, so what was reviewed is exactly what gets added.
 export async function record(git,w,{who='Agent',title='Change'}={}){
+  // A send-back or restarted handoff must never record output from an interrupted test.
+  if(w.trialHead)await cleanTrial(git,w);
   await git.inCopy(w,['add','-A'],{timeout:120000});const tree=(await git.inCopy(w,['write-tree'])).out.trim();
   if(tree!==(await git.inCopy(w,['rev-parse',w.head+'^{tree}'])).out.trim()){
     const env=Object.fromEntries(['AUTHOR','COMMITTER'].flatMap(r=>[['GIT_'+r+'_NAME',who+' in BlockDevStudio'],['GIT_'+r+'_EMAIL','agent@blockdevstudio.invalid']]));
@@ -76,6 +78,7 @@ export async function touching(git,w,waiting){
 export async function resetCopy(git,w){await git.inCopy(w,['reset','--hard',w.head],{timeout:120000});await git.inCopy(w,['clean','-fdq']);}
 export async function dropCopy(git,w){
   await git.at(w.root,['worktree','remove','--force','--force',w.dir],{timeout:120000}).catch(()=>{});if(await isDir(w.dir))await rm(w.dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});await git.at(w.root,['worktree','prune']).catch(()=>{});
+  delete w.trialHead;
 }
 export async function dropBranch(git,w){await git.at(w.root,['branch','-D',w.branch]).catch(()=>{});}
 // Test versions use a private local ref. Merge immutable snapshots without checking out the person's files.
@@ -277,6 +280,14 @@ export async function cleanTrial(git,w,confirmedHead){
     (await git.inCopy(w,['rev-parse','HEAD'])).out.trim()!==w.head)throw fail('The task copy changed. Nothing was discarded.');
   await resetCopy(git,w);
   delete w.trialHead;
+}
+export async function recoverTrials(tasks,copyGit,append){
+  for(const task of tasks){
+    const w=task.work;if(!w?.trialHead)continue;
+    if(['added','discarded','none','sent'].includes(w.state)){delete w.trialHead;continue;}
+    try{await cleanTrial(await copyGit(),w);}
+    catch(e){append(task,'Interrupted test cleanup will retry before the next run. '+e.message+'\n');}
+  }
 }
 export async function tryCopy(git,w,kind,executable,{save=async()=>{},...options}={}){
   if(w.trialHead)await cleanTrial(git,w);

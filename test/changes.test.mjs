@@ -9,7 +9,7 @@ import {APP_SERVER} from './codex-app.mjs';
 import {claude} from './stand-in-claude.mjs';
 import {parseSteps} from '../staff.mjs';
 import {jobState,jobWait} from '../team.mjs';
-import {destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,acts,addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryCopy,tryOut,cleanTrial,hasLeftovers} from '../changes.mjs';
+import {destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,acts,addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,resetCopy,takeBack,tryCommands,tryKind,tryCopy,tryOut,cleanTrial,hasLeftovers,recoverTrials} from '../changes.mjs';
 import {editArgs,reviewArgs} from '../claude.mjs';
 import {findCommand} from '../providers.mjs';
 const there=p=>access(p).then(()=>true,()=>false),gitExe=findCommand(['git']);
@@ -167,6 +167,39 @@ test('an interrupted test leaves a saved marker and the next run restores the re
   await assert.rejects(cleanTrial(git,saved,'stale'),/Nothing was discarded/);
   assert.equal(await there(output),true);
   await cleanTrial(git,saved,saved.head);assert.equal(await there(output),false);
+}));
+test('a send-back after failed test cleanup records only agent edits and can test again',()=>withVersion(async({git,job})=>{
+  const {w,t,edit}=await job('sendback');
+  await edit('output.test.mjs',"import {writeFileSync} from 'node:fs';writeFileSync('generated.uid','output');writeFileSync('old.txt','test');");
+  const head=w.head,log=[],locked={...git,inCopy:(copy,args,o)=>{
+    if(args[0]==='reset')throw Error('file locked');
+    return git.inCopy(copy,args,o);
+  }};
+  await assert.rejects(tryCopy(locked,w,'node',process.execPath),/file locked/);
+  await recoverTrials([t],()=>locked,(_,message)=>log.push(message));
+  assert.match(log[0],/file locked/);
+  await assert.rejects(record(locked,w),/file locked/);
+  assert.equal(w.head,head);assert.equal(w.trialHead,head);
+  // The lock clears before the person sends it back again.
+  await record(git,w);await resetCopy(git,w);
+  assert.equal(w.head,head);assert.equal(w.trialHead,undefined);
+  await edit('fix.txt','agent fix');
+  assert.notEqual(w.head,head);
+  assert.deepEqual((await readChanges(git,w)).files.map(f=>f.path),['fix.txt','output.test.mjs']);
+  const result=await tryCopy(git,w,'node',process.execPath);
+  assert.equal(result.ok,true,result.text);assert.equal(await hasLeftovers(git,w),false);
+}));
+test('startup recovers marked review copies and leaves closed tasks alone',()=>withVersion(async({git,job})=>{
+  const {t,w,edit}=await job('startup1');
+  await edit('fix.txt','keep');w.trialHead=w.head;
+  await writeFile(path.join(w.dir,'fix.txt'),'test output');
+  await writeFile(path.join(w.dir,'generated.uid'),'output');
+  const closed={work:{state:'added',trialHead:w.head}},log=[];
+  await recoverTrials([t,closed],()=>git,(_,message)=>log.push(message));
+  assert.deepEqual(log,[]);assert.equal(closed.work.trialHead,undefined);
+  assert.equal(w.trialHead,undefined);assert.equal(await hasLeftovers(git,w),false);
+  assert.equal(await readFile(path.join(w.dir,'fix.txt'),'utf8'),'keep');
+  w.trialHead=w.head;await dropCopy(git,w);assert.equal(w.trialHead,undefined);
 }));
 test('a job conflicting with a newer project commit identifies the project despite other test changes',()=>withVersion(async({git,p,job,g,dir})=>{
   const first=await job('firstjob');await first.edit('first.txt','one');assert.equal(await first.add(),true);
