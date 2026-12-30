@@ -13,7 +13,8 @@ test('saved chats are listed and read without tool notes, helpers or this app’
     await put('.claude/projects/g/two.jsonl',c('user','Repository review only. Read files'));
     await put('.codex/sessions/2026/01/01/rollout-a.jsonl',{type:'session_meta',payload:{id:'x',cwd:'/g/dust',source:'cli'}},x('user','<environment_context>SECRET</environment_context>'),x('user','Fix the dust'),x('assistant','Fixed'));
     await put('.codex/sessions/2026/01/01/rollout-b.jsonl',{type:'session_meta',payload:{id:'y',cwd:'/g',source:{subagent:'review'}}},x('user','Helper'));
-    const list=await listHistory({home});assert.deepEqual(list.map(h=>[h.id,h.title,h.cwd]).sort(),[['claude:one','Make a broom','/g/dust'],['codex:rollout-a','Fix the dust','/g/dust']]);
+    await put('.claude/projects/g/three.jsonl',c('user','<wake reason="x"><message from="human" id="1">Add a mop</message><system-note>SECRET</system-note></wake>'),c('assistant',[{type:'text',text:'Ok'}]));await put('.claude/projects/g/four.jsonl',c('user','<wake reason="timer">SECRET</wake>'));await put('.codex/sessions/2026/01/02/rollout-c.jsonl',{type:'session_meta',payload:{id:'z',cwd:'/g/dust',source:'cli'}},x('user','Fix the dust'));
+    const list=await listHistory({home});assert.deepEqual(list.map(h=>[h.provider,h.title,h.cwd]).sort(),[['claude','Add a mop','/g/dust'],['claude','Make a broom','/g/dust'],['codex','Fix the dust','/g/dust']]);
     const h=await readHistory('claude:one',{home});assert.deepEqual(h.messages.map(m=>[m.from,m.text]),[['you','Make a broom'],['agent','Done\n\nAnd tested']]);assert.deepEqual((await readHistory('codex:rollout-a',{home})).messages.map(m=>m.text),['Fix the dust','Fixed']);
     assert.equal(await readHistory('claude:../../../etc/passwd',{home}),null);
   }finally{await rm(home,{recursive:true,force:true});}

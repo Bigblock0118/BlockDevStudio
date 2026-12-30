@@ -13,7 +13,7 @@ const norm=p=>{const v=path.resolve(p).replaceAll('\\','/');return /^[a-z]:/i.te
 export function remoteName(config){const url=config.match(/^\s*url\s*=\s*(\S+)/m)?.[1]||'';return url.match(/[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1]||'';}
 // Game projects that are not in Git yet: Godot, Unity and GameMaker.
 const isGame=dir=>existsSync(path.join(dir,'project.godot'))||existsSync(path.join(dir,'ProjectSettings','ProjectVersion.txt'))||existsSync(path.join(dir,path.basename(dir)+'.uproject'))||existsSync(path.join(dir,path.basename(dir)+'.yyp'));
-export async function findProjects(registered,{home=os.homedir(),max=1500}={}){
+export async function findProjects(registered,{home=os.homedir(),max=4000}={}){
   const known=new Set();
   try{for(const p of Object.keys(JSON.parse(await text(path.join(home,'.claude.json'))).projects||{}))known.add(p);}catch{}
   for(const m of (await text(path.join(home,'.codex','config.toml'))).matchAll(/^\s*\[projects\.(?:"((?:[^"\\]|\\.)+)"|'([^']+)')\]/gm))known.add(m[2]||m[1].replaceAll('\\\\','\\'));
@@ -22,8 +22,9 @@ export async function findProjects(registered,{home=os.homedir(),max=1500}={}){
   const parents=new Map([...spots.values()].map(p=>path.dirname(p)).filter(p=>path.dirname(p)!==p&&norm(p)!==norm(home)).map(p=>[norm(p),p]));
   for(const d of ['Documents','Documents/GitHub','GitHub','source/repos','Desktop','Dev','Projects','repos'])parents.set(norm(path.join(home,d)),path.join(home,d));
   for(const dir of [...parents.values()].slice(0,40))try{for(const e of await readdir(dir,{withFileTypes:true}))if(e.isDirectory()&&!e.name.startsWith('.')&&e.name!=='node_modules')add(path.join(dir,e.name));}catch{}
-  // Look one level deeper in folders that are not projects themselves.
-  for(const dir of [...spots.values()].slice(0,max/2))if(!registered.some(p=>norm(p)===norm(dir))&&!existsSync(path.join(dir,'.git'))&&!isGame(dir))try{for(const e of await readdir(dir,{withFileTypes:true}))if(e.isDirectory()&&!e.name.startsWith('.')&&e.name!=='node_modules')add(path.join(dir,e.name));}catch{}
+  // Look two levels deeper in folders that are not projects themselves, such as one that holds several versions.
+  let layer=[...spots.values()];const skip=/^(\.|node_modules$|dist$|build$|AppData$|Library$)/i,mine=new Set(registered.map(norm));
+  for(let deep=0;deep<2;deep++){const next=[];for(const dir of layer)if(!mine.has(norm(dir))&&!existsSync(path.join(dir,'.git'))&&!isGame(dir))try{for(const e of await readdir(dir,{withFileTypes:true}))if(e.isDirectory()&&!skip.test(e.name)){const p=path.join(dir,e.name);if(!spots.has(norm(p))){add(p);if(spots.has(norm(p)))next.push(p);}}}catch{}layer=next;}
   const have=new Set(registered.map(norm)),out=[],queue=[...spots.values()];
   await Promise.all(Array.from({length:12},async()=>{while(queue.length){
     const dir=queue.shift(),git=path.join(dir,'.git');if(have.has(norm(dir)))continue;

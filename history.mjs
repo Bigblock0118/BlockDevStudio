@@ -8,7 +8,9 @@ import {createInterface} from 'node:readline';
 const MAX_LINE=2e6,clip=(s,n)=>s.replace(/\s+/g,' ').trim().slice(0,n);
 const words=c=>typeof c==='string'?c:Array.isArray(c)?c.filter(b=>['text','input_text','output_text'].includes(b?.type)&&typeof b.text==='string').map(b=>b.text).join('\n'):'';
 // The tools add their own notes to a conversation. Those are not the person's words.
-const own=t=>t.replace(/<(system-reminder|environment_context|user_instructions|command-[\w-]+|local-command-[\w-]+|INSTRUCTIONS|permissions[\w -]*|collaboration_mode|skills_instructions|task-notification)\b[^>]*>[\s\S]*?<\/\1>/gi,'').replace(/^# AGENTS\.md instructions[\s\S]*$/,'').trim();
+// Messages that arrived through an automation keep only what a person wrote in them.
+const inner=t=>/^\s*<(wake|coordinator-relay|relay|cross-session-message)\b/.test(t)?[...t.matchAll(/<message\b[^>]*\bfrom="human"[^>]*>([\s\S]*?)<\/message>|<cited author="user"[^>]*>([\s\S]*?)<\/cited>/g)].map(m=>(m[1]??m[2]).trim()).join('\n'):t;
+const own=t=>inner(t.replace(/<(system-reminder|environment_context|user_instructions|command-[\w-]+|local-command-[\w-]+|INSTRUCTIONS|permissions[\w -]*|collaboration_mode|skills_instructions|task-notification)\b[^>]*>[\s\S]*?<\/\1>/gi,'').replace(/^# AGENTS\.md instructions[\s\S]*$/,'')).trim();
 function said(provider,v){
   if(provider==='claude'){if(!['user','assistant'].includes(v.type)||v.isSidechain||v.isMeta||v.isCompactSummary)return null;const text=own(words(v.message?.content));return text?{from:v.type==='user'?'you':'agent',text,at:v.timestamp}:null;}
   const p=v.payload;if(v.type!=='response_item'||p?.type!=='message'||!['user','assistant'].includes(p.role))return null;const text=own(words(p.content));return text?{from:p.role==='user'?'you':'agent',text,at:v.timestamp}:null;
@@ -36,7 +38,9 @@ async function head(f){
 export async function listHistory({home=os.homedir(),max=150}={}){
   const all=(await files(home)).slice(0,max*2),out=[],todo=[...all];
   await Promise.all(Array.from({length:8},async()=>{while(todo.length){const r=await head(todo.shift());if(r.title&&!r.helper&&!/^(Repository review only|You are (having a plain|the (secretary|janitor)))|^Review only\. Do not modify/.test(r.title))out.push(r);}}));
-  return out.sort((a,b)=>b.updated-a.updated).slice(0,max).map(r=>({id:r.provider+':'+path.basename(r.file,'.jsonl'),provider:r.provider,title:r.title,cwd:r.cwd,updated:r.updated}));
+  // Repeated runs of the same instructions become one entry, the newest.
+  const once=new Map();for(const r of out.sort((a,b)=>b.updated-a.updated)){const k=r.provider+r.title.toLowerCase();if(!once.has(k))once.set(k,r);}
+  return [...once.values()].slice(0,max).map(r=>({id:r.provider+':'+path.basename(r.file,'.jsonl'),provider:r.provider,title:r.title,cwd:r.cwd,updated:r.updated}));
 }
 export async function readHistory(id,{home=os.homedir(),last=60}={}){
   const f=(await files(home)).find(f=>f.provider+':'+path.basename(f.file,'.jsonl')===id);if(!f)return null;const h=await head(f),messages=[];

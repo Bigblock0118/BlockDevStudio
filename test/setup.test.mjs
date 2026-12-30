@@ -9,7 +9,7 @@ test('finding projects groups copies, skips worktrees and never shows a remote t
   try{
     const games=path.join(home,'games'),repo=async(name,url,age)=>{const git=path.join(games,name,'.git');await mkdir(git,{recursive:true});await writeFile(path.join(git,'config'),url?'[remote "origin"]\n\turl = '+url+'\n':'');await writeFile(path.join(git,'HEAD'),'x');const t=Date.now()/1000-age;await utimes(path.join(git,'HEAD'),t,t);return path.join(games,name);};
     const main=await repo('game','https://user:SECRET@github.com/me/game.git',10),old=await repo('game-old','git@github.com:Me/Game.git',500),mine=await repo('mine','',5),solo=await repo('solo','',50);
-    const deep=await repo('group/inner','git@github.com:me/inner.git',900),copy=await repo('inner-test','git@github.com:me/inner.git',1);await mkdir(path.join(games,'dust'));await writeFile(path.join(games,'dust','project.godot'),'');
+    const deep=await repo('group/more/inner','git@github.com:me/inner.git',900),copy=await repo('inner-test','git@github.com:me/inner.git',1);await mkdir(path.join(games,'dust'));await writeFile(path.join(games,'dust','project.godot'),'');
     await mkdir(path.join(games,'tree'));await writeFile(path.join(games,'tree','.git'),'gitdir: elsewhere');await mkdir(path.join(games,'plain'));
     await writeFile(path.join(home,'.claude.json'),JSON.stringify({projects:{[main]:{}}}));
     const found=await findProjects([mine],{home});
