@@ -89,13 +89,13 @@ function detail(){
   const box=$('d-body'),md=x=>Markdown(x,{embed:(b,w,a)=>b.append(a||w),link:(b,w,x)=>{if(/^https:/i.test(w)){const a=el('a','',x);a.href=w;a.target='_blank';a.rel='noopener noreferrer';b.append(a);}else b.append(x);}}),fold=(name,text)=>{const d=el('details');d.append(el('summary','',name),el('pre','plain',text));return d;};
   const openNow=[...box.querySelectorAll('details[open] summary')].map(s=>s.textContent);box.replaceChildren();
   if(step)box.append(Steps.show(step,names[t.provider],async body=>{await api('/api/tasks/'+t.id+'/allow',body);await load();}));
-  for(const q of t.talk||[])box.append(el('h3','','It asked'),el('p','',q.question),el('h3','','You answered'),el('p','',q.answer));
+  for(const q of t.talk||[])box.append(el('h3','','It asked'),el('p','',q.question),el('h3','','You answered'),el('p','',q.answer),...(q.files?.length?[Attach.show(t.id,q.files)]:[]));
   if(t.ask)box.append(el('h3','','It asks'),el('p','',t.ask.question));const answer=t.ask?t.ask.context:t.answer;
   if(answer)box.append(el('h3','',t.ask?'What it found so far':'Answer'),md(answer));else if(t.status==='failed')box.append(el('h3','','What happened'),el('pre','plain',(t.log||'No details.').trim().slice(-3000)));
   if(t.work&&t.status!=='waiting'&&!OPEN.includes(t.status))box.append(Changes.show(t,{api,load,say,checks,names,open,md,project:projectOf(t),confirm:x=>confirm(x)}));
   if(t.posts?.length&&t.status!=='waiting'&&!OPEN.includes(t.status))box.append(Posts.show(t,{api,load,names,confirm:x=>confirm(x)}));
   if(t.notes)box.append(fold('Shared notes it was given ('+t.notes.given.length+')',(t.notes.given.join('\n')||'None')+(t.notes.left?'\n'+t.notes.left+' more did not fit':'')));
-  box.append(fold('What you asked for',t.prompt+(t.files?.length?'\n\nAdded files: '+t.files.map(f=>f.name).join(', '):'')));if(t.log&&t.status!=='failed')box.append(fold('Technical log',t.log));for(const d of box.querySelectorAll('details'))d.open=openNow.includes(d.firstChild.textContent);
+  const asked=fold('What you asked for',t.prompt);if(t.files?.length)asked.append(Attach.show(t.id,t.files));box.append(asked);if(t.log&&t.status!=='failed')box.append(fold('Technical log',t.log));for(const d of box.querySelectorAll('details'))d.open=openNow.includes(d.firstChild.textContent);
   const tools=[],p=projectOf(t);if(t.status==='waiting')tools.push(link('Answer','/live#'+t.id,'btn go'));if(t.status==='failed'&&runs[t.provider])tools.push(button('Try again',()=>act(t,'retry',{confirm:true}),'go'));
   if(answer&&t.status==='completed')tools.push(button('Copy the answer',async e=>{const b=e.target;try{await navigator.clipboard.writeText(answer);b.textContent='Copied';}catch{b.textContent='Select the text to copy it';}}));
   if(state.hub&&t.status==='completed'&&t.answer){if(t.kept)tools.push(el('span','note','Kept in the studio vault: '+t.kept));else{if(p?.notes)tools.push(button('Keep in '+p.name+' notes',()=>act(t,'keep')));tools.push(button('Keep for every project',()=>act(t,'keep',{everyone:true})));}}

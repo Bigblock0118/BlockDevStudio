@@ -83,10 +83,10 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 Claude tasks do not load a project's `CLAUDE.md` by themselves, so each task tells Claude to read `CLAUDE.md` and `AGENTS.md` first.
 
 ## Pictures and files
-**+ Add pictures or files** is on the home page and in the chat room. You can also paste a picture, or drop files on the text box. Up to 10 files of 25 MB each.
+**+ Add pictures or files** is on the home page, in every chat, where you answer an agent, and where you send a change back. You can also paste a picture, or drop files on the text box. Pictures show as small previews. Click one to see it larger. Up to 10 files of 25 MB each.
 - They are copied into the data folder (`files`), given only to the agent of that task or chat, and deleted with it. What the agent looks at goes to its maker, like the rest of the task.
-- In a task, Claude, Codex and Copilot open them there, and Gemini gets them in its temporary copy. An agent that changes files can read them but not put them into your project; use the library for that.
-- In a plain chat, text files go into the message, and Claude, Codex, Gemini and local models that can see get the pictures. Copilot can only see them in a task.
+- In a task, Claude, Codex and Copilot open them there, and Gemini gets them in its temporary copy. An agent that changes files can also put them into its copy of the project, and you see that with its other changes.
+- In a plain chat, text files go into the message, and the agent gets the pictures. A local model has to be one that can see.
 
 ## Letting an agent change files
 Turn on **Let it change files** on the home page before you start a Claude or Codex task. It is off for every new task.
