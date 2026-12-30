@@ -31,6 +31,18 @@ const word=(o,...names)=>{for(const n of names)if(typeof o?.[n]==='string'&&o[n]
 const place=p=>{if(/^~(?=$|[\\/])/.test(p))return path.join(os.homedir(),p.slice(1));if(!/^file:/i.test(p))return p;try{return fileURLToPath(p);}catch{return p;}};
 // Grok adds the name of the hook that asked to its titles.
 const titleOf=c=>String(c?.title||'').replace(/ — hook '[\s\S]*$/,'');
+// The places a search for files can reach: a pattern like {a,b}/*.gd is written out first, so each part is judged by itself.
+// One that could lead out of its folder in a way a path does not show gives nothing, so it is refused.
+export function globbed(pattern){
+  let all=[pattern];
+  for(let i=0;i<all.length;){
+    const m=all[i].match(/\{([^{}]*,[^{}]*)\}/);if(!m){i++;continue;}
+    all.splice(i,1,...m[1].split(',').map(p=>all[i].slice(0,m.index)+p+all[i].slice(m.index+m[0].length)));if(all.length>60)return [];
+  }
+  // Left over: ".." after a wildcard, groups like @(a|b), dots or slashes in [ ], unclear braces, and a colon that is not a drive's.
+  const unclear=p=>/[*?[].*\.\.|[?*+@!]\(|\[[^\]]*[.\\/~:]|[{}]/.test(p)||p.slice(2).includes(':');
+  all=[...new Set(all)];return all.some(unclear)?[]:all;
+}
 // Puts a step in the words the app's own rules use. What cannot be read clearly gives an empty list, which means no.
 // first is what the program called the step when it began: Copilot names a connector only there, as "name-step".
 export function stepsOf(call,{id='',connectors=[],first=''}={}){
@@ -39,7 +51,9 @@ export function stepsOf(call,{id='',connectors=[],first=''}={}){
   const tool=call?._meta?.['x.ai/tool'];
   if(id==='grok'){ // It names its steps more exactly than the protocol does. A step passes as its own only by what the program says, never by the model's words.
     if(['plan','background_task_action'].includes(tool?.kind))return [['Own',{}]]; // Its own list, and commands it started itself.
-    if(tool?.kind==='list'||raw.variant==='ListDir')return [['Read',{file_path:place(word(raw,'target_directory')||'.')}]];
+    if(tool?.name==='search_tool')return [['Own',{}]]; // Looks up which tools there are. Using one is a step of its own.
+    if(tool?.name==='spawn_subagent')return [['Agent',{description:word(raw,'description')||title}]];
+    if(tool?.kind==='list'||raw.variant==='ListDir')return globbed(word(raw,'target_directory')||'.').map(p=>['Read',{file_path:place(p)}]);
     if(call.kind==='search'&&typeof raw.pattern==='string')return [['Read',{file_path:place(word(raw,'path')||'.')}]];
   }
   if(id==='copilot'&&call?.kind==='other'){
@@ -110,7 +124,10 @@ export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,c
   const permission=async p=>{
     const call=join(calls.get(p.toolCall?.toolCallId),p.toolCall||{}),pick=k=>(p.options||[]).find(o=>o.kind===k)?.optionId;
     if(!live||broken)return {outcome:{outcome:'cancelled'}}; // Stopping takes a moment on Windows, and no more questions may come up meanwhile.
-    const verdict=signal.aborted?{ok:false}:await decide(read(call).map(([n,i])=>n==='Own'?{yes:true}:weigh(n,i,{able,cwd,edit,roots})),approve).catch(()=>({ok:false,why:''}));
+    // Grok Build 2 asks about a search for files as if it read a folder, and leaves the pattern out. The step itself said it, so both count.
+    const was=calls.get(call.toolCallId),listing=grok&&was?.rawInput?.variant==='ListDir'&&call.rawInput?.variant==='ReadFile',found=listing?read(was):[];
+    const steps=listing?found.length?[...(call.rawInput.target_file===''?[]:read(call)),...found]:[]:read(call);
+    const verdict=signal.aborted?{ok:false}:await decide(steps.map(([n,i])=>n==='Own'?{yes:true}:weigh(n,i,{able,cwd,edit,roots})),approve).catch(()=>({ok:false,why:''}));
     if(signal.aborted)return {outcome:{outcome:'cancelled'}};
     if(verdict.why)progress('Refused: '+(titleOf(call)||'a step').replace(/\s+/g,' ').slice(0,200)+'. '+verdict.why+'\n');
     // Only ever for this one step. "Always" would be saved in the agent's own program.
