@@ -5,6 +5,7 @@ import {mkdir,mkdtemp,realpath,rm,writeFile} from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import {APP_SERVER} from './codex-app.mjs';
 import {chatNotice,noticesOn,stepNotice,taskNotice} from '../notices.mjs';
 import {isAppRoute} from '../desktop/rules.mjs';
 test('each ending of a task has its own notice, and stopping it yourself has none',()=>{
@@ -22,7 +23,7 @@ test('the app is told once for each thing, and only about the kinds that are on'
   try{
     await mkdir(bin);await mkdir(dir);const g=(...a)=>execFileSync('git',['-C',dir,...a]);g('init','-q');g('config','user.name','T');g('config','user.email','t@t.invalid');await writeFile(path.join(dir,'a.gd'),'1');g('add','.');g('commit','-qm','one');
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
-if(process.argv[2]==='app-server')process.exit(1);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{if(p.includes('BREAK'))process.exit(3);const check=p.includes('Check it independently');if(p.includes('EDIT')&&!check)require('fs').writeFileSync('b.gd','2');console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:check?'looks good':'Done'}}));});`,{mode:0o755});
+${APP_SERVER}let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{if(p.includes('BREAK'))process.exit(3);const check=p.includes('Check it independently');if(p.includes('EDIT')&&!check)require('fs').writeFileSync('b.gd','2');console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:check?'looks good':'Done'}}));});`,{mode:0o755});
     // Stands in for the desktop window: what the server tells it is printed.
     await writeFile(path.join(tmp,'desk.mjs'),"process.parentPort={on(){},postMessage:m=>console.log('SENT '+JSON.stringify(m))};");
     const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const url='http://127.0.0.1:'+port;
