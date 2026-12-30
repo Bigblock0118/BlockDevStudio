@@ -10,6 +10,13 @@ import {paidRoute} from './reviewers.mjs';
 import {hasAlternateRoute,subscriptionStatus} from './claude.mjs';
 import {findCommand,findProviderExecutable,getModels,nativeExecutable,providers,resolveCodexLaunch} from './providers.mjs';
 
+export const MAX_TOGETHER=12;
+export const savedTogether=n=>Number.isInteger(n)?Math.min(MAX_TOGETHER,Math.max(1,n)):3;
+export function checkTogether(n){
+  if(!Number.isInteger(n)||n<1||n>MAX_TOGETHER)throw Object.assign(Error('Choose 1 to '+MAX_TOGETHER+' agents.'),{status:400});
+  return n;
+}
+
 // ---- Finding projects: Git folders near the ones your agents already use.
 const text=async f=>{try{return await readFile(f,'utf8');}catch{return '';}};
 const norm=p=>{const v=path.resolve(p).replaceAll('\\','/');return /^[a-z]:/i.test(v)?v.toLowerCase():v;};

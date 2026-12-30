@@ -6,7 +6,7 @@ BlockDevStudio is a local-first Windows app for game developers who work with AI
 
 New here, or an agent starting work? Read [where it stands](docs/STATUS.md) first. [Every page in detail](docs/PAGES.md) explains each part.
 
-- **Manage projects and tasks.** Add local folders, start a task or save it for later, and let up to six agents work at once. Home shows what needs you, what runs and what is finished.
+- **Manage projects and tasks.** Add local folders, start a task or save it for later, and let up to twelve agents work at once. Home shows what needs you, what runs and what is finished.
 - **Work from the Building.** Give tasks there, watch agents in rooms you can arrange, and open the other pages on top of it.
 - **Lead a team.** The Team page has a chart of your agents and a supervisor that plans and hands out jobs. Work starts by itself only after you switch that on.
 - **Use one Chat for every agent.** Talk to agents, answer questions, allow steps and look through changes in one window. It also has the secretary and the janitor.
