@@ -12,6 +12,8 @@ A standalone local-first dashboard for development agents, separate from Stone a
 
 The desktop app is the same hub in its own window. It starts the local server itself and stops it, with any running agent, when you close it. The first start offers to copy your projects and tasks from an older BlockDevStudio folder; the old copy is not changed. Its data is then kept in `%APPDATA%\BlockDevStudio\data`.
 
+The window first opens over most of your screen and later where and how you closed it. On a widescreen (1700 pixels or wider, after Windows scaling) every page uses the full width: the building fits the height of the window with your agents, limits and tokens beside it, the home page shows the task form, tasks and projects side by side, and the console stands beside the test results.
+
 While you are elsewhere, Windows shows a notification when an agent needs you, when a task fails or finishes, and when a chat has an answer. Press one to open it. Settings, General switches each kind on or off and sends a test.
 
 ## Search
