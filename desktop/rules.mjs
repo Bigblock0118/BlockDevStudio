@@ -16,6 +16,7 @@ export function isToolRequest(url){
 export function sameSite(url,home){try{return new URL(url).origin===new URL(home).origin;}catch{return false;}}
 // Where the window opens: where it was last time if that is still on a screen, otherwise most of the main screen, so a widescreen is used from the start.
 // areas: the free part of each screen, the main one first.
+export const placeKept=(now,came,asked)=>Object.fromEntries(['x','y','width','height'].map(k=>[k,came&&now[k]===came[k]&&Number.isInteger(asked?.[k])?asked[k]:now[k]]));
 export function windowPlace(saved,areas){
   const whole=v=>Number.isInteger(v)&&Math.abs(v)<1e5,area=areas[0],fit=(v,min,max)=>Math.max(min,Math.min(v,max));
   if(saved&&['x','y','width','height'].every(k=>whole(saved[k]))){

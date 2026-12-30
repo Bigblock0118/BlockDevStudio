@@ -68,7 +68,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 ## Not tested yet
 
 - The secretary passing work on with a real model. Only a stand-in was used, so how well a small local model fills in the steps is not known.
-- Repairing and merging pull requests on the real GitHub with a real agent. Conflicts, repairs and merges were tried with real Git and a stand-in for GitHub and the agent.
+- Repairing and merging pull requests on the real GitHub with a real agent. Only reading the list was tried there. Conflicts, repairs and merges were tried with real Git and a stand-in for GitHub and the agent.
 - Ollama on a real second computer, its firewall steps, and downloading a model onto it. Only a stand-in was used, on one computer.
 - A full update from one installed version to the next through the button.
 - Gemini and Copilot looking at a picture you added, with a real account.
@@ -81,7 +81,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
 - File reviews with real art in a real Godot project, and reviews synced between two computers. If two people review the same file at once, the sync tool keeps both notes and the app reads only the first.
 - **Fix this error** on the Run and test page with a real agent. Play, tests, a found error and an export work with Godot 4.8 on Windows.
-- The supervisor with a real model, pausing a real local model when a person comes back to the PC, and reading a real graphics card. Stand-ins were used.
+- Pausing a local model when a person really comes back to the PC; it was tried on Windows with a pretend idle time. The supervisor, its plans and the rules for local models were tried there with qwen3.5:9b.
 - The board between two real computers through Syncthing, and its pull request check on the real GitHub. Two copies sharing one folder on one computer work.
 - Pixelorama, AudioMass and BeepBox inside the window, installs through winget, and the real Windows file window for choosing a program. Blockbench and jsfxr open on Windows, and a jsfxr sound was saved into the library.
 - Connecting an agent to Graphify and signing in. The lines were tried with the real Claude Code and Copilot programs, without a sign-in; Gemini’s follows its documentation.
@@ -94,7 +94,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Goose, OpenCode, Qwen Code and Aider: web pages, added files and shared notes with a real model. Reading, changing files, a yes and a no to a command, answering a question and stopping were tried on Windows with qwen3.5:9b.
 - A real ComfyUI. Only a stand-in was used.
 - Playing a TikTok video on the Research page. On a real PC the player only showed TikTok’s own cover, as it does on TikTok’s site there. Steam and YouTube work with the real sites, except that finding a channel by its @ address was added after that.
-- The window size and place that the desktop app remembers, on Windows and with two screens. It was tried on Linux with one 3440 by 1440 screen.
+- The window size and place on a screen that stands upright. Two other screens work on Windows.
 - Opening Godot from the app, and making a real Meshy model.
 
 ## What agents cannot do from the app yet
