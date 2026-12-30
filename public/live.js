@@ -86,10 +86,12 @@ function talk(){
     box.replaceChildren(who,el('p','ask',out?'I ran out of usage. I will be '+backAt(out)+'.':can?'I stopped with an error. Should I try again?':'BlockDevStudio cannot run '+(names[t.provider]||'this agent')+' yet, so you can dismiss this.'),...more('What happened',(t.log||'').trim().slice(-3000)),foot,err);if(can)foot.firstChild.style.marginRight='18px';return;
   }
   const cards=el('div','cards'),form=el('form'),input=el('textarea'),go=el('button','go','Send');
-  for(const o of t.ask.options||[]){const b=button('',o.label,()=>send('answer',{text:o.label}));if(o.detail)b.append(el('small','',o.detail));cards.append(b);}
+  const answer=text=>add?.busy?fail('A file is still being added. Try again in a moment.'):send('answer',{text,files:add?.ids});
+  for(const o of t.ask.options||[]){const b=button('',o.label,()=>answer(o.label));if(o.detail)b.append(el('small','',o.detail));cards.append(b);}
   input.placeholder=cards.children.length?'Or write your own answer':'Write your answer';input.setAttribute('aria-label','Your answer');input.maxLength=8000;input.value=t.reply||'';
   input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit();}};
-  form.onsubmit=e=>{e.preventDefault();const text=input.value.trim();if(text)send('answer',{text});};form.append(input,go);
+  form.onsubmit=e=>{e.preventDefault();const text=input.value.trim();if(text)answer(text);};form.append(input,go);
+  const tray=el('div'),fail=m=>{err.textContent=m||'';err.hidden=!m;placeTalk();},add=window.LiveSample?null:Attach.create(tray,{area:input,fail,changed:placeTalk});form.append(tray);
   foot.append(button('quiet','Stop this task',()=>send('cancel',{})));
   box.replaceChildren(who,el('p','ask',t.ask.question),...more('What it found so far',t.ask.context),...(cards.children.length?[cards]:[]),form,foot,err);
 }
