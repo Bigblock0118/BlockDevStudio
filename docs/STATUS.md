@@ -14,7 +14,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | --- | --- |
 | Home | Give an agent a task, have its change checked, fixed and tested by itself, answer its questions, look through its changes, see usage left |
 | Board | Cards for you, your team and your agents, who is online, and a warning when work overlaps. Shared through the studio vault |
-| Building | Everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Includes Claude Code, Codex and Copilot running outside the app |
+| Building | Everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. The Research room has a screen each for Steam, YouTube and TikTok. Includes Claude Code, Codex and Copilot running outside the app |
 | Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
 | Run and test | Play a Godot project from this computer, run its own tests or some of them, export it, and hand an error to an agent |
 | Test builds | Builds from the shared `playtest` branch: checks, a playtest report per person, save to a synced folder, take an update out or go back to an earlier build, one pull request when a build works |
