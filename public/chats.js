@@ -23,6 +23,7 @@ let sure=0;$('remove').onclick=async()=>{const b=$('remove');if(Date.now()-sure>
   box=Chat.create($('box'),{call,preview:k=>Office.designPreview(k),data:()=>now,opened:id=>{if(!window.ChatSample)history.replaceState(null,'',id?'#'+id:location.pathname);list();}});
   const agents=async()=>{try{const list=await api('/api/chat-agents');now={...now,agents:list};}catch{}};
   await Promise.all([load().catch(()=>{}),agents()]);open_(now.chats.some(c=>c.id===location.hash.slice(1))?location.hash.slice(1):window.ChatSample?ChatSample.open:'');
+  addEventListener('hashchange',async()=>{await load().catch(()=>{});const id=location.hash.slice(1);if(now.chats.some(c=>c.id===id))open_(id);});
   const poll=async()=>{try{await load();}catch{}setTimeout(poll,1000);};poll();
 })();
 }

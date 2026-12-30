@@ -1,0 +1,21 @@
+// What the desktop app tells you while you are elsewhere. Each kind can be switched off in Settings.
+export const NOTICES=Object.freeze(['needs','failed','finished','chats']);
+export const noticesOn=saved=>Object.fromEntries(NOTICES.map(k=>[k,saved?.[k]!==false]));
+// "seen" lists the pages that already show it, so nothing pops up while you look at one of them.
+export function taskNotice(task,who,posts=0){
+  const say=(kind,title,question,to='/#',seen=['/','/live'])=>({kind,title,question,to:to+task.id,seen}),needs=(title,question,to)=>say('needs',title,question,to,['/live']);
+  if(task.status==='waiting')return needs(who+' needs your answer',task.ask?.question||task.title,'/live#');
+  if(task.status==='review')return needs(who+' has a change for you to look at',task.title);
+  if(task.status==='completed'&&posts)return needs(who+' wants to post on GitHub',task.title);
+  if(task.status==='completed')return say('finished',who+(task.checkOf?' checked a change':' finished a task'),task.title);
+  if(task.status==='failed')return say('failed',who+' could not finish a task',task.title);
+  return null; // You stopped it yourself.
+}
+export function stepNotice(task,who,step){return {kind:'needs',title:who+' wants to '+step.what,question:(step.text||task.title).slice(0,200),to:'/#'+task.id,seen:['/live']};}
+export function chatNotice(chat,who){
+  const last=chat.messages.at(-1),name={secretary:'Your secretary',janitor:'The janitor'}[chat.role]||who,steps=last?.cards?.filter(c=>c.status==='open').length||0;
+  const seen=['/chats',...(['secretary','janitor'].includes(chat.role)?['/live']:chat.role==='designer'?['/settings']:[])],more={kind:'chats',to:'/chats#'+chat.id,seen};
+  if(chat.status==='failed')return {...more,title:name+' could not answer',question:chat.error||chat.title};
+  if(chat.status!=='idle'||last?.from!=='agent')return null;
+  return {...more,title:name+(steps?' suggests '+(steps===1?'a step':steps+' steps'):' answered you'),question:last.text.replace(/\s+/g,' ').slice(0,200)};
+}

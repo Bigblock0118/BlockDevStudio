@@ -12,7 +12,11 @@ A standalone local-first dashboard for development agents, separate from Stone a
 
 The desktop app is the same hub in its own window. It starts the local server itself and stops it, with any running agent, when you close it. The first start offers to copy your projects and tasks from an older BlockDevStudio folder; the old copy is not changed. Its data is then kept in `%APPDATA%\BlockDevStudio\data`.
 
-When an agent needs your answer while you are elsewhere, Windows shows a notification that opens its question.
+While you are elsewhere, Windows shows a notification when an agent needs you, when a task fails or finishes, and when a chat has an answer. Press one to open it. Settings, General switches each kind on or off and sends a test.
+
+## Search
+
+**Search** at the top of every page, or Ctrl+K, looks through task requests and answers, chats, the words in notes, and file names, in every project and vault. Files in the library are also found by their description. It runs on your computer, keeps what it read in memory only, and leaves out hidden folders and `node_modules`.
 
 To build the installer on Windows:
 
