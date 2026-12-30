@@ -35,9 +35,11 @@ export async function findProjects(registered,{home=os.homedir(),max=4000}={}){
       out.push({name:path.basename(dir),path:dir,git:true,remote:remoteName(await text(path.join(git,'config'))),used:Math.max(...times)});
     }catch{}}}));
   // Several copies of one repository become one entry, newest first.
-  const spare=p=>/(^|[\W_])(test|copy|backup|old|bak)([\W_]|\d*$)/i.test(p.name)?1:0; // Test copies and backups come after the real one.
+  const spare=p=>/(^|[\W_])(test|copy|backup|old|bak)([\W_]|\d*$)/i.test(p.name)||/[\\/]_?archived?[\\/]/i.test(p.path)?1:0; // Test copies and backups come after the real one.
   const groups=new Map();for(const p of out.sort((a,b)=>spare(a)-spare(b)||b.used-a.used)){const id=p.remote.toLowerCase()||norm(p.path),g=groups.get(id);if(g)g.copies.push({name:p.name,path:p.path,used:p.used});else groups.set(id,{...p,copies:[]});}
-  return [...groups.values()];
+  // The same name twice gets its parent folder, so they can be told apart.
+  const list=[...groups.values()],count=new Map();for(const p of list)count.set(p.name.toLowerCase(),(count.get(p.name.toLowerCase())||0)+1);
+  return list.map(p=>count.get(p.name.toLowerCase())>1?{...p,name:p.name+' ('+path.basename(path.dirname(p.path))+')'}:p);
 }
 
 // ---- Connecting agents. Every command here is fixed; nothing comes from the page.

@@ -396,7 +396,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&route==='/api/history'){const have=new Set((state.chats||[]).map(c=>c.source));return json(res,200,(await listHistory()).map(h=>({...h,here:have.has(h.id),project:projectAt(h.cwd)?.name||''})));}
     if(req.method==='POST'&&route==='/api/history/bring'){
       const b=await body(req),id=textField(b.id,300);if((state.chats||[]).some(c=>c.source===id))throw error('That chat is already here.',409);const h=await readHistory(id);if(!h||!h.messages.length)throw error('That chat could not be read.',404);
-      const project=projectAt(h.cwd),chat={id:randomUUID(),role:'chat',title:h.title.slice(0,60),provider:h.provider,model:null,place:project?{project:project.id}:null,session:null,source:id,status:'idle',error:'',createdAt:now(),updatedAt:now(),messages:[{from:'note',at:now(),text:(h.cut?'The latest part of this chat was':'This chat was')+' copied from '+(h.provider==='codex'?'Codex':'Claude Code')+'. The original stays as it is.'},...h.messages]};
+      const project=projectAt(h.cwd),chat={id:randomUUID(),role:'chat',title:h.title.slice(0,60),provider:h.provider,model:null,place:project?{project:project.id}:null,session:null,source:id,status:'idle',error:'',createdAt:now(),updatedAt:h.messages.at(-1).at||now(),messages:[{from:'note',at:now(),text:(h.cut?'The latest part of this chat was':'This chat was')+' copied from '+(h.provider==='codex'?'Codex':'Claude Code')+'. The original stays as it is.'},...h.messages]};
       (state.chats||=[]).unshift(chat);await save();return json(res,201,{id:chat.id});
     }
     if(req.method==='POST'&&route==='/api/projects'){
