@@ -12,9 +12,10 @@ import {hide,reason} from './failures.mjs';
 import {fileList,paidRoute,plainPaths,runReviewer} from './reviewers.mjs';
 import {ASK_RULES,isSession,parseAsk,replyPrompt} from './asks.mjs';
 import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
-import {choices,held,may,pickUse,setControl,useArgs,useFor} from './controls.mjs';
+import {canPost,choices,held,may,pickUse,setControl,useArgs,useFor} from './controls.mjs';
 import {createPresence} from './presence.mjs';
 import {outsideAgents} from './outside.mjs';
+import {holdsKey,levelOf,needsFiles,parsePosts,post,postRules,POSTS} from './posting.mjs';
 import {readToolbox} from './toolbox.mjs';
 import {claudeSwitches,codexSwitches,flip} from './switches.mjs';
 import os from 'node:os';
@@ -160,6 +161,32 @@ async function getBuilds(p,fresh=false){
   const old=buildReads.get(p.id);if(old&&(old.busy||(!fresh&&Date.now()-old.at<30e3)))return old.result;
   const read={at:Date.now(),busy:true};read.result=buildSetup(p).then(s=>readBuilds(s.api,s.repo,s.where)).finally(()=>{read.busy=false;read.at=Date.now();});
   read.result.catch(()=>{if(buildReads.get(p.id)===read)buildReads.delete(p.id);});buildReads.set(p.id,read);return read.result;
+}
+// ---- What an agent asked to post on GitHub. It is posted with your GitHub sign-in, never by the agent.
+const postLevel=(task,kind)=>canPost(task.provider,kind)?levelOf(state.settings?.agents,task.provider,kind):'never';
+const openPosts=t=>(t.posts||[]).filter(p=>p.state==='open').length;
+const sending=new Set();
+async function sendPost(task,p){
+  if(sending.has(task.id))throw error('Something is being posted for this task right now.',409);
+  sending.add(task.id);
+  try{
+    const project=state.projects.find(x=>x.id===task.projectId);if(!project)throw error('This project was removed.',409);
+    const s=await buildSetup(project),git=needsFiles(p.kind)?await copyGit():null,w=task.work;if(git&&(!w||!['review','added'].includes(w.state)))throw error('This task has no change to post.',409);
+    const done=await post(p,{api:s.api,repo:s.repo,who:NAMES[task.provider],task,head:git?w.head:null,base:project.builds?.main,test:s.where.branch,
+      push:async(branch,head)=>{try{await git.at(w.root,['push','--no-verify','origin',head+':refs/heads/'+branch],{timeout:600000,env:{GCM_INTERACTIVE:'never'}});}catch(e){throw error(/rejected|non-fast-forward/i.test(e.stderr||'')?'GitHub has a newer version of this branch, so nothing was posted.':/auth|denied|permission|403/i.test(e.stderr||'')?'Git could not sign in to GitHub, or this account may not add branches there.':'Git could not send the change to GitHub.',502);}}});
+    Object.assign(p,{state:'done',url:done.url,said:done.text,at:now(),...(git?{head:w.head}:{})});delete p.problem;append(task,'Posted to GitHub: '+done.text+'\n');if(p.kind==='test')buildReads.delete(project.id);
+  }catch(e){p.problem=e.message;throw e;}
+  finally{sending.delete(task.id);await save().catch(()=>{});}
+}
+// Takes the request out of the answer. What you allowed is posted at once, the rest waits for you.
+async function readPosts(task){
+  const got=parsePosts(task.answer);if(!got)return;task.answer=got.text;if(got.unclear)append(task,'The agent asked to post something, but the request could not be read.\n');
+  const old=(task.posts||[]).filter(p=>p.state==='done');
+  task.posts=[...old,...got.posts.map(p=>({id:randomUUID().slice(0,8),...p,state:postLevel(task,p.kind)==='never'||needsFiles(p.kind)&&!task.work?.files?'refused':'open'}))].slice(-20);
+  const mine=task.posts.filter(p=>p.state==='open'&&postLevel(task,p.kind)==='auto');if(!mine.length)return;
+  // Files that run things or steer agents always wait for a person, whatever was chosen.
+  const risky=mine.some(p=>needsFiles(p.kind))&&(await readChanges(await copyGit(),task.work).then(c=>c.more>0||c.files.some(f=>f.acts||holdsKey(f.diff)||f.cut),()=>true));
+  for(const p of mine){if(needsFiles(p.kind)&&risky){p.why='It changes a file that can run things or steer agents, holds something like a key, or is too long to check, so it waits for you.';continue;}await sendPost(task,p).catch(e=>append(task,'Not posted: '+e.message+'\n'));}
 }
 // ---- Changes an agent makes in its own copy of a project.
 const holding=new Set(),openWork=t=>['open','review'].includes(t.work?.state);
@@ -387,7 +414,8 @@ async function executeTask(task,project,exe,controller,resume){
       const git=await copyGit();await dropSpare(git,task);task.spare=await openCopy(git,project.path,path.join(dataDir,'work'),task.id);await save();
       append(task,'Gemini reads a temporary copy of your last saved version.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
     }
-    if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:shared?.text||'',dirs:shared?.dirs||[]});
+    const rules=project&&!task.checkOf&&!resume?postRules(Object.fromEntries([[task.provider,{posts:Object.fromEntries(Object.keys(POSTS).map(k=>[k,postLevel(task,k)]))}]]),task.provider,{edit:!!task.edit}):'',online=rules&&await buildSetup(project).then(()=>true,()=>false);
+    if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:(online?rules+'\n\n':'')+(shared?.text||''),dirs:shared?.dirs||[]});
     if(controller.signal.aborted)ended='cancelled';
     else{
       if(resume)(task.talk||=[]).push({question:task.ask.question,answer:task.reply,at:now()});
@@ -405,9 +433,11 @@ async function executeTask(task,project,exe,controller,resume){
       if(!task.work.files){await closeWork(git,task,'none');append(task,'No files were changed.\n');}
       else{append(task,task.work.files+(task.work.files===1?' file':' files')+' changed in the copy. Your project is unchanged.\n');if(ended==='completed')ended='review';}
     }catch(e){append(task,'The changes could not be read: '+e.message+'\n');if(ended==='completed')ended='failed';}
+    if(['completed','review'].includes(ended)&&!task.checkOf)await readPosts(task).catch(e=>append(task,'The request to post could not be handled: '+e.message+'\n'));
     task.status=ended;task.finishedAt=ended==='waiting'?null:now();active=null;if(task.provider==='codex')limits.codex.checkedAt=null; // Usage changed: ask again.
     desktop?.postMessage({type:'busy',busy:false});
     if(task.status==='review')tell({type:'waiting',id:task.id,title:NAMES[task.provider]+' has a change for you to look at',question:task.title});
+    if(task.status==='completed'&&openPosts(task))tell({type:'waiting',id:task.id,title:NAMES[task.provider]+' wants to post on GitHub',question:task.title});
     if(task.status==='waiting')tell({type:'waiting',id:task.id,title:NAMES[task.provider]+' needs your answer',question:task.ask.question});
     await save().catch(e=>console.error('Failed to save task',e));void startAnswered();}
 }
@@ -495,7 +525,7 @@ async function undoStep(chat,card){
   else throw error('This step cannot be undone here.',409);
   delete card.undo;return 'Put back.';
 }
-const staticRoutes={'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
+const staticRoutes={'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('X-Frame-Options','DENY');
@@ -737,6 +767,16 @@ const server=http.createServer(async(req,res)=>{
         }
         return json(res,200,{ok:true});
       }
+    }
+    const posting=req.method==='POST'&&route.match(/^\/api\/tasks\/([\w-]+)\/posts\/([\w-]+)$/);
+    if(posting){
+      const task=state.tasks.find(t=>t.id===posting[1]),p=task?.posts?.find(p=>p.id===posting[2]),b=await body(req);if(!p)throw error('That request was not found.',404);if(p.state!=='open')throw error('That was answered already.',409);
+      if(b.do==='skip'){p.state='skipped';await save();return json(res,200,p);}
+      if(b.do!=='post'||b.confirm!==true)throw error('Confirm first.');if(['running','cancelling','answered','waiting'].includes(task.status))throw error('The agent is not done yet.',409);
+      if(postLevel(task,p.kind)==='never')throw error('You switched this off for '+NAMES[task.provider]+'. Change it under Settings, Roles and permissions.',403);
+      if(needsFiles(p.kind)&&b.head!==task.work?.head)throw error('The change is different from the one you looked at. Look at it again first.',409);
+      if(b.title!==undefined&&p.title!==undefined)p.title=textField(b.title,200);if(b.body!==undefined&&p.body!==undefined)p.body=textField(b.body,20000);
+      await sendPost(task,p);return json(res,200,p);
     }
     const myTools=()=>findTools({...state.tools,...(state.godot?{godot:state.godot}:{})});
     if(req.method==='GET'&&route==='/api/tools'){const has=async(p,t)=>!t.needs||await stat(path.join(p.path,t.needs)).then(s=>s.isFile(),()=>false);return json(res,200,{tools:await myTools(),projects:Object.fromEntries(await Promise.all(state.projects.map(async p=>[p.id,(await Promise.all(TOOLS.filter(t=>t.project).map(async t=>await has(p,t)?t.id:null))).filter(Boolean)])))});}

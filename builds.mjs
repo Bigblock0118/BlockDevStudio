@@ -1,7 +1,7 @@
 import {execFile} from 'node:child_process';
 
 // Watches a shared test branch on GitHub through the official GitHub CLI and its own sign-in.
-// Reading changes nothing. openPr is the only write, and it runs only after the person confirms.
+// Reading changes nothing. openPr and makeBranch are the only writes here, and they run only after the person confirms.
 const NAME=/^[\w.-]{1,100}$/,SHA=/^[0-9a-f]{40}$/;
 const fail=(message,status=409)=>Object.assign(Error(message),{status});
 export const goodBranch=b=>typeof b==='string'&&/^\w[\w./-]{0,99}$/.test(b)&&!/\.\.|\/\/|\/\.|[./]$|\.lock$/.test(b);
@@ -10,9 +10,9 @@ export const PR_PREFIX='test-build/';
 export function repoOf(remote){const m=String(remote||'').trim().match(/^(?:https?:\/\/(?:[^@/\s]*@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i);return m&&NAME.test(m[1])&&NAME.test(m[2])?m[1]+'/'+m[2]:null;}
 // The CLI keeps its own sign-in. This app never reads it.
 export function ghApi(exe,{timeout=25000}={}){
-  return (route,send)=>new Promise((resolve,reject)=>{
+  return (route,send,{empty=false}={})=>new Promise((resolve,reject)=>{
     const child=execFile(exe,['api',...(send?['-X','POST','--input','-']:[]),route],{timeout,maxBuffer:32*1024*1024,windowsHide:true,shell:false,env:{...process.env,GH_PROMPT_DISABLED:'1'}},(e,out,err)=>{
-      if(!e){try{resolve(JSON.parse(out));}catch{reject(fail('GitHub sent an answer that could not be read.',502));}return;}
+      if(!e){if(empty&&!String(out).trim())return resolve(null);try{resolve(JSON.parse(out));}catch{reject(fail('GitHub sent an answer that could not be read.',502));}return;}
       const code=Number(String(err).match(/HTTP (\d{3})/)?.[1])||0; // The raw message may name the account, so it is not passed on.
       reject(Object.assign(fail(code===404?'GitHub could not find that.':code===401||/auth login/.test(err)?'The GitHub CLI is not signed in. Run gh auth login in a terminal.':code===403||code===429?'GitHub refused this for now. The sign-in may lack access, or the hourly limit is used up.':code===422?'GitHub did not accept that. It may already exist.':'GitHub could not be reached.',502),{code}));
     });

@@ -33,3 +33,5 @@ main{grid-template-columns:220px minmax(0,1fr);gap:0 34px;align-items:start}#pag
 .tool{cursor:default}.tool details{margin-top:6px;font-size:14px}.tool summary{cursor:pointer;min-height:32px;color:var(--accent)}.tool form{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.tool form input{flex:1 1 220px;min-width:0}.tool>button{flex:none}
 #update{border-bottom:1px solid var(--line);margin-bottom:18px;padding-bottom:18px}#update pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;max-height:260px;overflow:auto;margin:0 0 12px}#u-do{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .tick{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}.tick input{width:20px;height:20px;flex:none;accent-color:var(--accent)}#branch-said:empty{display:none}
+.roles select{min-width:92px;padding:0 6px}
+.roles td{position:relative}

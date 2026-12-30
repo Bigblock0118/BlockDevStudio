@@ -12,7 +12,7 @@ Build a local-first multi-provider AI development dashboard, initially optimized
 - Never silently fall back to a paid API. Each provider/profile must be selected explicitly and any paid route separately enabled.
 - Keep the server loopback-only by default. Do not expose the prototype remotely. Preserve host/origin/token checks.
 - Do not execute arbitrary shell strings. Use allowlisted executables with argument arrays and explicit execution confirmation.
-- Preserve read-only review defaults. Before allowing edits, implement isolated worktrees, explicit permissions and independent diff/test review. Never auto-push or merge.
+- Preserve read-only review defaults. Before allowing edits, implement isolated worktrees, explicit permissions and independent diff/test review. Agents never get GitHub access. They ask for a post in their answer (`posting.mjs`), and the app posts it only as far as the person chose for that agent; asking first is the default. Never merge a pull request, push to a main branch, force-push, or delete on GitHub.
 - Cloud use may transmit repository context; require explicit user consent and respect team policies. Ollama prompt-only chat does not automatically read repository files.
 - Keep local data, prompts, logs, secrets, generated builds and provider state out of Git.
 - Use factual statuses: installed, authenticated (if independently verified), ready, running, failed. Never present mock results as live provider results.

@@ -1,4 +1,4 @@
-# BlockDevStudio v0.4
+# BlockDevStudio v0.5
 
 **Your projects. Your agents. One studio.**
 
@@ -63,6 +63,8 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 - **Plugins**: read from the lists Claude Code saved on this computer. It shows the line to paste; the app installs nothing.
 - **Connectors**: searches the public MCP registry when you press Search, and sends only your words. Anyone can list a connector there, so check the maker. A line to paste appears only when the address is plain and needs no key.
 - **Models**: downloads a model into Ollama on this computer after you confirm. Cloud models are refused.
+
+**Posting on GitHub.** An agent never gets GitHub access. It ends its answer with what it wants to post, and the app posts it with your GitHub CLI sign-in, or asks first. **Settings, Roles and permissions** has a choice for each agent and kind: never, ask me (the standard), or by itself. Kinds are its change on a branch of its own (`agents/...`), a pull request, its change merged into the shared test branch, a comment, and a new issue. Only agents that can change files have the first three. A change that touches files which run things or steer agents, holds something like a key, or is too long to check always waits for you. Mentions are switched off, and each text says which agent wrote it. Merging a pull request, pushing to the main branch, force-pushing and deleting are not possible from here.
 
 Claude tasks started here still run without plugins and connectors. They also do not load `CLAUDE.md` by themselves, so each task tells Claude to read `CLAUDE.md` and `AGENTS.md` first.
 

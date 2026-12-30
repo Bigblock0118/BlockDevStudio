@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, and `README.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: December 30, 2026, for version 0.4.1._
+_Last updated: December 30, 2026, for version 0.5.0._
 
 ## What it is
 
@@ -34,6 +34,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - The janitor only cleans up and organizes. It gets no other abilities.
 - Every page has light and dark mode and clear settings, and every feature has short steps in the Guide.
 - Files that agents or tools make are saved in the organized library, where other agents can find them.
+- A person chooses per agent what may be posted on GitHub: never, ask first, or by itself. Merging and the main branch stay with people.
+- This should become the place where nearly all of the studio's work happens, so agents need their full abilities here, within limits a person sets.
 - Nothing pays for usage by itself. Paid routes and credits need a person's yes each time.
 - Steam is for research. Steam, YouTube and TikTok pages are wanted later.
 
