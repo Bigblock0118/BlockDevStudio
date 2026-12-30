@@ -22,7 +22,7 @@ export function snippet(words,text){
   return ((from?'…':'')+plain(from?cut.replace(/^\S*\s/,''):cut)+(at+130<text.length?'…':''));
 }
 // Every file of one folder by name, and the words of its notes. Notes that did not change are not read again.
-async function read(root,before,skip){
+export async function readFolder(root,before,skip){
   const files=[],notes=[],queue=[''];let more=false,first=true;
   while(queue.length&&!more){
     const rel=queue.shift();let list;try{list=await readdir(path.join(root,rel),{withFileTypes:true});}catch(e){if(first)throw e;continue;}first=false;
@@ -44,7 +44,7 @@ async function read(root,before,skip){
     total+=t.text.length;texts.set(at,t);f.words=t;}catch{}}}));
   return {files,notes,texts,more};
 }
-export function createSearch({wait=WAIT,fresh=FRESH,skip=''}={}){
+export function createSearch({wait=WAIT,fresh=FRESH,skip='',read=readFolder}={}){
   const seen=new Map(); // What each folder held when it was last looked through. Memory only.
   function look(root){
     let s=seen.get(root);if(!s)seen.set(root,s={at:0,data:null,busy:null,problem:false});

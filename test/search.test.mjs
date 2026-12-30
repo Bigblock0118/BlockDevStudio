@@ -5,7 +5,7 @@ import {mkdir,mkdtemp,realpath,rm,symlink,utimes,writeFile} from 'node:fs/promis
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {createSearch,score,snippet,wordsOf} from '../search.mjs';
+import {createSearch,readFolder,score,snippet,wordsOf} from '../search.mjs';
 async function sample(){
   const home=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-search-'))),game=path.join(home,'game'),vault=path.join(home,'vault');
   const put=async(at,text='x')=>{await mkdir(path.dirname(at),{recursive:true});await writeFile(at,text);};
@@ -46,7 +46,7 @@ test('a folder listed twice shows a file once, links lead nowhere, and a missing
 });
 test('a slow first look answers at once and says it is still looking',async()=>{
   const {home,...at}=await sample();
-  try{const find=createSearch({wait:0}),r=await find({q:'oven',tasks:[{id:'t',title:'oven',prompt:'',status:'queued'}],...at});assert.equal(r.groups[0].kind,'task');assert.equal(r.looking,true);let next;for(let i=0;i<50&&(!next||next.looking);i++){await new Promise(r=>setTimeout(r,40));next=await find({q:'oven',...at});}assert.equal(next.looking,false);assert.ok(flat(next).file.length);}
+  try{let open;const gate=new Promise(r=>open=r),find=createSearch({wait:0,read:(...a)=>gate.then(()=>readFolder(...a))}),r=await find({q:'oven',tasks:[{id:'t',title:'oven',prompt:'',status:'queued'}],...at});assert.equal(r.groups[0].kind,'task');assert.equal(r.looking,true);open();let next;for(let i=0;i<50&&(!next||next.looking);i++){await new Promise(r=>setTimeout(r,40));next=await find({q:'oven',...at});}assert.equal(next.looking,false);assert.ok(flat(next).file.length);}
   finally{await rm(home,{recursive:true,force:true});}
 });
 test('search needs the token, and a note opens only from inside its folder',async()=>{
