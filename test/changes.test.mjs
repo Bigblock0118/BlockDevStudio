@@ -147,6 +147,32 @@ test('manual test output is removed before replay and the old test prompt is cle
   assert.equal(b.t.flow.state,'stopped');assert.equal(b.t.flow.checkId,undefined);
   assert.deepEqual(b.w.names,['output.test.mjs']);
 }));
+test('replay finishes interrupted cleanup even if the generated file disappeared',()=>withVersion(async({git,p,job})=>{
+  const first=await job('firstjob');await first.edit('old.txt','earlier');assert.equal(await first.add(),true);
+  const {t,w,edit}=await job('laterjob');
+  await edit('output.test.mjs',"import {writeFileSync} from 'node:fs';writeFileSync('generated.uid','output');");
+  const old=w.head,locked={...git,inCopy:(copy,args,o)=>{
+    if(args[0]==='clean')throw Error('file locked');
+    return git.inCopy(copy,args,o);
+  }};
+  await assert.rejects(tryCopy(locked,w,'node',process.execPath),/file locked/);
+  await rm(path.join(w.dir,'generated.uid'));
+  assert.equal(await hasLeftovers(git,w),false);assert.equal(w.trialHead,old);
+  await removeFromVersion(git,p,first.t.id);
+  await replayChange(git,p,t);
+  assert.notEqual(w.head,old);assert.equal(w.trialHead,undefined);
+  const result=await tryCopy(git,w,'node',process.execPath);
+  assert.equal(result.ok,true,result.text);assert.equal(await hasLeftovers(git,w),false);
+}));
+test('trial cleanup verifies removal of nested repositories before clearing the marker',()=>withVersion(async({git,job})=>{
+  const {w,edit}=await job('nested01'),dir=path.join(w.dir,'fixture');
+  await edit('fixture.test.mjs',"import {execFileSync} from 'node:child_process';execFileSync('git',['init','-q','fixture']);");
+  const skipped={...git,inCopy:(copy,args,o)=>args[0]==='clean'?{code:0,out:''}:git.inCopy(copy,args,o)};
+  await assert.rejects(tryCopy(skipped,w,'node',process.execPath).then(async r=>console.log(r,await there(dir),await git.inCopy(w,['clean','-nffd']))),/leftover/i);
+  assert.equal(w.trialHead,w.head);assert.equal(await there(dir),true);
+  const result=await tryCopy(git,w,'node',process.execPath);
+  assert.equal(result.ok,true,result.text);assert.equal(await there(dir),false);assert.equal(w.trialHead,undefined);
+}));
 test('an interrupted test leaves a saved marker and the next run restores the recorded copy',()=>withVersion(async({git,job})=>{
   const {w,edit}=await job('cutshort');
   await edit('output.test.mjs',"import {existsSync,writeFileSync} from 'node:fs';if(existsSync('generated.uid'))throw Error('leftover');writeFileSync('generated.uid','test');writeFileSync('old.txt','changed');");

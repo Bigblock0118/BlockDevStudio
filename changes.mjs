@@ -75,7 +75,7 @@ export async function touching(git,w,waiting){
   return {mine:dirty.slice(0,20),others};
 }
 // A copy is tidied before the agent continues, because a try-out may have touched its files.
-export async function resetCopy(git,w){await git.inCopy(w,['reset','--hard',w.head],{timeout:120000});await git.inCopy(w,['clean','-fdq']);}
+export async function resetCopy(git,w,{nested=false}={}){await git.inCopy(w,['reset','--hard',w.head],{timeout:120000});await git.inCopy(w,['clean',nested?'-ffdq':'-fdq']);}
 export async function dropCopy(git,w){
   await git.at(w.root,['worktree','remove','--force','--force',w.dir],{timeout:120000}).catch(()=>{});if(await isDir(w.dir))await rm(w.dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});await git.at(w.root,['worktree','prune']).catch(()=>{});
   delete w.trialHead;
@@ -142,6 +142,7 @@ export async function addToVersion(git,p,task,checker,guard){
 export async function replayChange(git,p,task){
   const w=task.work;
   if(destination(p)!=='test'||!w.testBase||w.state!=='review'||path.relative(path.join(w.root,w.inside||''),p.path))throw fail('Choose a test change waiting for review.');
+  if(w.trialHead)await cleanTrial(git,w);
   const v=await syncVersion(git,p)||await currentVersion(git,p,w.root);
   if(await ancestor(git,w.root,w.base,v.head)){
     await mergeTree(git,w.root,v.head,w.head,v.entries.length?'job':'sync',v.base);
@@ -273,12 +274,14 @@ export async function tryKind(dir){const has=async f=>{try{return (await stat(pa
 export const tryCommands=(kind,executable,dir)=>kind==='godot'?[['--headless','--path',dir,'--import'],['--headless','--path',dir,'--quit-after','300']].map(args=>({executable,args})):[{executable,args:['--test']}];
 export const godotErrors=text=>text.split(/\r?\n/).filter(l=>/^\s*(SCRIPT ERROR|ERROR|USER ERROR|USER SCRIPT ERROR):/.test(l));
 // Clean up output from manual checks and handoffs alike, only in a clean agent copy.
-export const hasLeftovers=async(git,w)=>!!(await git.inCopy(w,['status','--porcelain','--untracked-files=all'])).out;
+export const hasLeftovers=async(git,w)=>!!(await git.inCopy(w,['status','--porcelain','--untracked-files=normal'])).out;
 export async function cleanTrial(git,w,confirmedHead){
   if(w.state!=='review'||!w.head||(confirmedHead||w.trialHead)!==w.head||
     (await git.inCopy(w,['symbolic-ref','HEAD'])).out.trim()!=='refs/heads/'+w.branch||
     (await git.inCopy(w,['rev-parse','HEAD'])).out.trim()!==w.head)throw fail('The task copy changed. Nothing was discarded.');
-  await resetCopy(git,w);
+  // Tests may create Git repositories. A single -f silently leaves those behind.
+  await resetCopy(git,w,{nested:true});
+  if(await hasLeftovers(git,w))throw fail('The task copy still has leftover files. Close any program using them and try again.');
   delete w.trialHead;
 }
 export async function recoverTrials(tasks,copyGit,append){
