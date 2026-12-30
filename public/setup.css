@@ -4,7 +4,7 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;min-height:
 input,select{min-height:44px;padding:0 12px;border:1px solid var(--edge);border-radius:9px;background:var(--field);width:100%}
 #notice{width:min(var(--page),calc(100% - 32px));margin:0 auto 12px;padding:12px 16px;border-radius:10px;background:var(--bad-bg);border:1px solid var(--bad-edge)}
 #mine{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));margin-bottom:22px}
-.project{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.project canvas{display:block;width:100%;image-rendering:pixelated}.project .in{padding:14px;display:grid;gap:10px}.project small{color:var(--muted);overflow-wrap:anywhere;font-size:13px}
+.project .set{display:grid;gap:8px}.project{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.project canvas{display:block;width:100%;image-rendering:pixelated}.project .in{padding:14px;display:grid;gap:10px}.project small{color:var(--muted);overflow-wrap:anywhere;font-size:13px}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pair label{font-size:13px;color:var(--muted)}.tools{display:flex;flex-wrap:wrap;gap:8px}.tools button{padding:0 12px;font-size:14px}.tools :last-child{margin-left:auto;border-color:transparent;background:none;color:var(--muted)}
 #add{border:1px dashed var(--edge);border-radius:12px;padding:18px}#ways{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:22px}#by-path{display:flex;gap:8px;flex:1 1 320px}
 .found-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:6px}.found-head input{max-width:260px}

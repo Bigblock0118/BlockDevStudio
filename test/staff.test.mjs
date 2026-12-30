@@ -17,6 +17,8 @@ const freePort=async()=>{const s=net.createServer();await new Promise(r=>s.liste
 test('the janitor can only suggest cleanup, and the secretary cannot suggest file changes',()=>{
   let r=parseSteps('janitor',steps({do:'new_task',project:'Game',agent:'codex',title:'x',prompt:'y'},{do:'run_task',task:'dddddddd'},{do:'shell',command:'x'}),state,{path:'/x'});assert.deepEqual([r.text,r.cards,r.dropped],['Sure.',[],3]);
   r=parseSteps('janitor',steps({do:'clear_tasks',tasks:['aaaaaaaa','bbbbbbbb','dddddddd']}),state,null);assert.deepEqual(r.cards[0].tasks,[state.tasks[0].id]);
+  const active={...state,tasks:[{...state.tasks[0],status:'completed',work:{state:'added',inTest:true}}]};
+  assert.equal(parseSteps('janitor',steps({do:'clear_tasks',tasks:['aaaaaaaa']}),active,null).cards.length,0);
   assert.equal(parseSteps('janitor',steps({do:'bin_files',files:['a.png']}),state,null).cards.length,0);assert.equal(parseSteps('janitor',steps({do:'bin_files',files:['a.png']}),state,{path:'/x'}).cards.length,1);
   r=parseSteps('secretary',steps({do:'bin_files',files:['a']},{do:'retry_task',task:'cccccccc'},{do:'run_task',task:'aaaaaaaa'},{do:'new_task',project:'game',agent:'claude',title:'Go',prompt:'Look'},{do:'new_task',project:'Nope',agent:'claude',title:'Go',prompt:'Look'}),state,null,{agents:[{provider:'claude',model:null,name:'Claude'}]});
   assert.deepEqual(r.cards.map(c=>c.do),['retry_task','new_task']);assert.equal(r.cards[1].projectId,'p');assert.equal(r.dropped,3);

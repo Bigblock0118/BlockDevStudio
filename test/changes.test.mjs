@@ -8,7 +8,8 @@ import path from 'node:path';
 import {APP_SERVER} from './codex-app.mjs';
 import {claude} from './stand-in-claude.mjs';
 import {parseSteps} from '../staff.mjs';
-import {acts,addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryOut} from '../changes.mjs';
+import {jobState,jobWait} from '../team.mjs';
+import {destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,acts,addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,resetCopy,takeBack,tryCommands,tryKind,tryCopy,tryOut,cleanTrial,hasLeftovers,recoverTrials} from '../changes.mjs';
 import {editArgs,reviewArgs} from '../claude.mjs';
 import {findCommand} from '../providers.mjs';
 const there=p=>access(p).then(()=>true,()=>false),gitExe=findCommand(['git']);
@@ -48,8 +49,221 @@ test('agent suggestions cannot enable automatic additions',()=>{
   for(const role of ['secretary','janitor','supervisor'])assert.deepEqual(parseSteps(role,reply,{projects:[project],tasks:[]}).cards,[]);
   assert.equal(project.autoAdd,undefined);
 });
+test('only project settings choose a destination and the old switch keeps its meaning',()=>{
+  assert.equal(destination({}),'wait');assert.equal(destination({autoAdd:false,testOnly:true}),'wait');
+  assert.equal(destination({autoAdd:true}),'project');
+  const project={id:'p',name:'Game',autoAdd:true,testOnly:true};
+  for(const role of ['secretary','janitor','supervisor']){
+    const reply='\x60\x60\x60steps\n[{"do":"auto-add","project":"Game","enabled":true,"testOnly":false},{"do":"promote","project":"Game"}]\n\x60\x60\x60';
+    assert.deepEqual(parseSteps(role,reply,{projects:[project],tasks:[]}).cards,[]);
+    assert.equal(destination(project),'test');
+  }
+});
+test('pull request reviews and repairs keep their own copy and posting rules',()=>{
+  const project={autoAdd:true,testOnly:true};
+  assert.equal(usesTestVersion({},project),true);
+  assert.equal(usesTestVersion({localTest:true},{autoAdd:false}),true);
+  for(const action of ['look','repair'])assert.equal(usesTestVersion({pull:{do:action}},project),false);
+});
 const maker=work=>({id:'m',provider:'codex',projectId:'p',title:'Speed',status:'review',work:{...work,autoReview:'c'}});
 const approval={id:'c',checkOf:'m',projectId:'p',checked:'rev',provider:'claude',status:'completed',answer:'Looks good.'};
+async function withVersion(run){
+  const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-version-')));
+  try{
+    const {dir,g}=await repo(tmp),git=gitFor(gitExe,path.join(tmp,'none')),p={id:'p',path:dir,autoAdd:true,testOnly:true};
+    const job=async id=>{
+      const t={...maker(await openJobCopy(git,p,path.join(tmp,'work'),id)),id,title:id},w=t.work;
+      const edit=async(file,text)=>{await writeFile(path.join(w.dir,file),text);await record(git,w);};
+      const add=async(answer='Looks good.')=>addApproved(git,p,t,{...approval,checkOf:id,checked:w.head,answer});
+      return {t,w,edit,add};
+    };
+    await run({dir,g,git,p,job});
+  }finally{await rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
+}
+test('a waiting job sees the checked test change and only promotion changes the project',()=>withVersion(async({dir,g,git,p,job})=>{
+  const start=g('rev-parse','HEAD'),a=await job('firstjob');
+  await a.edit('player.gd','speed = 7\n');
+  assert.equal(await a.add('Needs work'),false);assert.equal(p.testVersion,undefined);
+  assert.equal(await a.add(),true,a.w.autoReason);
+  const [e]=p.testVersion.entries;assert.deepEqual([e.maker,e.checker],['codex','claude']);
+  const first={n:1,taskId:a.t.id,title:'First'},second={after:[1]},plan={jobs:[first]};
+  first.state=jobState(first,[a.t]);assert.ok(jobWait(plan,second));
+  a.t.status='completed';first.state=jobState(first,[a.t]);assert.equal(jobWait(plan,second),null);
+  const b=await job('secondjob');assert.equal(await readFile(path.join(b.w.dir,'player.gd'),'utf8'),'speed = 7\n');
+  await b.edit('old.txt','second\n');assert.equal(await b.add(),true,b.w.autoReason);
+  assert.equal(g('rev-parse','HEAD'),start);assert.equal(g('status','--porcelain'),'');
+  const head=p.testVersion.head;
+  await assert.rejects(removeFromVersion(git,p,a.t.id),/later change/);assert.equal(p.testVersion.head,head);
+  await writeFile(path.join(dir,'mine.txt'),'mine');
+  await assert.rejects(promoteVersion(git,p,head),/uncommitted/);assert.equal(await readFile(path.join(dir,'mine.txt'),'utf8'),'mine');
+  g('add','mine.txt');g('commit','-qm','my change');
+  await assert.rejects(promoteVersion(git,p,head),/changed/);
+  assert.equal(g('show',p.testVersion.head+':mine.txt'),'mine');
+  await promoteVersion(git,p,p.testVersion.head);assert.equal(p.testVersion,undefined);
+  assert.equal(g('show','HEAD:player.gd'),'speed = 7');assert.equal(g('show','HEAD:old.txt'),'second');assert.equal(g('show','HEAD:mine.txt'),'mine');
+}));
+test('taking out one independent change preserves the other and blocks stale copies',()=>withVersion(async({git,p,g,job,dir})=>{
+  const a=await job('firstjob'),b=await job('parallel');
+  await a.edit('player.gd','changed\n');await b.edit('old.txt','parallel\n');
+  assert.equal(await a.add(),true);assert.equal(await b.add(),true,b.w.autoReason);
+  const stale=await job('stalejob');await stale.edit('more.txt','more');
+  await writeFile(path.join(dir,'mine.txt'),'mine');g('add','mine.txt');g('commit','-qm','project work');
+  await syncVersion(git,p);
+  await removeFromVersion(git,p,a.t.id);
+  assert.equal(g('show',p.testVersion.head+':mine.txt'),'mine');
+  assert.equal(g('show',p.testVersion.head+':player.gd'),g('show','HEAD:player.gd'));assert.equal(g('show',p.testVersion.head+':old.txt'),'parallel');
+  assert.equal(await stale.add(),false);assert.match(stale.w.autoReason,/no longer/);
+  await removeFromVersion(git,p,b.t.id);assert.equal(p.testVersion,undefined);
+}));
+test('removed sequential work can be checked again without restoring the older change',()=>withVersion(async({git,p,g,job})=>{
+  const a=await job('firstjob');await a.edit('player.gd','first\n');assert.equal(await a.add(),true);
+  const b=await job('laterjob');await b.edit('old.txt','second\n');assert.equal(await b.add(),true);
+  await removeFromVersion(git,p,b.t.id);await removeFromVersion(git,p,a.t.id);
+  const old=b.w.head;
+  Object.assign(b.w,{state:'review',inTest:false,check:{kind:'node',ok:true},autoReview:'c'});
+  b.t.flow={state:'done',check:'claude',rounds:2,round:1,tests:'auto',steps:[{who:'Tests',ok:true}]};
+  await replayChange(git,p,b.t);
+  assert.equal(b.t.flow.state,'stopped');assert.match(b.t.flow.why,/new check/);
+  assert.deepEqual(b.t.flow.steps,[]);assert.equal(b.t.flow.check,'claude');
+  assert.notEqual(b.w.head,old);assert.equal(b.w.check,undefined);assert.equal(b.w.autoReview,undefined);
+  assert.equal(await b.add(),false);
+  b.w.autoReview='c';assert.equal(await b.add(),true,b.w.autoReason);
+  assert.equal(g('show',p.testVersion.head+':player.gd'),g('show','HEAD:player.gd'));
+  assert.equal(g('show',p.testVersion.head+':old.txt'),'second');
+  assert.equal(g('show','refs/blockdevstudio/replay/'+old+':player.gd'),'first');
+}));
+test('manual test output is removed before replay and the old test prompt is cleared',()=>withVersion(async({git,p,job})=>{
+  const a=await job('firstjob');await a.edit('old.txt','earlier\n');assert.equal(await a.add(),true);
+  const b=await job('laterjob'),output=path.join(b.w.dir,'generated.uid');
+  await b.edit('output.test.mjs',"import {writeFileSync} from 'node:fs';writeFileSync('generated.uid','test');writeFileSync('old.txt','changed');");
+  await writeFile(output,'existing');
+  await assert.rejects(tryCopy(git,b.w,'node',process.execPath),/unsaved/);
+  assert.equal(await readFile(output,'utf8'),'existing');await rm(output);
+  const result=await tryCopy(git,b.w,'node',process.execPath);assert.equal(result.ok,true,result.text);
+  assert.equal(await there(output),false);assert.equal(await readFile(path.join(b.w.dir,'old.txt'),'utf8'),'earlier\n');
+  await removeFromVersion(git,p,a.t.id);
+  b.t.flow={state:'ask',check:'claude',tests:'ask',rounds:2,checkId:'old',steps:[]};
+  await replayChange(git,p,b.t);
+  assert.equal(b.t.flow.state,'stopped');assert.equal(b.t.flow.checkId,undefined);
+  assert.deepEqual(b.w.names,['output.test.mjs']);
+}));
+test('replay finishes interrupted cleanup even if the generated file disappeared',()=>withVersion(async({git,p,job})=>{
+  const first=await job('firstjob');await first.edit('old.txt','earlier');assert.equal(await first.add(),true);
+  const {t,w,edit}=await job('laterjob');
+  await edit('output.test.mjs',"import {writeFileSync} from 'node:fs';writeFileSync('generated.uid','output');");
+  const old=w.head,locked={...git,inCopy:(copy,args,o)=>{
+    if(args[0]==='clean')throw Error('file locked');
+    return git.inCopy(copy,args,o);
+  }};
+  await assert.rejects(tryCopy(locked,w,'node',process.execPath),/file locked/);
+  await rm(path.join(w.dir,'generated.uid'));
+  assert.equal(await hasLeftovers(git,w),false);assert.equal(w.trialHead,old);
+  await removeFromVersion(git,p,first.t.id);
+  await replayChange(git,p,t);
+  assert.notEqual(w.head,old);assert.equal(w.trialHead,undefined);
+  const result=await tryCopy(git,w,'node',process.execPath);
+  assert.equal(result.ok,true,result.text);assert.equal(await hasLeftovers(git,w),false);
+}));
+test('trial cleanup verifies removal of nested repositories before clearing the marker',()=>withVersion(async({git,job})=>{
+  const {w,edit}=await job('nested01'),dir=path.join(w.dir,'fixture');
+  await edit('fixture.test.mjs',"import {existsSync} from 'node:fs';if(existsSync('fixture'))throw Error('nested repository survived cleanup');");
+  w.trialHead=w.head;
+  await git.at(w.dir,['init','-q','fixture']);
+  await writeFile(path.join(dir,'output.txt'),'test output');
+  // A single force flag leaves nested repositories behind without reporting failure.
+  const skipped={...git,inCopy:(copy,args,o)=>git.inCopy(copy,args[0]==='clean'?['clean','-fdq']:args,o)};
+  await assert.rejects(cleanTrial(skipped,w),/leftover/i);
+  assert.equal(w.trialHead,w.head);assert.equal(await there(dir),true);
+  const result=await tryCopy(git,w,'node',process.execPath);
+  assert.equal(result.ok,true,result.text);assert.equal(await there(dir),false);assert.equal(w.trialHead,undefined);
+}));
+test('an interrupted test leaves a saved marker and the next run restores the recorded copy',()=>withVersion(async({git,job})=>{
+  const {w,edit}=await job('cutshort');
+  await edit('output.test.mjs',"import {existsSync,writeFileSync} from 'node:fs';if(existsSync('generated.uid'))throw Error('leftover');writeFileSync('generated.uid','test');writeFileSync('old.txt','changed');");
+  const output=path.join(w.dir,'generated.uid'),original=await readFile(path.join(w.dir,'old.txt'),'utf8');
+  let saved;
+  const interrupted={...git,inCopy:(copy,args,o)=>{if(args[0]==='reset')throw Error('interrupted');return git.inCopy(copy,args,o);}};
+  await assert.rejects(tryCopy(interrupted,w,'node',process.execPath,{save:async()=>{
+    assert.equal(await there(output),false);saved=structuredClone(w);
+  }}),/interrupted/);
+  assert.equal(saved.trialHead,w.head);assert.equal(await there(output),true);
+  const snapshots=[];
+  const result=await tryCopy(git,saved,'node',process.execPath,{save:async()=>snapshots.push(saved.trialHead)});
+  assert.equal(result.ok,true,result.text);assert.deepEqual(snapshots,[w.head,undefined]);
+  assert.equal(await hasLeftovers(git,saved),false);
+  assert.equal(await readFile(path.join(w.dir,'old.txt'),'utf8'),original);
+  await writeFile(output,'older leftover');
+  await assert.rejects(cleanTrial(git,saved),/Nothing was discarded/);
+  await assert.rejects(cleanTrial(git,saved,'stale'),/Nothing was discarded/);
+  assert.equal(await there(output),true);
+  await cleanTrial(git,saved,saved.head);assert.equal(await there(output),false);
+}));
+test('a send-back after failed test cleanup records only agent edits and can test again',()=>withVersion(async({git,job})=>{
+  const {w,t,edit}=await job('sendback');
+  await edit('output.test.mjs',"import {writeFileSync} from 'node:fs';writeFileSync('generated.uid','output');writeFileSync('old.txt','test');");
+  const head=w.head,log=[],locked={...git,inCopy:(copy,args,o)=>{
+    if(args[0]==='reset')throw Error('file locked');
+    return git.inCopy(copy,args,o);
+  }};
+  await assert.rejects(tryCopy(locked,w,'node',process.execPath),/file locked/);
+  await recoverTrials([t],()=>locked,(_,message)=>log.push(message));
+  assert.match(log[0],/file locked/);
+  await assert.rejects(record(locked,w),/file locked/);
+  assert.equal(w.head,head);assert.equal(w.trialHead,head);
+  // The lock clears before the person sends it back again.
+  await record(git,w);await resetCopy(git,w);
+  assert.equal(w.head,head);assert.equal(w.trialHead,undefined);
+  await edit('fix.txt','agent fix');
+  assert.notEqual(w.head,head);
+  assert.deepEqual((await readChanges(git,w)).files.map(f=>f.path),['fix.txt','output.test.mjs']);
+  const result=await tryCopy(git,w,'node',process.execPath);
+  assert.equal(result.ok,true,result.text);assert.equal(await hasLeftovers(git,w),false);
+}));
+test('startup recovers marked review copies and leaves closed tasks alone',()=>withVersion(async({git,job})=>{
+  const {t,w,edit}=await job('startup1');
+  await edit('fix.txt','keep');w.trialHead=w.head;
+  await writeFile(path.join(w.dir,'fix.txt'),'test output');
+  await writeFile(path.join(w.dir,'generated.uid'),'output');
+  const closed={work:{state:'added',trialHead:w.head}},log=[];
+  await recoverTrials([t,closed],()=>git,(_,message)=>log.push(message));
+  assert.deepEqual(log,[]);assert.equal(closed.work.trialHead,undefined);
+  assert.equal(w.trialHead,undefined);assert.equal(await hasLeftovers(git,w),false);
+  assert.equal(await readFile(path.join(w.dir,'fix.txt'),'utf8'),'keep');
+  w.trialHead=w.head;await dropCopy(git,w);assert.equal(w.trialHead,undefined);
+}));
+test('a job conflicting with a newer project commit identifies the project despite other test changes',()=>withVersion(async({git,p,job,g,dir})=>{
+  const first=await job('firstjob');await first.edit('first.txt','one');assert.equal(await first.add(),true);
+  const b=await job('laterjob');await b.edit('old.txt','job');
+  await writeFile(path.join(dir,'old.txt'),'project');g('commit','-qam','new project commit');
+  const head=p.testVersion.head;
+  assert.equal(await b.add(),false);assert.match(b.w.autoReason,/project changed the same places.*Redo this job on the latest version.*old.txt/);
+  assert.equal(p.testVersion.head,head);assert.equal(g('show','HEAD:old.txt'),'project');
+  assert.equal(g('show',b.w.head+':old.txt'),'job');
+  await assert.rejects(replayChange(git,p,b.t),/project changed the same places.*old.txt/);
+}));
+test('parallel jobs identify conflicts inside the test version on addition and replay',()=>withVersion(async({git,p,job})=>{
+  const first=await job('firstjob');await first.edit('first.txt','one');assert.equal(await first.add(),true);
+  const a=await job('jobtwo'),b=await job('jobthree');
+  await a.edit('old.txt','a');await b.edit('old.txt','b');assert.equal(await a.add(),true);
+  const head=p.testVersion.head;
+  assert.equal(await b.add(),false);assert.match(b.w.autoReason,/another change in the test version.*old.txt/);
+  await assert.rejects(replayChange(git,p,b.t),/another change in the test version.*old.txt/);
+  assert.equal(p.testVersion.head,head);
+}));
+test('conflicting replay leaves the original task copy untouched',()=>withVersion(async({git,p,g,job})=>{
+  const a=await job('firstjob');await a.edit('old.txt','first\n');assert.equal(await a.add(),true);
+  const b=await job('laterjob');await b.edit('old.txt','second\n');const old=b.w.head;
+  await removeFromVersion(git,p,a.t.id);
+  await assert.rejects(replayChange(git,p,b.t),/conflict.*old.txt/);
+  assert.equal(b.w.head,old);assert.equal(await readFile(path.join(b.w.dir,'old.txt'),'utf8'),'second\n');
+  assert.equal(g('status','--porcelain'),'');
+}));
+test('a conflict with the project stops sync, promotion and the next job without losing either version',()=>withVersion(async({git,p,g,job,dir})=>{
+  const a=await job('firstjob');await a.edit('old.txt','agent\n');assert.equal(await a.add(),true);
+  const head=p.testVersion.head;await writeFile(path.join(dir,'old.txt'),'person\n');g('commit','-qam','person');
+  for(const action of [()=>syncVersion(git,p),()=>job('secondjob'),()=>promoteVersion(git,p,head)])await assert.rejects(action,/old.txt/);
+  assert.equal(p.testVersion.head,head);assert.equal(g('show',head+':old.txt'),'agent');assert.equal(g('show','HEAD:old.txt'),'person');assert.equal(g('status','--porcelain'),'');
+}));
 test('automatic additions require independent approval of the current revision and passing tests',()=>{
   const t=maker({head:'rev'});
   const claude={...t,provider:'claude'},codex={...approval,provider:'codex',answer:'Reading files\nlooks good'};
@@ -109,7 +323,7 @@ async function startTestServer(t,tmp,bin){
     const find=async id=>(await call('/api/state')).state.tasks.find(t=>t.id===id),until=async(id,want)=>{let t;for(let i=0;i<80;i++){t=await find(id);if(t.status===want)return t;await new Promise(r=>setTimeout(r,100));}assert.fail(t.status+': '+t.log);};
     return {call,until,url};
 }
-test('final Codex verdict controls automatic addition before the next queued task starts',async t=>{
+for(const testOnly of [false,true])test(testOnly?'the next queued task reads the local test version before the person promotes it':'final Codex verdict controls automatic addition before the next queued task starts',async t=>{
   const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-verdict-'))),bin=path.join(tmp,'bin'),data=path.join(tmp,'data');
   try{
     const {dir}=await repo(tmp),git=gitFor(gitExe,path.join(tmp,'none')),id='abcd1234-1234',project={id:'game',name:'Game',path:dir};
@@ -139,9 +353,10 @@ let prompt='';process.stdin.on('data',c=>prompt+=c).on('end',()=>{
 });
 `,{mode:0o755});
     const {call,until,url}=await startTestServer(t,tmp,bin);
-    const route='/api/projects/game/',setting={enabled:true,path:dir,confirm:true};
+    const route='/api/projects/game/',setting={enabled:true,path:dir,confirm:true,...(testOnly?{testOnly:true}:{})};
     assert.equal((await call(route+'auto-add',setting)).status,403);
-    await call(route+'update',{autoAdd:true});
+    await call(route+'update',{autoAdd:true,testOnly:true});
+    assert.equal((await call('/api/state')).state.projects[0].testOnly,undefined);
     assert.equal((await call('/api/state')).state.projects[0].autoAdd,undefined);
     assert.equal((await call(route+'auto-add',setting,{Origin:url,'Sec-Fetch-Site':'same-origin'})).status,200);
     const review=()=>call('/api/tasks/'+id+'/changes/check',{confirm:true,provider:'codex'});
@@ -154,6 +369,22 @@ let prompt='';process.stdin.on('data',c=>prompt+=c).on('end',()=>{
     await writeFile(path.join(data,'release'),'');
     assert.equal((await until(next.id,'completed')).answer,'approved');
     const done=await until(id,'completed');assert.equal(done.work.state,'added');assert.equal(done.autoAdds[0].check,second.id);
+    const file=path.join(dir,'player.gd');
+    if(testOnly){
+      assert.equal(await readFile(file,'utf8'),'speed = 1\njump = 2\n');
+      const current=async()=>(await call('/api/state')).state.projects[0].testVersion;
+      const v=await current(),person={Origin:url,'Sec-Fetch-Site':'same-origin'},body={head:v.head,confirm:true,path:dir,task:id};
+      assert.equal(v.entries[0].checker,'codex');
+      assert.equal((await call(route+'test-version/promote',body)).status,403);
+      assert.equal((await call(route+'test-version/remove',body,person)).status,200);
+      assert.equal(await current(),undefined);
+      assert.equal((await until(id,'review')).work.head,work.head);
+      const again=await review();assert.equal(again.status,201);
+      await until(id,'completed');
+      assert.equal((await call(route+'test-version/promote',{...body,head:(await current()).head},person)).status,200);
+      assert.equal(await current(),undefined);
+    }
+    assert.equal(await readFile(file,'utf8'),'approved');
   }finally{t.after(()=>rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200}));}
 });
 test('a handoff adds its change only at the end, and never after the person stopped it',{skip:process.platform==='win32'},async t=>{

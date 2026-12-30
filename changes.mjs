@@ -36,6 +36,8 @@ export async function openCopy(git,project,workRoot,id,from=''){
 }
 // Records what the copy holds now. Later steps use this record, so what was reviewed is exactly what gets added.
 export async function record(git,w,{who='Agent',title='Change'}={}){
+  // A send-back or restarted handoff must never record output from an interrupted test.
+  if(w.trialHead)await cleanTrial(git,w);
   await git.inCopy(w,['add','-A'],{timeout:120000});const tree=(await git.inCopy(w,['write-tree'])).out.trim();
   if(tree!==(await git.inCopy(w,['rev-parse',w.head+'^{tree}'])).out.trim()){
     const env=Object.fromEntries(['AUTHOR','COMMITTER'].flatMap(r=>[['GIT_'+r+'_NAME',who+' in BlockDevStudio'],['GIT_'+r+'_EMAIL','agent@blockdevstudio.invalid']]));
@@ -73,20 +75,146 @@ export async function touching(git,w,waiting){
   return {mine:dirty.slice(0,20),others};
 }
 // A copy is tidied before the agent continues, because a try-out may have touched its files.
-export async function resetCopy(git,w){await git.inCopy(w,['reset','--hard',w.head],{timeout:120000});await git.inCopy(w,['clean','-fdq']);}
+export async function resetCopy(git,w,{nested=false}={}){await git.inCopy(w,['reset','--hard',w.head],{timeout:120000});await git.inCopy(w,['clean',nested?'-ffdq':'-fdq']);}
 export async function dropCopy(git,w){
   await git.at(w.root,['worktree','remove','--force','--force',w.dir],{timeout:120000}).catch(()=>{});if(await isDir(w.dir))await rm(w.dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});await git.at(w.root,['worktree','prune']).catch(()=>{});
+  delete w.trialHead;
 }
 export async function dropBranch(git,w){await git.at(w.root,['branch','-D',w.branch]).catch(()=>{});}
+// Test versions use a private local ref. Merge immutable snapshots without checking out the person's files.
+export const destination=p=>p?.autoAdd===true?p.testOnly===true?'test':'project':'wait';
+// Pull requests have their own base and posting permissions, independent of local additions.
+export const usesTestVersion=(task,p)=>!task.pull&&(task.localTest===true||destination(p)==='test');
+const ancestor=async(git,root,a,b)=>(await git.at(root,['merge-base','--is-ancestor',a,b],{ok:[0,1]})).code===0;
+async function combine(git,root,left,right,context='sync',projectBase){
+  if(await ancestor(git,root,left,right))return right;
+  if(await ancestor(git,root,right,left))return left;
+  const tree=await mergeTree(git,root,left,right,context,projectBase);
+  return snapshot(git,root,tree,[left,right]);
+}
+async function snapshot(git,root,tree,parents){
+  const env={GIT_AUTHOR_NAME:'BlockDevStudio',GIT_AUTHOR_EMAIL:'agent@blockdevstudio.invalid',GIT_COMMITTER_NAME:'BlockDevStudio',GIT_COMMITTER_EMAIL:'agent@blockdevstudio.invalid'};
+  return (await git.at(root,['commit-tree',tree,...parents.flatMap(id=>['-p',id]),'-m','Update local test version'],{env})).out.trim();
+}
+async function keepVersion(git,p,v){
+  const ref='refs/blockdevstudio/test/'+p.id;
+  if(v){
+    await git.at(v.root,['update-ref',ref,v.head]);
+    p.testVersion=v;
+  }else{
+    const old=p.testVersion;
+    delete p.testVersion;
+    await git.at(old.root,['update-ref','-d',ref,old.head]).catch(()=>{});
+  }
+}
+async function currentVersion(git,p,root){
+  const branch=(await git.at(root,['branch','--show-current'])).out.trim(),base=(await git.at(root,['rev-parse','HEAD'])).out.trim(),v=p.testVersion;
+  if(!branch||v&&(v.branch!==branch||v.root!==root))throw fail('Return to the project branch '+(v?.branch||'you want to test')+' first.');
+  if(!v)return {root,branch,base,head:base,entries:[]};
+  if(base===v.base)return v;
+  if(!await ancestor(git,root,v.base,base))throw fail('The project history changed. Restore the original branch before continuing.');
+  return {...v,base,head:await combine(git,root,base,v.head)};
+}
+export async function syncVersion(git,p){
+  const old=p.testVersion;
+  if(!old)return;
+  const v=await currentVersion(git,p,old.root);
+  if(v!==old)await keepVersion(git,p,v);
+  return v;
+}
+export async function openJobCopy(git,p,workRoot,id){
+  const v=destination(p)==='test'?await syncVersion(git,p):null;
+  const w=await openCopy(git,p.path,workRoot,id,v?.head);
+  if(v)w.testBase=true;
+  return w;
+}
+export async function addToVersion(git,p,task,checker,guard){
+  const w=task.work,v=await currentVersion(git,p,w.root);
+  if(!await ancestor(git,w.root,w.base,v.head))throw fail(w.testBase?'This job used a change no longer in the test version. Choose Reapply edits to prepare a fresh check.':'This job started on a different project version. Check the branch first.');
+  const head=await combine(git,w.root,v.head,w.head,v.entries.length?'job':'sync',v.base);
+  const entry={task:task.id,title:task.title,maker:task.provider,checker,base:w.base,head:w.head,before:v.head,projectBase:v.base};
+  if(destination(p)!=='test'||!guard())throw fail('The approval or destination changed. Check again.');
+  await keepVersion(git,p,{...v,head,entries:[...v.entries,entry]});
+  task.localTest=true;Object.assign(w,{state:'added',inTest:true,after:head});
+}
+// Give merge-tree the task's original base as the common parent. Only its own edits
+// should return, never the history of changes that were taken out.
+export async function replayChange(git,p,task){
+  const w=task.work;
+  if(destination(p)!=='test'||!w.testBase||w.state!=='review'||path.relative(path.join(w.root,w.inside||''),p.path))throw fail('Choose a test change waiting for review.');
+  if(w.trialHead)await cleanTrial(git,w);
+  const v=await syncVersion(git,p)||await currentVersion(git,p,w.root);
+  if(await ancestor(git,w.root,w.base,v.head)){
+    await mergeTree(git,w.root,v.head,w.head,v.entries.length?'job':'sync',v.base);
+    throw fail('The original base is still present. No edits need to be reapplied.');
+  }
+  const tree=(await git.at(w.root,['rev-parse',v.head+'^{tree}'])).out.trim();
+  const target=await snapshot(git,w.root,tree,[w.base]);
+  const merged=await mergeTree(git,w.root,target,w.head,'replay');
+  if(merged===tree)throw fail('The current version already includes these edits.');
+  const head=await snapshot(git,w.root,merged,[v.head]);
+  const files=await list(git,{root:w.root,base:v.head,head});
+  if((await git.inCopy(w,['symbolic-ref','HEAD'])).out.trim()!=='refs/heads/'+w.branch||
+    (await git.inCopy(w,['rev-parse','HEAD'])).out.trim()!==w.head||
+    (await git.inCopy(w,['status','--porcelain','--untracked-files=all'])).out)throw fail('The task copy changed. Save its edits before reapplying.');
+  // Preserve the original snapshot even after its branch moves. Only touch the agent copy.
+  await git.at(w.root,['update-ref','refs/blockdevstudio/replay/'+w.head,w.head]);
+  await git.inCopy(w,['reset','--keep',head]);
+  Object.assign(w,{base:v.head,head,files:files.length,names:files.slice(0,60).map(f=>f.path),autoReason:'Edits reapplied. Ask for a new check of this version.'});
+  delete w.check;delete w.autoReview;
+  if(task.flow){
+    const {check,rounds,tests}=task.flow;
+    task.flow={check,rounds,tests,round:0,steps:[],state:'stopped',why:w.autoReason};
+  }
+}
+export async function removeFromVersion(git,p,id){
+  const v=p.testVersion,i=v.entries.findIndex(e=>e.task===id);
+  if(i<0)throw fail('This change is no longer in the test version.');
+  const entries=v.entries.slice(0,i),removed=v.entries[i];
+  // Keep project commits synced after this entry, even when removing the newest change.
+  let head=removed.before;
+  const base=v.base;
+  if(v.entries.length>1&&base!==removed.projectBase)head=await combine(git,v.root,base,head);
+  for(const e of v.entries.slice(i+1)){
+    if(!await ancestor(git,v.root,e.base,head))throw fail('“'+e.title+'” started from a version that includes this change. Take that later change out first. Nothing was removed.');
+    entries.push({...e,before:head,projectBase:base});
+    head=await combine(git,v.root,head,e.head,'job');
+  }
+  await keepVersion(git,p,entries.length?{...v,entries,head,base}:null);
+}
+export async function promoteVersion(git,p,expected){
+  const v=await syncVersion(git,p);
+  if(!v||v.head!==expected)throw fail('The test version changed. Look at it again before adding it.');
+  const w={root:v.root,base:v.base,head:v.head};
+  await addChange(git,w,'Add local test version',()=>p.testVersion===v,v.branch);
+  await keepVersion(git,p,null);
+  return w;
+}
+async function mergeTree(git,root,before,head,context='project',projectBase){
+  let trial;try{trial=await git.at(root,['merge-tree','--write-tree','--name-only','--no-messages',before,head],{ok:[0,1],timeout:120000});}catch{throw fail('Git could not check for conflicts. It may need an update to version 2.38 or newer.');}
+  if(trial.code===1){
+    // A conflict with the project alone cannot be fixed by removing another test change.
+    if(projectBase)await mergeTree(git,root,projectBase,head,'redo');
+    const why={
+      redo:'The project changed the same places. Redo this job on the latest version. Both changes are safe.',
+      job:'This job conflicts with another change in the test version. Both changes are safe. Take out the conflicting change or ask the agent to resolve the conflict.',
+      replay:'These edits conflict with the current test version. Your original change is still in review.',
+      sync:'The test version and project changed the same places. Both versions are safe. Take out the conflicting change and redo it.',
+      project:'Your project changed the same places since, so nothing was added. Ask the agent to redo it on the latest version.'
+    };
+    throw fail(why[context]+' Files: '+trial.out.trim().split('\n').slice(1,9).join(', '));
+  }
+  return trial.out.trim();
+}
 // Adds the reviewed change to the project's current branch on this computer. Conflicts are found first, without touching a file.
-export async function addChange(git,w,title,guard){
+export async function addChange(git,w,title,guard,expectedBranch){
   const branch=(await git.at(w.root,['branch','--show-current'])).out.trim();if(!branch)throw fail('Your project is not on a branch right now, so the change was not added.');
   const before=(await git.at(w.root,['rev-parse','HEAD'])).out.trim();
+  if(expectedBranch&&(branch!==expectedBranch||before!==w.base))throw fail('The project changed. Check the test version again.');
   for(const ref of ['MERGE_HEAD','CHERRY_PICK_HEAD','REVERT_HEAD'])if((await git.at(w.root,['rev-parse','-q','--verify',ref],{ok:[0,1]})).code===0)throw fail('Your project is in the middle of another Git step. Finish that first.');
-  let trial;try{trial=await git.at(w.root,['merge-tree','--write-tree','--name-only','--no-messages',before,w.head],{ok:[0,1],timeout:120000});}catch{throw fail('Git could not check for conflicts. It may need an update to version 2.38 or newer.');}
-  if(trial.code===1)throw fail('Your project changed the same places since, so nothing was added. Ask the agent to redo it on the latest version. Files: '+trial.out.trim().split('\n').slice(1,9).join(', '));
+  await mergeTree(git,w.root,before,w.head);
+  if((guard||w.testBase)&&!await ancestor(git,w.root,w.base,before))throw fail('The current branch does not include the version this change started from.');
   if(guard){
-    if((await git.at(w.root,['merge-base','--is-ancestor',w.base,before],{ok:[0,1]})).code)throw fail('The current branch does not include the version this change started from.');
     if((await git.at(w.root,['status','--porcelain','--untracked-files=all','--ignore-submodules=none'])).out)throw fail('Your project has uncommitted changes. Save them before adding this.');
     if((await git.at(w.root,['rev-parse','HEAD'])).out.trim()!==before||(await git.at(w.root,['branch','--show-current'])).out.trim()!==branch)throw fail('The project changed during the check. Check again.');
     if(!guard())throw fail('Automatic addition is no longer enabled for this check.');
@@ -124,7 +252,9 @@ export async function addApproved(git,project,task,check){
     // The same files wait for a person here as before a merge or a test run by itself. Otherwise agents could change each other's rules.
     const c=await readChanges(git,w);if(c.more>0||c.files.some(f=>f.acts||f.cut||holdsKey(f.diff))){w.autoReason='It changes a file that can run things or steer agents, holds something like a key, or is too long to check, so it waits for you.';return false;}
     if(path.relative(path.join(w.root,w.inside||''),project.path))throw fail('The project folder changed.');
-    await addChange(git,w,task.title,()=>project.autoAdd===true&&!approvalProblem(task,check,kind));
+    const guard=()=>!approvalProblem(task,check,kind);
+    if(destination(project)==='test')await addToVersion(git,project,task,check.provider,guard);
+    else await addChange(git,w,task.title,()=>destination(project)==='project'&&guard());
     (task.autoAdds||=[]).push({task:task.id,maker:task.provider,checker:check.provider,check:check.id,head:w.head,after:w.after,at:new Date().toISOString()});
     delete w.autoReview;delete w.autoReason;
     return true;
@@ -143,6 +273,33 @@ export async function takeBack(git,w){
 export async function tryKind(dir){const has=async f=>{try{return (await stat(path.join(dir,f))).isFile();}catch{return false;}};return await has('project.godot')?'godot':await has('package.json')?'node':null;}
 export const tryCommands=(kind,executable,dir)=>kind==='godot'?[['--headless','--path',dir,'--import'],['--headless','--path',dir,'--quit-after','300']].map(args=>({executable,args})):[{executable,args:['--test']}];
 export const godotErrors=text=>text.split(/\r?\n/).filter(l=>/^\s*(SCRIPT ERROR|ERROR|USER ERROR|USER SCRIPT ERROR):/.test(l));
+// Clean up output from manual checks and handoffs alike, only in a clean agent copy.
+export const hasLeftovers=async(git,w)=>!!(await git.inCopy(w,['status','--porcelain','--untracked-files=all'])).out;
+export async function cleanTrial(git,w,confirmedHead){
+  if(w.state!=='review'||!w.head||(confirmedHead||w.trialHead)!==w.head||
+    (await git.inCopy(w,['symbolic-ref','HEAD'])).out.trim()!=='refs/heads/'+w.branch||
+    (await git.inCopy(w,['rev-parse','HEAD'])).out.trim()!==w.head)throw fail('The task copy changed. Nothing was discarded.');
+  // Tests may create Git repositories. A single -f silently leaves those behind.
+  await resetCopy(git,w,{nested:true});
+  if(await hasLeftovers(git,w))throw fail('The task copy still has leftover files. Close any program using them and try again.');
+  delete w.trialHead;
+}
+export async function recoverTrials(tasks,copyGit,append){
+  for(const task of tasks){
+    const w=task.work;if(!w?.trialHead)continue;
+    if(['added','discarded','none','sent'].includes(w.state)){delete w.trialHead;continue;}
+    try{await cleanTrial(await copyGit(),w);}
+    catch(e){append(task,'Interrupted test cleanup will retry before the next run. '+e.message+'\n');}
+  }
+}
+export async function tryCopy(git,w,kind,executable,{save=async()=>{},...options}={}){
+  if(w.trialHead)await cleanTrial(git,w);
+  if(await hasLeftovers(git,w))throw fail('The task copy has unsaved changes. Review them before choosing Discard leftover files.');
+  w.trialHead=w.head;delete w.check;
+  try{await save();}catch(e){delete w.trialHead;throw e;}
+  try{return await tryOut(kind,executable,path.join(w.dir,w.inside||''),options);}
+  finally{await cleanTrial(git,w);await save();}
+}
 export async function tryOut(kind,executable,dir,{signal,timeout=600000,env=process.env}={}){
   // Keys and tokens in the environment are not handed to the project's code.
   const clean=Object.fromEntries(Object.entries(env).filter(([k])=>!/KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|^NODE_TEST_CONTEXT$/i.test(k)));let text='';
