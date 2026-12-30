@@ -100,7 +100,7 @@ export const LOOKS=Object.freeze({styles:['classic','cabin','castle','space','ar
 export const ROOMS=Object.freeze({shared:['chat','vault','studio','model','pr','spare','wait'],project:['work','meeting','files','lounge']});
 export function setLabel(labels,room,name,project=false){
   if(!(ROOMS.project.includes(room)||!project&&ROOMS.shared.includes(room))||typeof name!=='string')throw Object.assign(Error('That room label cannot be changed.'),{status:400});
-  const next={...labels},text=name.replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,24).trim();if(text)next[room]=text;else delete next[room];return next;
+  const next={...labels},text=name.replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,24).replace(/[\uD800-\uDBFF]$/,'').trim();if(text)next[room]=text;else delete next[room];return next;
 }
 // ---- Characters. The manager can be changed the most. Values are checked here because the page only suggests them.
 const LOOKS_OF_PEOPLE={hair:['none','short','spiky','curly','long','bun','ponytail','mohawk'],beard:['none','stubble','moustache','goatee','full','long'],glasses:['none','square','round','shades'],hat:['none','cap','beanie','cowboy','crown','wizard','headset'],outfit:['tee','jacket','hoodie','flannel','suit','overalls'],item:['none','mug','plant','cat','trophy','pad']};

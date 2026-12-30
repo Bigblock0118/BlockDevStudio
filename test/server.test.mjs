@@ -109,6 +109,7 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     // Room labels: only real rooms, tidied text, and an empty one goes back to the standard name.
     const label=async b=>(await request('/api/labels','POST',b)).status;
     assert.deepEqual([await label({room:'pr',name:'  Loading\n bay '}),await label({room:'work',name:'Forge'}),await label({projectId:p.id,room:'work',name:'W'.repeat(60)}),await label({projectId:p.id,room:'files',name:'Attic'}),await label({projectId:p.id,room:'files',name:' '})],[200,200,200,200,200]);
+    assert.equal(await label({room:'chat',name:'C'.repeat(23)+'🚀'}),200);assert.equal((await (await request('/api/state')).json()).state.look.labels.chat,'C'.repeat(23));assert.equal(await label({room:'chat',name:''}),200);
     assert.deepEqual([await label({room:'__proto__',name:'x'}),await label({room:'pr',name:4}),await label({projectId:p.id,room:'pr',name:'x'}),await label({projectId:'nope',room:'work',name:'x'})],[400,400,400,404]);
     result=await (await request('/api/state')).json();assert.deepEqual([result.state.look.labels,result.state.projects[0].labels],[{pr:'Loading bay',work:'Forge'},{work:'W'.repeat(24)}]);
     const icon=await fetch(url+'/favicon.ico');assert.equal(icon.status,200);assert.equal(icon.headers.get('content-type'),'image/png');
