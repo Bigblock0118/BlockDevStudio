@@ -3,3 +3,5 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 /* Pale agent colors still need an edge on a light background. */
 .track i{box-shadow:inset 0 0 0 1px light-dark(#0005,#0000)}
+/* How wide a page may get. Widescreens use the whole window, and each page then puts its parts side by side in its own file. */
+:root{--page:1400px}@media(min-width:1700px){:root{--page:100%}}

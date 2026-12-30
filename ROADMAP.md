@@ -48,6 +48,7 @@
 - [x] The building as the hub: a shelf of tools, every page in a tab on top of it, and rooms for the board, testing and add-ons.
 - [x] Vaults page: pictures, videos, notes and sounds, read-only.
 - [x] Chat room, a secretary that suggests task steps, and a janitor limited to cleanup.
+- [x] Widescreen layouts for every page, and a desktop window that remembers its size and place.
 - [x] Character options, new projects, and copying in saved Claude Code and Codex chats.
 - [x] Ask an agent to design a room style or sky.
 - [x] Studio vault split by project, with only a project's own notes given to its agents.

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readdir,readFile,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -14,6 +14,13 @@ test('every page in the menu can open on top of the building, and the shelf lead
   for(const [,to,icon] of links){assert.ok(named.has(to),to);assert.match(panel,new RegExp('\\b'+icon+":'"));}
   for(const [,to] of live.match(/doors=\{(.*?)\}/)[1].matchAll(/'(\/\w+)/g))assert.ok(named.has(to),to);
   for(const [,rows] of panel.matchAll(/^    \w+:'([.#+o|]+)',?/gm))assert.ok(rows.split('|').length===10&&rows.split('|').every(r=>r.length===10),rows);
+});
+
+test('every page follows the one page width, so widescreens are used everywhere',async()=>{
+  const files=(await readdir(new URL('public/',root))).filter(f=>f.endsWith('.css')),fixed=[];
+  for(const f of files)if(/1400px/.test((await read(f)).replace('--page:1400px','')))fixed.push(f);
+  assert.deepEqual(fixed,[]);assert.match(await read('theme.css'),/min-width:1700px\)\{:root\{--page:100%\}\}/);
+  assert.match(await read('live.html'),/<div id="side"><div id="people">/);
 });
 
 test('only the app itself may frame its pages, and the first page follows the setting',async()=>{

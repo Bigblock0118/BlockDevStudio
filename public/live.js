@@ -127,7 +127,7 @@ function render(){
   if(main.some(p=>(p.list||p.floor)===NO_PROJECT)||model.tasks.some(t=>!t.projectId&&t.status==='queued'))floors.push({id:NO_PROJECT,name:Office.labelOf('chat',model.look),queued:model.tasks.filter(t=>!t.projectId&&t.status==='queued').length});
   if(main.some(p=>p.list===ELSE))floors.push({id:ELSE,name:'Other folders',queued:0,note:'These agents work in folders that are not in your projects. Add the folder in Settings and they move to its wing.'});
   building.desk=(model.chats||[]).some(c=>c.role==='secretary'&&c.status==='running');
-  building.update(wings,everyone,!!you,model.look||{});const plan=building.signs();$('stage').style.aspectRatio=plan.ratio;$('stage').hidden=$('empty-note').hidden=false;$('empty-note').hidden=!!wings.length;
+  building.update(wings,everyone,!!you,model.look||{});const plan=building.signs();$('stage').style.aspectRatio=plan.ratio;document.body.style.setProperty('--shape',plan.ratio);$('stage').hidden=$('empty-note').hidden=false;$('empty-note').hidden=!!wings.length;
   for(const [k,s] of signs)if(!plan.signs.some(x=>x.key===k)){s.door?.remove();s.remove();signs.delete(k);}
   for(const s of plan.signs){
     let x=signs.get(s.key);if(!x){
