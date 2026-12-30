@@ -29,7 +29,7 @@ async function live(dir,id,plan,{env={},say=()=>({ok:true}),...more}={}){
   const file=path.join(dir,'acp.cjs'),seen=path.join(dir,'seen');await writeFile(file,ACP);await writeFile(seen,'');
   const got={asks:[],log:'',answer:'',usage:[],crew:[]};
   const start=(exe,args,o)=>spawn(process.execPath,[file,...args],{...o,env:{...o.env,PLAN:JSON.stringify(plan),SEEN:seen}});
-  try{await runLive(id,'agent',dir,'Do it',more.signal||new AbortController().signal,{able:ask,edit:true,approve:async s=>{got.asks.push(s);return say(s);},progress:m=>got.log+=m,answer:m=>got.answer=m,usage:u=>got.usage.push(u),crew:(i,c)=>got.crew.push([i,c]),session:s=>got.session=s,...more},{env:{PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,...env},spawn:start});}catch(e){got.error=e.message;}
+  try{await runLive(id,'agent',dir,'Do it',more.signal||new AbortController().signal,{able:ask,edit:true,approve:async s=>{got.asks.push(s);return say(s);},progress:m=>got.log+=m,answer:m=>got.answer=m,usage:u=>got.usage.push(u),crew:(i,c)=>got.crew.push([i,c]),session:s=>got.session=s,...more},{env:{PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,...env},spawn:start,...(more.slow?{stop:c=>setTimeout(()=>c.kill(),400)}:{})});}catch(e){got.error=e.message;}
   got.seen=(await readFile(seen,'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);return got;
 }
 const run=(command,more)=>({call:{kind:'execute',title:'Run',rawInput:{command}},...more}),edit=(file,more)=>({call:{kind:'edit',title:'Edit',rawInput:{fileName:file},locations:[{path:file}]},...more});
@@ -63,7 +63,7 @@ test('Gemini starts in its asking mode, takes a listed model, and refuses unknow
 }));
 test('a carried-on conversation leaves its old words out, sign-in and stopping are plain, and an empty turn fails',()=>temp(async dir=>{
   assert.equal((await live(dir,'copilot',[{text:'New.'}],{resume:ID})).answer,'New.');assert.match((await live(dir,'copilot',[],{env:{OUT:'1'}})).error,/copilot login/);assert.match((await live(dir,'copilot',[])).error,/without an answer/);
-  const stop=new AbortController(),r=await live(dir,'copilot',[run('npm test'),{text:'Done.'}],{signal:stop.signal,say:()=>new Promise(r=>{stop.abort();r({ok:true});})});assert.equal(r.answer,'');assert.ok(!r.seen.some(s=>s.yes));
+  const stop=new AbortController(),r=await live(dir,'copilot',[run('npm test'),{text:'Done.'}],{slow:true,signal:stop.signal,say:()=>new Promise(r=>{stop.abort();r({ok:true});})});assert.equal(r.answer,'');assert.ok(!r.seen.some(s=>s.yes));
 }));
 
 test('Codex commands are shown without their shell, and only looking around is free',()=>{

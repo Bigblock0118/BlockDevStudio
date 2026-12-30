@@ -48,6 +48,7 @@ export async function runCodex(exe,cwd,prompt,signal,{able,approve,pictures=[],u
   let noise='';child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);}); // Read for the reason only, never saved.
   let me='',said='',why='',finish,failed;const files=new Map(),ended=new Promise((r,j)=>{finish=r;failed=j;});void ended.catch(()=>{});
   const tell=(method,p)=>{
+    if(signal.aborted)return; // Stopped means stopped, also while the program is still closing.
     if(method==='item/started'||method==='item/completed'){
       const i=p.item||{};if(i.type==='fileChange')files.set(i.id,i.changes);
       if(p.threadId!==me)return; // A subagent's words are for its own agent.

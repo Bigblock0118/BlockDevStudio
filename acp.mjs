@@ -54,7 +54,7 @@ export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,a
   let live=false,said='',last='',me='',broken=null,refused=[],counted=[0,0,0];const calls=new Map(),helpers=new Set(),passed=new Set();
   const show=()=>answer(said.trim()||last);
   const update=u=>{
-    if(!live||!u)return; // A conversation that is carried on is first played back.
+    if(!live||!u||signal.aborted)return; // Stopped means stopped, also while the program is still closing. A conversation that is carried on is first played back.
     const agent=tagged(u);
     if(u.sessionUpdate==='agent_message_chunk'){
       // Copilot also sends notes about files this way, without a message id. A subagent's words are for its own agent.
