@@ -9,7 +9,7 @@ import {APP_SERVER} from './codex-app.mjs';
 import {claude} from './stand-in-claude.mjs';
 import {parseSteps} from '../staff.mjs';
 import {jobState,jobWait} from '../team.mjs';
-import {destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,acts,addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,resetCopy,takeBack,tryCommands,tryKind,tryCopy,tryOut,cleanTrial,hasLeftovers,recoverTrials} from '../changes.mjs';
+import {destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,acts,addApproved,approvalProblem,addChange,dropBranch,dropCopy,failedTests,gitFor,godotErrors,openCopy,readChanges,record,resetCopy,takeBack,tryCommands,tryKind,tryCopy,tryOut,cleanTrial,hasLeftovers,recoverTrials} from '../changes.mjs';
 import {editArgs,reviewArgs} from '../claude.mjs';
 import {findCommand} from '../providers.mjs';
 const there=p=>access(p).then(()=>true,()=>false),gitExe=findCommand(['git']);
@@ -314,6 +314,8 @@ test('a try-out uses fixed commands and hands over no keys',async()=>{
     const env={...process.env,MY_API_KEY:'secret'};let r=await tryOut('node',process.execPath,tmp,{env});assert.equal(r.ok,true,r.text);
     await writeFile(path.join(tmp,'b.test.mjs'),"throw Error('broken on purpose');");r=await tryOut('node',process.execPath,tmp,{env});assert.equal(r.ok,false);assert.match(r.text,/broken on purpose/);
     assert.deepEqual(tryCommands('godot','G','D').map(c=>c.args),[['--headless','--path','D','--import'],['--headless','--path','D','--quit-after','300']]);assert.deepEqual(godotErrors('ok\nSCRIPT ERROR: bad\n  at: x\nERROR: y'),['SCRIPT ERROR: bad','ERROR: y']);
+    assert.deepEqual(godotErrors('ERROR: 2 resources still in use at exit (run with --verbose for details).\nERROR: 1 RID allocations of type \'x\' were leaked at exit.\nERROR: could not load a.png at exit'),['ERROR: could not load a.png at exit']);
+    assert.deepEqual(failedTests('✔ fine (1ms)\n✖ the save opens (3.2ms)\n✖ failing tests:\n✖ the save opens (3.2ms)\nnot ok 2 - other'),['the save opens','other']);
   }finally{await rm(tmp,{recursive:true,force:true});}
 });
 async function startTestServer(t,tmp,bin){

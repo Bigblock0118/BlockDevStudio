@@ -32,7 +32,7 @@ export function weighCodex(method,p,{able,cwd,changes,edit=true}){
     // Without a reason it is the plain question before a command that stays in the sandbox.
     const leaves=able.commands==='auto'||!!p.reason||!!net||far;
     if(!leaves&&looks(p.commandActions)&&!risky(command,cwd))return [{yes:true}];
-    const v=weigh('Bash',{command:command||'connect to '+net.host,description:leaves?'Outside its sandbox: it can reach your other files and the internet.'+(p.reason?' '+p.reason:''):'',dangerouslyDisableSandbox:leaves},{able,cwd,edit});
+    const v=weigh('Bash',{command:command||'connect to '+net.host,description:leaves?'Outside its sandbox: it can reach your other files and the internet.'+(p.reason?' '+p.reason:''):'',dangerouslyDisableSandbox:leaves},{able,cwd,edit,at:p.cwd||cwd,shell:net||/\bcmd(?:\.exe)?["']?\s+\/c\b/i.test(p.command||'')?'cmd':''});
     return [v.what?{...v,what:net?'connect to '+net.host:leaves?'run a command outside its sandbox':v.what,again:(leaves?'outside ':'')+v.again}:v];
   }
   if(method==='item/fileChange/requestApproval')return p.grantRoot||!changes?[]:changes.flatMap(c=>[c.path,c.kind?.move_path]).filter(Boolean).map(f=>weigh('Edit',{file_path:f},{able,cwd,edit}));
