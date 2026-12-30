@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const names={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Ollama',cursor:'Cursor',grok:'Grok'};
 const verbs={read:'Reading',run:'Running',write:'Writing',think:'Thinking',talk:'Talking',pr:'Opening a pull request:',vault:'Searching the shared vault:',model:'Making a model:',studio:'Sharing with other projects:'},RECENT=10*60e3,NO_PROJECT='none';
-const building=new Office.Building($('building')),tags=new Map(),signs=new Map();
+const building=new Office.Building($('building')),tags=new Map(),signs=new Map(),screens=new Map();
 let model={projects:[],tasks:[],chats:[],vaults:[]},chatAgents=[],others=[],you=null,limits=null,selected='',open='',shown='',group='provider',days=1,failure='';
 const total=t=>(t.usage?.input||0)+(t.usage?.output||0),floorOf=t=>t.projectId||NO_PROJECT;
 const short=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?Math.round(n/1e3)+'k':String(n);
@@ -10,7 +10,7 @@ const clock=ms=>{const s=Math.max(0,Math.floor(ms/1000)),m=Math.floor(s/60);retu
 // Work on a picture, model, sound or video happens in the room made for it.
 const roomFor=a=>{const m=['read','write'].includes(a?.kind)&&/\.(\w+)$/.exec(a.detail||'');return m&&(({glb:'model',gltf:'model',fbx:'model',obj:'model',blend:'model',bbmodel:'model',mp4:'film',webm:'film',mov:'film',ogv:'film',mp3:'sound',wav:'sound',ogg:'sound',flac:'sound',m4a:'sound'})[m[1].toLowerCase()]||(/^(png|jpe?g|gif|webp|svg|bmp|aseprite|kra|psd)$/i.test(m[1])?'art':''))||undefined;};
 // Rooms that open a page.
-const doors={vault:'/vault',chat:'/chats',pr:'/builds',model:'/studio#kind=model',art:'/studio#kind=picture',sound:'/studio#kind=sound',film:'/studio#kind=video'},ownDoor=s=>s.room==='files'&&s.project?'/studio#from='+encodeURIComponent('project/'+s.project):doors[s.room];
+const doors={vault:'/vault',research:'/research',chat:'/chats',pr:'/builds',model:'/studio#kind=model',art:'/studio#kind=picture',sound:'/studio#kind=sound',film:'/studio#kind=video'},ownDoor=s=>s.room==='files'&&s.project?'/studio#from='+encodeURIComponent('project/'+s.project):doors[s.room];
 // Every other room opens its workspace here. Open floors have nothing in them.
 const deskOf=s=>s.key==='wait'||s.key==='you'?'office':s.room==='studio'||s.project&&s.room!=='files'?s.room:'';
 // Tasks as people: running and waiting ones, plus those that ended a moment ago.
@@ -135,6 +135,9 @@ function render(){
       x=to||desk?make('sign'):el('span','sign');if((to||desk)&&s.deep){x.door=make('door');x.door.tabIndex=-1;x.door.setAttribute('aria-hidden','true');x.door.title='Open '+s.text;$('stage').append(x.door);}
       signs.set(s.key,x);$('stage').append(x);}
     x.textContent=s.key==='wait'&&outside.size?s.text+' · +'+outside.size+' more':s.text;x.classList.toggle('head',s.head);for(const k of ['left','top','width','height'])x.style[k]=s[k]+'%';if(x.door){for(const k of ['left','top','width'])x.door.style[k]=s[k]+'%';x.door.style.height=s.deep+'%';}}
+  // The three screens in the Research room each open their own part of the page.
+  for(const [k,x] of screens)if(!plan.spots.some(s=>s.key===k)){x.remove();screens.delete(k);}
+  if(!window.LiveSample)for(const s of plan.spots){let x=screens.get(s.key);if(!x){x=el('a','door screen');x.href='/research#'+s.part;x.title='Open '+({steam:'Steam',youtube:'YouTube',tiktok:'TikTok'})[s.part];x.setAttribute('aria-label',x.title);screens.set(s.key,x);}for(const k of ['left','top','width','height'])x.style[k]=s[k]+'%';if(!x.isConnected)$('stage').append(x);}
   if(arrange.on)arrange.show();everybody=main;roomDesk.show();
   $('building').setAttribute('aria-label','Building with shared rooms in the middle and a wing for each project. '+(you?'You are at your desk. ':'Your desk is empty. ')+(everyone.map(p=>p.name+': '+doing(p)).join('; ')||'Nobody is working.'));
   for(const [id,tag] of tags)if(!STAFF[id]&&!everyone.some(p=>p.id===id)){tag.remove();tags.delete(id);}
