@@ -69,6 +69,7 @@
 - [x] Show Claude Code, Codex and Copilot sessions started outside BlockDevStudio, without their words.
 - [ ] The same for Gemini, Grok Build and Cursor, where they save something readable.
 - [x] Claude: commands and tests, the web, subagents and add-ons, with a live yes or no for each step.
+- [x] Pictures and files in tasks and chats.
 - [ ] Several agents at once.
 
 ## Milestone 4 — distribution

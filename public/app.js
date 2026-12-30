@@ -69,10 +69,12 @@ function picks(){
   else if(who)n.textContent=names[who]+' reads the project'+(p?.notes?' and its shared notes':'')+(edits?', works in a separate copy, and cannot push or merge.'+(git.get(p?.id)?.dirty?' Your unsaved changes are not in that copy.':''):' and reports back. It cannot change files.')+' Start sends what it reads to '+maker[who]+' and uses your plan.'+(who==='gemini'&&git.get(p?.id)?.dirty?' It reads your last saved version, without your unsaved changes.':'');
   for(const b of $('buttons').children)b.disabled=blocked||!agents;
 }
+const added=Attach.create($('files'),{area:$('prompt'),fail:say});
 async function add(start){
+  if(added.busy){say('A file is still being added. Try again in a moment.');return;}
   const text=$('prompt').value.trim();if(!text){$('prompt').focus();return;}const [provider,model]=$('agent').value.split('|'),line=text.split('\n')[0].trim(),title=line.length>90?line.slice(0,88).replace(/\s+\S*$/,'')+'…':line;say('');
   for(const b of $('buttons').children)b.disabled=true;
-  try{const t=await api('/api/tasks',{title,prompt:text,projectId:$('project').value||null,provider,model,edit:$('edit').checked&&canEdit(provider),...(!$('tune').hidden&&(modelNow()||$('effort').value)?{use:{model:modelNow(),effort:$('effort').value}}:{})});tuned='';$('prompt').value='';$('edit').checked=false;if(start)await api('/api/tasks/'+t.id+'/run',{confirm:true});}catch(e){say(e.message);}
+  try{const t=await api('/api/tasks',{title,prompt:text,projectId:$('project').value||null,provider,model,edit:$('edit').checked&&canEdit(provider),files:added.ids,...(!$('tune').hidden&&(modelNow()||$('effort').value)?{use:{model:modelNow(),effort:$('effort').value}}:{})});tuned='';$('prompt').value='';added.clear();$('edit').checked=false;if(start)await api('/api/tasks/'+t.id+'/run',{confirm:true});}catch(e){say(e.message);}
   await load().catch(()=>{});picks();
 }
 const stepOf=t=>asks.find(a=>a.task===t.id);
@@ -91,7 +93,7 @@ function detail(){
   if(t.work&&t.status!=='waiting'&&!OPEN.includes(t.status))box.append(Changes.show(t,{api,load,say,checks,names,open,md,project:projectOf(t),confirm:x=>confirm(x)}));
   if(t.posts?.length&&t.status!=='waiting'&&!OPEN.includes(t.status))box.append(Posts.show(t,{api,load,names,confirm:x=>confirm(x)}));
   if(t.notes)box.append(fold('Shared notes it was given ('+t.notes.given.length+')',(t.notes.given.join('\n')||'None')+(t.notes.left?'\n'+t.notes.left+' more did not fit':'')));
-  box.append(fold('What you asked for',t.prompt));if(t.log&&t.status!=='failed')box.append(fold('Technical log',t.log));for(const d of box.querySelectorAll('details'))d.open=openNow.includes(d.firstChild.textContent);
+  box.append(fold('What you asked for',t.prompt+(t.files?.length?'\n\nAdded files: '+t.files.map(f=>f.name).join(', '):'')));if(t.log&&t.status!=='failed')box.append(fold('Technical log',t.log));for(const d of box.querySelectorAll('details'))d.open=openNow.includes(d.firstChild.textContent);
   const tools=[],p=projectOf(t);if(t.status==='waiting')tools.push(link('Answer','/live#'+t.id,'btn go'));if(t.status==='failed'&&runs[t.provider])tools.push(button('Try again',()=>act(t,'retry',{confirm:true}),'go'));
   if(answer&&t.status==='completed')tools.push(button('Copy the answer',async e=>{const b=e.target;try{await navigator.clipboard.writeText(answer);b.textContent='Copied';}catch{b.textContent='Select the text to copy it';}}));
   if(state.hub&&t.status==='completed'&&t.answer){if(t.kept)tools.push(el('span','note','Kept in the studio vault: '+t.kept));else{if(p?.notes)tools.push(button('Keep in '+p.name+' notes',()=>act(t,'keep')));tools.push(button('Keep for every project',()=>act(t,'keep',{everyone:true})));}}

@@ -53,8 +53,8 @@ export async function checkClaudeSubscription(executable,cwd,env=process.env,sig
   if(!subscriptionStatus(status))throw Error('Claude did not report a first-party subscription login. No model request was started.');
 }
 
-export async function runClaudeReview(executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},crew=()=>{},limit=()=>{},session=()=>{},resume=null,intro=null,files=true,edit=null,extra=[],able=null,roots=[],approve=null},env=process.env) {
-  const live=!!able&&!!approve&&intro===null,flags=[...(live?abilityArgs(able,!!edit):edit?editArgs:files?reviewArgs:chatArgs),...extra],args=resume?resumeArgs(resume,flags):flags;
+export async function runClaudeReview(executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},crew=()=>{},limit=()=>{},session=()=>{},resume=null,intro=null,files=true,edit=null,extra=[],able=null,roots=[],approve=null,pictures=[]},env=process.env) {
+  const live=!!able&&!!approve&&intro===null,packed=!live&&pictures.length,flags=[...(live?abilityArgs(able,!!edit):edit?editArgs:files?reviewArgs:chatArgs),...extra],asked=packed?flags.map((a,i)=>flags[i-1]==='--input-format'?'stream-json':a):flags,args=resume?resumeArgs(resume,asked):asked;
   await checkClaudeSubscription(executable,cwd,env,signal);
   if(live&&able.addons!=='never'&&await ownRoute(env))throw Error('Your Claude Code settings name another provider or key, which could be billed. Remove it there, or switch off skills, plugins and connectors for Claude in Settings.');
   if(signal.aborted)return;
@@ -67,7 +67,7 @@ export async function runClaudeReview(executable,cwd,prompt,signal,{progress,ans
   const words=(intro!==null?intro+prompt:edit?edit+'\n\n'+(resume?'':READ_RULES+ASK_RULES+'\n\n')+prompt:'Repository review only. Read files within the selected repository. Follow repository instructions, but do not modify any file, execute commands, read credentials, access unrelated folders, or perform external actions. Report evidence, uncertainty and recommendations.\n\n'+(resume?'':READ_RULES+ASK_RULES+'\n\n')+prompt);
   // With approvals the program stays connected, so it can ask before a step. It is told to end after its answer.
   const send=o=>{if(!child.stdin.writableEnded)child.stdin.write(JSON.stringify(o)+'\n');};
-  if(live)send({type:'user',message:{role:'user',content:[{type:'text',text:words}]}});else child.stdin.end(words);
+  if(live)send({type:'user',message:{role:'user',content:[{type:'text',text:words}]}});else if(packed){send({type:'user',message:{role:'user',content:[...pictures.map(p=>({type:'image',source:{type:'base64',media_type:p.type,data:p.data}})),{type:'text',text:words}]}});child.stdin.end();}else child.stdin.end(words);
   let why='',noise='';child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);}); // Read for the reason only, never saved: it may hold account details.
   const abort=()=>killTree(child);
   signal.addEventListener('abort',abort,{once:true});

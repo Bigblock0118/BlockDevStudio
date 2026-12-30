@@ -14,9 +14,9 @@ const about={
   designer:'Describe a room style or a sky, and the agent draws it. You see each design before you keep it.',
   chat:'A plain conversation. It cannot see your projects or change files.'};
 const plain={embed:(box,want,alt)=>box.append(alt||want),link:(box,want,words)=>{if(/^https:/i.test(want)){const a=el('a','',words);a.href=want;a.target='_blank';a.rel='noopener noreferrer';box.append(a);}else box.append(words);}};
-const drafts=new Map();
+const drafts=new Map(),trays=new Map();
 function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
-  let role='chat',id='',place='',key='',logKey='',note='';
+  let files=null,role='chat',id='',place='',key='',logKey='',note='';
   const log=el('div','c-log'),foot=el('div','c-foot'),err=el('p','c-err');log.setAttribute('role','log');err.setAttribute('role','alert');err.hidden=true;box.classList.add('chat');box.replaceChildren(log,err,foot);
   const chat=()=>data().chats.find(c=>c.id===id),fail=t=>{err.textContent=t||'';err.hidden=!t;resized();};
   const tell=async(url,body)=>{fail('');try{return await call(url,body);}catch(e){fail(e.message||'That did not go through. Try again.');return null;}};
@@ -35,7 +35,7 @@ function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
     log.replaceChildren();if(!c){log.append(el('p','c-about',about[role]));const s=el('div','c-start');for(const t of starters[role])s.append(button(t,()=>send(t)));if(s.children.length)log.append(s);}
     for(const m of c?.messages||[]){
       if(m.from==='note'){log.append(el('p','c-note',m.text));continue;}
-      const b=el('div','c-msg '+m.from);if(m.from==='you')b.textContent=m.text;else b.append(Markdown(m.text,plain));log.append(b);
+      const b=el('div','c-msg '+m.from);if(m.from==='you'){b.textContent=m.text;if(m.files?.length)b.append(el('small','c-files','Added: '+m.files.map(f=>f.name).join(', ')));}else b.append(Markdown(m.text,plain));log.append(b);
       for(const k of m.cards||[]){const x=cardBox(m,k),d=x.querySelector('details');if(d){d.dataset.k=m.at+k.id;d.open=open.has(d.dataset.k);}log.append(x);}
       if(m.dropped)log.append(el('p','c-note',m.dropped===1?'One suggestion was left out because it is not allowed here or no longer fits.':m.dropped+' suggestions were left out because they are not allowed here or no longer fit.'));
     }
@@ -44,17 +44,17 @@ function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
     if(!stay)log.scrollTop=log.scrollHeight;resized();
   }
   async function send(text){
-    const c=chat(),area=foot.querySelector('textarea');if(!text.trim())return;for(const b of foot.querySelectorAll('button'))b.disabled=true;let ok;
-    if(c)ok=await tell('/api/chats/'+id+'/say',{text});
+    const c=chat(),area=foot.querySelector('textarea');if(!text.trim())return;if(files?.busy){fail('A file is still being added. Try again in a moment.');return;}const extra=files?.ids.length?{files:files.ids}:{};for(const b of foot.querySelectorAll('button'))b.disabled=true;let ok;
+    if(c)ok=await tell('/api/chats/'+id+'/say',{text,...extra});
     else{const pick=foot.querySelector('.c-agent'),a=agentsFor()[Number(pick?.value)||0];if(!a){fail('No agent is connected yet. Connect one in Settings.');ok=null;}
-      else{try{localStorage.setItem('chat-agent-'+role,a.provider+'/'+(a.model||''));}catch{}const at=foot.querySelector('.c-place'),[kind,which]=(at?at.value:place).split(':');ok=await tell('/api/chats',{role,provider:a.provider,model:a.model,text,...(which?{place:{[kind]:which}}:{})});if(ok?.id){id=ok.id;opened(id);}}}
-    if(ok&&area){area.value='';drafts.delete(role+(c?id:''));}for(const b of foot.querySelectorAll('button'))b.disabled=false;key='';show();foot.querySelector('textarea')?.focus({preventScroll:true});
+      else{try{localStorage.setItem('chat-agent-'+role,a.provider+'/'+(a.model||''));}catch{}const at=foot.querySelector('.c-place'),[kind,which]=(at?at.value:place).split(':');ok=await tell('/api/chats',{role,provider:a.provider,model:a.model,text,...extra,...(which?{place:{[kind]:which}}:{})});if(ok?.id){id=ok.id;opened(id);}}}
+    if(ok)files?.clear();if(ok&&area){area.value='';drafts.delete(role+(c?id:''));}for(const b of foot.querySelectorAll('button'))b.disabled=false;key='';show();foot.querySelector('textarea')?.focus({preventScroll:true});
   }
   function drawFoot(c){
     const now=JSON.stringify([id,role,!!c,c?0:data().agents,c?0:[data().vaults,data().projects.map(p=>p.id)]]);if(now===key)return;key=now;
     const had=document.activeElement===foot.querySelector('textarea'),form=el('form'),input=el('textarea'),go=el('button','go','Send'),spot=role+(c?id:'');
     input.placeholder=role==='secretary'?'Ask the secretary':role==='janitor'?'What should be cleaned up?':role==='designer'?'Describe your style':'Write a message';input.setAttribute('aria-label','Message');input.maxLength=24000;input.value=drafts.get(spot)||'';input.oninput=()=>drafts.set(spot,input.value);
-    input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit();}};form.onsubmit=e=>{e.preventDefault();send(input.value);};form.append(input,go);
+    input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit();}};form.onsubmit=e=>{e.preventDefault();send(input.value);};form.append(input,go);const tray=el('div');form.append(tray);files=role==='chat'?Attach.create(tray,{area:input,fail,changed:resized,store:trays.get(spot)||(trays.set(spot,{list:[]}),trays.get(spot))}):null;
     const row=el('div','c-row');
     if(c){row.append(el('span','',(c.provider==='ollama'?c.model:names[c.provider])+(c.place?' · '+(placeName(c.place)||'removed place'):'')));if(role!=='chat')row.append(button('New conversation',()=>{id='';key=logKey='';fail('');opened('');show();},'quiet'));}
     else{

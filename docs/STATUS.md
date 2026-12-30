@@ -58,13 +58,13 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Codex: use the web, or ask for a yes in the middle of a task.
 - Copilot: use subagents.
 - Gemini and Copilot: change files or run commands.
-- Everyone: work at the same time as another agent, or get a picture with a message.
+- Everyone: work at the same time as another agent.
 
 ## Next
 
 1. Tasks for Grok Build, which includes Cursor's agent.
 2. Several agents at once.
-3. Pictures in messages, and file changes for Gemini and Copilot.
+3. File changes for Gemini and Copilot.
 4. Make images, audio and video with connected tools, with the cost shown first.
 5. A shared task board, and handoffs from a co-developer in the building.
 
