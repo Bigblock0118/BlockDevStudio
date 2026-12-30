@@ -5,7 +5,7 @@ const say=t=>{$('notice').textContent=t||'';$('notice').hidden=!t;},size=n=>n>=1
 const button=(text,fn)=>{const b=el('button','',text);b.type='button';b.onclick=()=>fn(b);return b;};
 const tick=(text,on,fn)=>{const l=el('label'),i=el('input');i.type='checkbox';i.checked=on;i.onchange=()=>fn(i.checked);l.append(i,text);return l;};
 const pick=(name,list,value,fn)=>{const s=el('select');s.setAttribute('aria-label',name);s.append(...list.map(([v,t])=>new Option(t,v)));s.value=value;s.onchange=()=>fn(s.value);return s;};
-let token='',place='',kind='model',asked='',items=[],shown=PAGE,from='',current=null,kept=null,turn=0;
+let seek=null,token='',place='',kind='model',asked='',items=[],shown=PAGE,from='',current=null,kept=null,turn=0;
 async function api(url,method='GET',body){if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;const r=await fetch(url,{method,body,headers:{'X-Forge-Token':token}}),d=await r.json();if(!r.ok)throw Error(d.error||'That did not work.');return d;}
 const types={model:/\.glb$/i,picture:/\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i,sound:/\.(mp3|wav|ogg|m4a|flac)$/i,video:/\.(mp4|webm|mov|m4v|ogv)$/i},isLibrary=()=>from.startsWith('library/');
 const fileUrl=i=>'/studio-files/'+i.from+'?path='+encodeURIComponent(i.path);
@@ -86,21 +86,24 @@ function render(){
 async function load(id){
   from=id;const mine=++turn;items=[];$('list').replaceChildren();$('count').textContent='Looking through the files.';try{sessionStorage.setItem('studio',id);}catch{}
   $('add').hidden=!isLibrary();$('sent').textContent='';
-  try{const d=isLibrary()?await api('/api/library/'+id.slice(8),'POST'):await api('/api/studio/items?from='+encodeURIComponent(id));if(mine!==turn)return;place=$('where').textContent=d.dir||'';items=(d.items||d.files.map(f=>({...f,kind:Object.keys(types).find(k=>types[k].test(f.path))||'other',title:f.path.slice(f.path.lastIndexOf('/')+1)}))).map(i=>({...i,from:id}));if(!isLibrary()&&kind==='other')kind='model';if(d.more)say('This folder is very large, so only part of it is shown.');if(!asked&&!items.some(i=>i.kind===kind))kind=kinds.find(([k])=>items.some(i=>i.kind===k))?.[0]||kind;shown=PAGE;render();}catch(e){if(mine===turn){$('count').textContent='';say(e.message);}}
+  try{const d=isLibrary()?await api('/api/library/'+id.slice(8),'POST'):await api('/api/studio/items?from='+encodeURIComponent(id));if(mine!==turn)return;place=$('where').textContent=d.dir||'';items=(d.items||d.files.map(f=>({...f,kind:Object.keys(types).find(k=>types[k].test(f.path))||'other',title:f.path.slice(f.path.lastIndexOf('/')+1)}))).map(i=>({...i,from:id}));if(!isLibrary()&&kind==='other')kind='model';if(d.more)say('This folder is very large, so only part of it is shown.');if(!asked&&!items.some(i=>i.kind===kind))kind=kinds.find(([k])=>items.some(i=>i.kind===k))?.[0]||kind;
+    // A room in the building asks for one kind of file, so look on until a place has some.
+    if(seek){seek.tried.add(id);const next=items.some(i=>i.kind===kind)?null:[...$('from').options].map(o=>o.value).find(v=>!seek.tried.has(v));if(next){$('from').value=next;return load(next);}const first=seek.first;seek=null;if(!items.some(i=>i.kind===kind)&&id!==first){$('from').value=first;return load(first);}}
+    shown=PAGE;render();}catch(e){if(mine===turn){seek=null;$('count').textContent='';say(e.message);}}
 }
 // One at a time, so a large batch does not crowd out the app.
 let sending=false;
 async function send(files){
   if(sending||!files.length||!isLibrary())return;sending=true;$('choose').disabled=true;const to=from,saved=[],failed=[];
   for(const [n,f] of files.entries()){$('sent').textContent='Saving '+(n+1)+' of '+files.length+': '+f.name;try{saved.push(await api('/api/library/'+to.slice(8)+'?'+new URLSearchParams({name:f.name,with:$('with').value,about:$('what').value}),'PUT',f));}catch(e){failed.push(f.name+': '+(e.message==='Failed to fetch'?'It could not be read. Folders cannot be added.':e.message));}}
-  sending=false;$('choose').disabled=false;$('pickfiles').value='';if(from===to){await load(to);if(saved.length){$('what').value='';const i=items.find(i=>i.path===saved.at(-1).path);if(i){kind=i.kind;open(i);}}}
+  sending=false;$('choose').disabled=false;$('pickfiles').value='';if(from===to){await load(to);if(saved.length){$('what').value=$('with').value='';const i=items.find(i=>i.path===saved.at(-1).path);if(i){kind=i.kind;open(i);}}}
   $('sent').textContent=(saved.length?'Saved '+saved.map(s=>s.path).slice(0,6).join(', ')+(saved.length>6?' and '+(saved.length-6)+' more':'')+'. ':'')+(failed.length?'Not saved: '+failed.join(' '):'');
 }
 $('choose').onclick=()=>$('pickfiles').click();$('pickfiles').onchange=()=>send([...$('pickfiles').files]);$('add').querySelector('form').onsubmit=e=>e.preventDefault();
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(place);$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy this location',2000);}catch{say('It could not be copied. Select the text instead.');}};
 addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();e.dataTransfer.dropEffect=isLibrary()?'copy':'none';}});addEventListener('drop',e=>{if(!e.dataTransfer?.files.length)return;e.preventDefault();if(isLibrary()){$('add').open=true;send([...e.dataTransfer.files]);}});
-let typing;$('find').oninput=()=>{clearTimeout(typing);typing=setTimeout(()=>{shown=PAGE;render();},150);};$('more').onclick=()=>{shown+=PAGE;render();};$('from').onchange=()=>{asked='';load($('from').value);};
+let typing;$('find').oninput=()=>{clearTimeout(typing);typing=setTimeout(()=>{shown=PAGE;render();},150);};$('more').onclick=()=>{shown+=PAGE;render();};$('from').onchange=()=>{asked='';seek=null;load($('from').value);};
 try{
   const s=(await api('/api/state')).state,group=(name,list,kind)=>{const g=el('optgroup');g.label=name;g.append(...list.map(x=>new Option(x.name,kind+'/'+x.id)));return list.length?[g]:[];};$('from').append(...(s.hub?group('File libraries',[...s.projects.filter(p=>p.notes).map(p=>({id:p.id,name:p.name+' library'})),{id:'everyone',name:'Library for every shared project'}],'library'):[]),...group('Projects',s.projects,'project'),...group('Vaults',s.vaults||[],'vault'));
-  let last='';try{last=sessionStorage.getItem('studio')||'';}catch{}const ask=new URLSearchParams(location.hash.slice(1)),want=ask.get('from')||last;if(kinds.some(k=>k[0]===ask.get('kind')))kind=asked=ask.get('kind');if([...$('from').options].some(o=>o.value===want))$('from').value=want;if($('from').value)load($('from').value);else render();
+  let last='';try{last=sessionStorage.getItem('studio')||'';}catch{}const ask=new URLSearchParams(location.hash.slice(1)),want=ask.get('from')||last;if(kinds.some(k=>k[0]===ask.get('kind')))kind=asked=ask.get('kind');if([...$('from').options].some(o=>o.value===want))$('from').value=want;if(asked&&!ask.get('from'))seek={tried:new Set(),first:$('from').value};if($('from').value)load($('from').value);else render();
 }catch{say('BlockDevStudio is not responding. Check that it is still running.');}

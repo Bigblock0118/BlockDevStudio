@@ -344,7 +344,7 @@ async function executeTask(task,project,exe,controller,resume){
     if(task.spare)try{await dropSpare(await copyGit(),task);}catch{append(task,'The temporary copy could not be removed yet. It is removed the next time BlockDevStudio starts.\n');}
     if(task.edit&&openWork(task)&&ended!=='waiting')try{
       const vault=hub(),got=vault&&project?.notes&&allowed(task.provider,'notes')?await bringFiles(vault.path,project.notes,workDir(task)):null;
-      if(got){append(task,'From the library: '+got.done.length+(got.done.length===1?' file':' files')+' copied in.\n'+got.refused.map(r=>'Not copied: '+r+'\n').join(''));if(got.refused.length)task.answer=(task.answer+'\n\nNot copied from the library:\n'+got.refused.map(r=>'- '+r).join('\n')).slice(-MAX_LOG);}
+      if(got){append(task,'From the library: '+got.done.length+(got.done.length===1?' file':' files')+' copied in.\n'+got.refused.map(r=>'Not copied: '+r+'\n').join(''));if(got.done.length)task.answer=(task.answer+'\n\nCopied in from the library:\n'+got.done.map(d=>'- '+d).join('\n')).slice(-MAX_LOG);if(got.refused.length)task.answer=(task.answer+'\n\nNot copied from the library:\n'+got.refused.map(r=>'- '+r).join('\n')).slice(-MAX_LOG);}
       const git=await copyGit();await recordWork(git,task);
       if(!task.work.files){await closeWork(git,task,'none');append(task,'No files were changed.\n');}
       else{append(task,task.work.files+(task.work.files===1?' file':' files')+' changed in the copy. Your project is unchanged.\n');if(ended==='completed')ended='review';}
