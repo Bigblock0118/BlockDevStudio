@@ -1,4 +1,4 @@
-# BlockDevStudio v0.2
+# BlockDevStudio v0.3
 
 **Your projects. Your agents. One studio.**
 
