@@ -12,7 +12,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 
 | Page | What it does |
 | --- | --- |
-| Home | Give an agent a task, have its change checked, fixed and tested by itself, answer its questions, look through its changes, see usage left |
+| Home | Run up to 12 tasks and chats at once (3 by default). Give an agent a task, have its change checked, fixed and tested by itself, answer its questions, look through its changes, see usage left |
 | Board | Cards for you, your team and your agents, who is online, and a warning when work overlaps. Shared through the studio vault |
 | Building | A place to give an agent a task, and everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Every other page opens on top of it in tabs, from its room or from the shelf of tools above the building, which also opens programs on this computer. The Research room has a screen each for Steam, YouTube and TikTok. Includes Claude Code, Codex, Copilot, Gemini, Grok Build and Cursor running outside the app |
 | Team | An employment chart of the agents: who reports to whom, what work and which projects each is for. A supervisor splits goals into jobs, hands them out, sets the order and time, follows up, and advises who should do what with the least paid usage. A switch lets posted tasks and plans start by themselves, and agents ask each other. Rules say when local models may use this PC |

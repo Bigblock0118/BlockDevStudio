@@ -15,6 +15,13 @@ let n=0;const newId=()=>'pos-'+(++n),known={projects:['p','q'],agents:['claude',
 const chart=()=>suggestTeam([{provider:'claude'},{provider:'codex'},{provider:'ollama',model:'qwen3.5:9b',tools:true}],newId,'qwen3.5:9b'),of=(t,title)=>t.positions.find(p=>p.title===title);
 const steps=(...l)=>'Here.\n```steps\n'+JSON.stringify(l)+'\n```',state={projects:[{id:'p',name:'Game'},{id:'q',name:'Other'}],tasks:[],plans:[]};
 
+test('the chart holds thirty positions and refuses a thirty-first',()=>{
+  let t=blankTeam();
+  const add=i=>setPosition(t,{newId:newId(),title:'Agent '+i,agent:'codex',boss:t.positions[0]?.id},known);
+  for(let i=1;i<=30;i++)t=add(i);
+  assert.equal(t.positions.length,30);assert.throws(()=>add(31),/30 positions/);
+});
+
 test('the chart keeps to known agents, one name each, and nobody reports in a circle',()=>{
   let t=chart();assert.deepEqual(t.positions.map(p=>p.title),['Supervisor','Lead programmer','Programmer and checker','Local helper']);assert.equal(t.supervisor,t.positions[0].id);assert.equal(t.auto,false,'nothing starts by itself at first');
   const lead=of(t,'Lead programmer'),sup=t.positions[0];t=setPosition(t,{newId:'x1',title:'Tester',agent:'codex',boss:lead.id,jobs:['test'],projects:['q']},known);
@@ -92,6 +99,14 @@ test('a position whose agent is not on this PC says so and starts nothing',async
   const plan=w.d.addPlan({name:'x',jobs:[{n:'1',title:'J',projectId:'p',position:p.id,prompt:'do',edit:false,check:'',after:[],when:'now'}]},'you');w.state.tasks=[posted('t',{provider:'goose'})];await w.d.tick();
   assert.equal(w.started.length,0);assert.match(plan.jobs[0].why,/not installed/);assert.match(w.state.tasks.find(t=>t.id==='t').wait,/not installed/);
 });
+test('with twelve places, automatic local agents still share one and wait for a busy graphics card',async()=>{
+  const w=pretend({full:()=>w.running.size>=12});
+  w.state.tasks=[posted('a',{provider:'ollama',model:'m'}),posted('b',{provider:'goose',model:'m'})];
+  w.seen.gpu={total:10000,other:4000};await w.d.tick();assert.equal(w.started.length,0);
+  w.seen.gpu.other=0;await w.d.tick();assert.equal(w.started.length,1);
+  w.end(w.started[0],'completed');await w.d.tick();assert.equal(w.started.length,2);
+});
+
 test('free agents wait for the graphics card with their own model, and another computer does not',async()=>{
   const w=pretend();w.state.team.local.when='away';w.seen.away=false;w.state.tasks=[posted('here',{provider:'goose'}),posted('there',{provider:'ollama',model:'m@server'})];
   await w.d.tick();assert.deepEqual(w.started.map(t=>t.id),['there']);assert.match(w.state.tasks[0].wait,/away/);
