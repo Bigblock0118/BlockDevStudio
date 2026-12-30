@@ -48,7 +48,7 @@ Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local
 - Detect Codex, Claude, Antigravity, GitHub Copilot and Grok Build executables. Detection is not authentication verification. Cursor's command line agent is now part of Grok Build, so one card covers both; it can be installed and signed in from Settings but cannot take tasks yet. The generic agent executable is not treated as Grok Build.
 - Choose a model, an effort and a stop point for each agent, switch it off, and set its roles, permissions and projects under Settings. The server enforces them, not only the page.
 - Chat with Claude, Codex, Gemini, Copilot or a local model. In a chat Copilot gets no tools, and Gemini works in an empty folder of its own and cannot be pointed at a project.
-- Discover locally listed Ollama models at 127.0.0.1:11434; cloud/remote-looking model names are excluded. Local Ollama chat uses 32K context and does not read files or call tools.
+- Discover locally listed Ollama models at 127.0.0.1:11434; cloud/remote-looking model names are excluded. Local models use 32K context. Those with tool support read the project, change files in a separate copy and run a fixed list of programs with your approval. Settings, Agents can give them every file on the PC instead. Changes are then real at once, and the task can put them back, except what a command changed. Keys, sign-ins and the app’s own data stay closed.
 - Launch an explicit Codex read-only audit with no automatic approval, stream its execution-event summary, and store assistant output.
 - Launch Claude Code plan-mode reviews with a first-party subscription preflight, read-only tool allowlist, and structured result. No raw auth or stderr data is retained.
 - Queue, cancel, delete and persist tasks. One active task total to limit contention.
@@ -92,7 +92,14 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 - Commands cannot use your GitHub sign-in, and GitHub connectors can only read. Posting goes through the choices above.
 - A task does not start with add-ons on if your Claude Code settings name a key or another provider.
 
-**What Codex, Copilot and Gemini may do while they work.** The same table has a column for each. They have no choice for add-ons.
+**What Codex, Copilot and Gemini may do while they work.** The same table has a column for each. **Your skills, plugins and connectors** works for all of them, and each uses the ones of its own program:
+- **Codex** loads its own skills, plugins and connectors. *Ask me* asks before each connector step, *By itself* only before ones that change something, and *Never* switches them off for the task.
+- **Copilot** can use your skills, and the connectors you added yourself. Its built-in GitHub and computer control ones stay off, and so do the ones a project brings along.
+- **Gemini** asks before each connector step. That part follows its documentation and has not run with the real program.
+- **Local models** get your skills only. The app hands them the instructions; they have no plugins or connectors.
+- The chat room uses no add-ons.
+
+For the rest:
 - **Codex** keeps its own sandbox: commands can write only in its copy and have no internet. *By itself* is its standard for commands, and it asks you before one leaves the sandbox. With *Ask me* it asks before every command that does more than look. It cannot ask before each web search, so its web access starts as *Never*, and *Ask at the start* asks once per task.
 - **Copilot** asks before each command and each web page. Commands run as you, without a sandbox. It opens pages but has no search. Its subagents are asked about once, at the start.
 - **Gemini** works this way only in a task that may change files, with its own sandbox on. A task that only reads stays as it was, without commands, web or subagents. This has not been run with the real program yet.
@@ -161,7 +168,7 @@ Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is 
 
 **How questions work**: Codex and Claude are told to end with one question when only you can decide something. The task then stops, so it uses nothing while it waits, and your answer resumes the same conversation with the same read-only limits. If every place is taken, your answer is sent when an agent ends. After a restart, questions are still there but nothing resumes until you answer. Resuming needs the conversation saved by the CLI, so Claude tasks started here now appear in Claude Code's own history on this computer, as Codex tasks already did. Ollama tasks cannot ask.
 
-**Agents outside the app**: Claude Code, Codex and Copilot sessions that you run in their own windows show up with a dashed name tag. The page looks at the session files these tools save in your home folder, at most every five seconds and only while it is open. It takes the folder, branch, time, kind of step and the name of a file being opened, never words or commands, and keeps this in memory. A session belongs to a project when its folder is inside the project, a worktree of it, another copy of the same GitHub repository, or in a folder named after the project; the rest are listed under **Other folders**. Ten quiet minutes send an agent to the break room and an hour removes it. One that finished its turn leaves after fifteen minutes. A permission question inside those programs is not written to the files, so it looks like work. They can be watched here, not controlled. Turn it off in **Settings, General**.
+**Agents outside the app**: Claude Code, Codex, Copilot, Gemini (Antigravity), Grok Build and Cursor sessions that you run in their own windows show up with a dashed name tag. The page looks at the session files these tools save in your home folder, at most every five seconds and only while it is open. It takes the folder, branch, time, kind of step and the name of a file being opened, never words or commands, and keeps this in memory. A session belongs to a project when its folder is inside the project, a worktree of it, another copy of the same GitHub repository, or in a folder named after the project; the rest are listed under **Other folders**. Ten quiet minutes send an agent to the break room and an hour removes it. One that finished its turn leaves after fifteen minutes. A permission question inside those programs is not written to the files, so it looks like work. Cursor and Grok Build often do not write down that a turn ended, so they count as finished after a minute of silence. They name a project's folder only with dashes for all other signs, so the page looks for the folder on your disk that fits. Gemini does not always write down its folder. A session whose folder cannot be found is left out. Gemini's subagents are not shown next to it. They can be watched here, not controlled. Turn it off in **Settings, General**.
 
 **Your character** sits at the desk while you use the computer. On Windows, a small PowerShell process reads how many seconds have passed since the last keyboard or mouse input, only while the page is open. It does not read keys, windows or apps. Under five minutes counts as here. Elsewhere, or if that is blocked, only activity on the page counts.
 
@@ -224,7 +231,27 @@ Agents with the shared notes permission get a list of their own project's librar
 
 ## Game tools
 
+**Toolbox** (http://127.0.0.1:4317/tools) has everything you make games with. It shares its place in the menu with the add-ons and Get more.
+- **Open inside the app.** Blockbench, Pixelorama, jsfxr, AudioMass, BeepBox and websites you add open in the desktop window, below the page's bar. What they save goes into the library you picked, with the tool named in its note. If the library cannot take a file, it goes to Downloads. In a normal browser they open in a new tab.
+- **How a website tool is kept apart** (`desktop/tools.mjs`): a session of its own, no Electron access, https only, and no way to reach this app, this computer or the home network. It stays on its own site; other links open in your browser. Camera, microphone and direct file access are off. At most four are open at once. Signing in there is kept by that session, as in a browser; the app never reads it.
+- **Install.** One press starts `winget` in a window you can see, with a fixed name from `setup.mjs`.
+- **Add your own.** A program (its .exe) or a website (https). Programs that run commands or scripts are refused. They are kept in this computer's data.
+- **A code map for your agents.** Connects Claude, Codex, Copilot or Gemini to Graphify, an online service, through the agent's own program. You sign in there yourself. The app keeps no key.
+
 **Settings, Game tools** lists programs found on this computer, such as Godot, Blender, Blockbench, Krita, Aseprite, Audacity, Obsidian, VS Code and CapCut. They are looked for on PATH, in the list of installed programs that Windows keeps, and where you say they are. A project can be opened in Godot or a code editor from the home page, and a file in a matching tool from the Studio. Only programs in `tools.mjs` can start, with separate arguments and never through a shell. The app asks first when the project's Godot version is different. Agents cannot open them.
+
+## Making images, sound and video
+
+In a library, the Studio page can make files and save each one with its source and license, as "Needs a look". What a tool uses is shown above its button, and nothing starts without that press.
+
+| Tool | Makes | What it needs |
+| --- | --- | --- |
+| Sound effect maker | Sound effects (WAV) | Nothing. It is part of the app (`public/synth.js`) and free |
+| Codex | Images | A ChatGPT plan. Images count toward the Codex limit. A free plan may not include them |
+| Grok Build | Images, and videos of 6 or 10 seconds | SuperGrok or higher. Uses the weekly Grok allowance. Results carry a watermark that may not be removed |
+| ComfyUI | Images, sound, music and video, from workflows you export and add | A good graphics card. Free. Each model has its own license |
+
+Codex and Grok run without API keys, with every tool but the picture and video ones switched off, and stop after one result. Codex does not start on a key, on a plan billed per use, or once a limit is used up. Grok does not report how much is left, so bought Extra Usage Credits can be used after the weekly allowance. ComfyUI is reached only at `127.0.0.1` on port 8188 or 8000, and workflows with nodes that cost credits are refused. Services that need an API key, such as ElevenLabs, are left out, because the app stores no keys.
 
 ## Making models with Meshy
 
@@ -236,7 +263,7 @@ Open **Studio** in the menu to look at GLB models, images, audio and video from 
 
 ## Toolbox page
 
-Open **Toolbox** in the sidebar, or http://127.0.0.1:4317/toolbox. It shows the plugins, skills, connectors, hooks and custom agents installed for Claude Code and Codex as cards, grouped by what they help with (guessed from names). Each card shows which agents have it and how often each project used it in the last 30 days. Filter by project, group, type, or what needs a look (sign-in, turned off, not used), and open a card for details.
+Open **Toolbox**, then **Add-ons**, or http://127.0.0.1:4317/toolbox. It shows the plugins, skills, connectors, hooks and custom agents installed for Claude Code and Codex as cards, grouped by what they help with (guessed from names). Each card shows which agents have it and how often each project used it in the last 30 days. Filter by project, group, type, or what needs a look (sign-in, turned off, not used), and open a card for details.
 
 Open a card to turn a plugin on or off in Claude Code or Codex, or a skill or connector in Codex. The app asks the program itself to make the change (`claude plugin enable|disable`, and Codex's app server), then reads it back to check. It applies everywhere on the computer. Claude Code's own connectors and separate skills are not switched from here.
 

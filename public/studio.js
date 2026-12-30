@@ -1,4 +1,5 @@
 // Looks at 3D models, pictures, sound and video from a project, a vault or a file library. Only a library takes new files.
+import {maker} from './make.js';
 import {badge,NAMES,reviewBox} from './review.js';
 const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const kinds=[['model','3D models','◆'],['picture','Images','▣'],['sound','Audio','♪'],['video','Video','▶'],['other','Documents and other','▤']],PAGE=80;
@@ -83,7 +84,7 @@ function pane(item){
 }
 function open(item){
   say('');if(current&&current!==kept)current.end();if(kept&&kept.item.kind!==item.kind){kept.end();kept=null;}
-  $('empty').hidden=true;current=pane(item);panes=kept?[kept,current]:[current];$('stage').append(current.box);for(const x of panes)x.head();render();
+  $('empty').hidden=true;current=pane(item);panes=kept?[kept,current]:[current];$('stage').append(current.box);for(const x of panes)x.head();render();studio.opened();
 }
 function render(){
   const q=$('find').value.trim().toLowerCase().split(/\s+/).filter(Boolean),hit=items.filter(i=>q.every(w=>(i.path+' '+(i.about||'')).toLowerCase().includes(w))),want=isLibrary()?$('status').value:'',all=want?hit.filter(i=>i.review.status===want):hit,list=all.filter(i=>i.kind===kind),box=$('list'),at=document.activeElement?.dataset?.path;
@@ -94,7 +95,7 @@ function render(){
 }
 async function load(id){
   from=id;const mine=++turn;items=[];$('list').replaceChildren();$('count').textContent='Looking through the files.';try{sessionStorage.setItem('studio',id);}catch{}
-  $('add').hidden=$('make').hidden=!isLibrary();if(isLibrary()&&$('make').open)workshop();$('sent').textContent='';
+  $('add').hidden=$('make').hidden=$('create').hidden=!isLibrary();if(isLibrary())studio.place();if(isLibrary()&&$('make').open)workshop();$('sent').textContent='';
   try{const d=isLibrary()?await api('/api/library/'+id.slice(8),'POST'):await api('/api/studio/items?from='+encodeURIComponent(id));if(mine!==turn)return;place=$('where').textContent=d.dir||'';items=(d.items||d.files.map(f=>({...f,kind:Object.keys(types).find(k=>types[k].test(f.path))||'other',title:f.path.slice(f.path.lastIndexOf('/')+1)}))).map(i=>({...i,from:id}));if(!isLibrary()&&kind==='other')kind='model';if(d.more)say('This folder is very large, so only part of it is shown.');if(!asked&&!items.some(i=>i.kind===kind))kind=kinds.find(([k])=>items.some(i=>i.kind===k))?.[0]||kind;
     // A room in the building asks for one kind of file, so look on until a place has some.
     if(seek){seek.tried.add(id);const next=items.some(i=>i.kind===kind)?null:[...$('from').options].map(o=>o.value).find(v=>!seek.tried.has(v));if(next){$('from').value=next;return load(next);}const first=seek.first;seek=null;if(!items.some(i=>i.kind===kind)&&id!==first){$('from').value=first;return load(first);}}
@@ -128,6 +129,8 @@ async function workshop(){
 $('make').ontoggle=()=>{if($('make').open)workshop();else if(!$('make-form').hidden)unprice();};$('make-prompt').oninput=unprice;
 $('make-form').onsubmit=async e=>{e.preventDefault();unprice();$('make-note').textContent='Asking for the cost.';const prompt=$('make-prompt').value;try{const q=await post('/api/meshy/price',{prompt});if($('make-prompt').value!==prompt)return;quote=q;$('make-note').textContent='Nothing is spent until you press the button. It will be in '+$('from').selectedOptions[0].text+'.';$('make-go').textContent='Make it for '+num(q.credits)+' credits';$('make-go').hidden=false;$('make-form').querySelector('[type=submit]').hidden=true;$('make-go').focus();}catch(x){$('make-note').textContent=x.message;}};
 $('make-go').onclick=async()=>{const q=quote;if(!q||!$('make-form').reportValidity())return;quote=null;$('make-go').disabled=true;try{await post('/api/meshy/make',{quote:q.quote,credits:q.credits,name:$('make-name').value,to:from.slice(8),confirm:true});$('make-prompt').value=$('make-name').value='';unprice();}catch(e){unprice();$('make-note').textContent=e.message;}$('make-go').disabled=false;workshop();};
+const studio=maker({api,say,from:()=>from,picture:()=>current?.item.kind==='picture'&&/\.(png|jpe?g|webp)$/i.test(current.item.path)?current.item:null,
+  async show(path,what){await load(from);const i=items.find(i=>i.path===path);if(i){kind=what;open(i);}}});
 $('status').append(...['','new','changed','changes','approved','works','refused'].map(v=>new Option('',v)));$('status').onchange=()=>{shown=PAGE;render();};
 // The names a finished game has to show, from every approved file whose license asks for it.
 const credits=()=>items.filter(i=>['approved','works'].includes(i.review?.status)&&i.review.credit).map(i=>i.title+': '+i.review.credit+(i.review.license==='ccbysa'?' (CC BY-SA)':i.review.license==='ccby'?' (CC BY)':'')+(/^https?:/i.test(i.review.source)?', '+i.review.source:'')).sort();

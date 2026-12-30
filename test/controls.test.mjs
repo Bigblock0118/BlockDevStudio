@@ -30,6 +30,7 @@ test('the app uses the chosen model, refuses past the stop point and hides an ag
     for(const d of [bin,dir,path.join(tmp,'.codex')])await mkdir(d);execFileSync('git',['init','-q',dir]);await writeFile(path.join(tmp,'.codex','models_cache.json'),JSON.stringify({models:[...models,{slug:'small-1',visibility:'list',supported_reasoning_levels:[{effort:'low'}]}]}));
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
 const fs=require('fs');if(process.argv[2]==='app-server'){let n=0;process.stdin.on('data',d=>{for(const l of String(d).split('\\n').filter(Boolean)){const m=JSON.parse(l);if(m.id===1)console.log('{"id":1,"result":{}}');if(m.id===2)console.log(JSON.stringify({id:2,result:{rateLimits:{primary:{usedPercent:72,windowDurationMins:300,resetsAt:4000000000}}}}));}});}
+else if(process.argv[2]==='mcp')console.log('[]');
 else{fs.appendFileSync(${JSON.stringify(seen)},JSON.stringify(process.argv.slice(2))+'\\n');process.stdin.resume().on('end',()=>console.log('{"type":"item.completed","item":{"type":"agent_message","text":"Done."}}\\n{"type":"turn.completed"}'));}
 `,{mode:0o755});
     const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const url='http://127.0.0.1:'+port,env={...process.env,HOME:tmp,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(tmp,'data'),PATH:bin+path.delimiter+process.env.PATH};delete env.CODEX_HOME;
@@ -70,7 +71,7 @@ test('the server keeps to every permission, and chats by Copilot and Gemini cann
     let r=await call('/api/tasks/'+early.id+'/run',{confirm:true});assert.equal(r.status,409);assert.match(r.data.error,/kept out of Game/);await set('codex',{project:{id:p.id,on:true}});
     await set('codex',{allow:{what:'task',on:false}});assert.equal((await task()).status,403);assert.ok(!(await call('/api/task-agents')).data.some(a=>a.provider==='codex'));
     for(const role of ['chat','secretary','designer','janitor']){await set('codex',{allow:{what:role,on:false}});r=await chat('codex',role);assert.equal(r.status,403);assert.match(r.data.error,/not allowed/);}
-    assert.equal((await set('ollama',{allow:{what:'edit',on:true}})).status,400);assert.equal((await set('copilot',{allow:{what:'push',on:true}})).status,400);
+    assert.equal((await set('ollama',{allow:{what:'check',on:true}})).status,400);assert.equal((await set('copilot',{allow:{what:'push',on:true}})).status,400);
     assert.ok(!(await readFile(seen,'utf8').catch(()=>'')).split('\n').some(l=>l.includes('"exec"')),'nothing was started');
     assert.equal((await chat('gemini','chat',{project:p.id})).status,400);
     const done=async id=>{let c;for(let i=0;i<80;i++){c=(await call('/api/state')).data.state.chats.find(x=>x.id===id);if(!['queued','running'].includes(c.status))break;await new Promise(r=>setTimeout(r,50));}assert.equal(c.error,'');assert.equal(c.messages.at(-1).text,'Hello.');};

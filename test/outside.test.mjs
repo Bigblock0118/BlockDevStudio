@@ -1,9 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdir,mkdtemp,rm,utimes,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,realpath,rm,utimes,writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {codexState,outsideAgents,projectFor} from '../outside.mjs';
+import {codexState,cursorState,geminiState,grokState,outsideAgents,projectFor} from '../outside.mjs';
 
 const id=n=>'00000000-0000-4000-8000-00000000000'+n,now=Date.now();
 const tool=(name,input,more)=>({type:'assistant',message:{stop_reason:'tool_use',content:[{type:'text',text:'SECRET words'},{type:'tool_use',name,input}]},...more});
@@ -79,3 +79,66 @@ test('a finished session leaves after a while, and a program’s own data folder
   assert.deepEqual((await outsideAgents({home:dir,projects:[]})).map(o=>o.id.slice(-2)),['01']);
   const projects=[{id:'p',name:'My Game',path:path.join(dir,'My Game')}];assert.equal((await projectFor(path.join(dir,'My Game vault','x'),projects))?.id,'p');assert.equal(await projectFor(path.join(dir,'AppData','Roaming','my game','data'),projects),null);assert.equal((await projectFor(path.join(dir,'AppData','Local','Temp','my game copy'),projects))?.id,'p');
 }));
+
+const dashes=p=>p.replace(/[^A-Za-z0-9]+/g,'-').replace(/^-/,''),row=(name,input)=>({role:'assistant',message:{content:[{type:'text',text:'SECRET'},{type:'tool_use',name,input}]}}),ask={role:'user',message:{content:[{type:'text',text:'SECRET'}]}};
+test('Cursor and Grok Build sessions find their folder from its dashed name, with their subagents',()=>home(async(made,put)=>{
+  const dir=await realpath(made),game=path.join(dir,'My Game_2'),other=path.join(dir,'else.where');await put('My Game_2/.git/HEAD',0,'ref: refs/heads/dev/art\n');await put('else.where/x',0,'x');
+  const cursor=(p,n)=>`.cursor/projects/${dashes(p)}/agent-transcripts/${id(n)}`,grok=(p,n)=>`.grok/agent-host/projects/${dashes(p)}/agent-transcripts/${id(n)}`;
+  await put(cursor(game,1)+`/${id(1)}.jsonl`,1,ask,row('StrReplace',{path:path.join(game,'src','a.gd'),new_string:'SECRET'}));
+  await put(cursor(other,2)+`/${id(2)}.jsonl`,1,ask,row('AskQuestion',{questions:['SECRET']}));
+  await put(cursor('/no/such/place',3)+`/${id(3)}.jsonl`,1,ask); // Its folder is gone, so nothing true can be said about it.
+  await put(grok(game,4)+`/${id(4)}.jsonl`,1,ask,row('Task',{prompt:'SECRET'}));await put(grok(game,4)+`/subagents/${id(5)}.jsonl`,1,ask,row('Grep',{pattern:'SECRET'}));
+  await put(grok(game,6)+`/${id(6)}.jsonl`,.2,ask,{role:'assistant',message:{content:[{type:'text',text:'SECRET'}]}});
+  await put(grok(game,7)+`/${id(7)}.jsonl`,5,ask,{role:'assistant',message:{content:[{type:'text',text:'SECRET'}]}});
+  await put(grok(game,8)+`/${id(8)}.jsonl`,1,ask,row('Shell',{command:'git push SECRET'})); // Started by BlockDevStudio itself.
+  const list=await outsideAgents({home:dir,projects:[{id:'g',path:game}],skip:s=>s.id===id(8),now});
+  assert.deepEqual(Object.fromEntries(list.map(a=>[a.id.slice(-1),[a.provider,a.projectId,a.status,a.kind,a.detail,a.branch]])),{
+    1:['cursor','g','running','write','a.gd','dev/art'],2:['cursor',null,'waiting','think','',''],4:['grok','g','running','talk','to its subagents','dev/art'],
+    6:['grok','g','running','think','','dev/art'],7:['grok','g','idle','think','','dev/art']});
+  assert.deepEqual(list.find(a=>a.id.endsWith('4')).crew,[{id:id(5),name:'Subagent',kind:'read',detail:'',state:'working'}]);assert.equal(list.find(a=>a.id.endsWith('2')).folder,other);assert.equal(JSON.stringify(list).includes('SECRET'),false);
+}));
+test('Grok Build names the folder of an open session, and a file that grows counts as new whatever its date',()=>home(async(made,put)=>{
+  const dir=await realpath(made),f=(p,n)=>`${p}/projects/gone-now/agent-transcripts/${id(n)}/${id(n)}.jsonl`,of=async()=>(await outsideAgents({home:dir,projects:[{id:'p',path:dir}],now:Date.now()})).map(a=>[a.id.slice(-1),a.projectId,a.status]);
+  await put('.grok/active_sessions.json',1,'['+JSON.stringify({session_id:id(1),pid:1,cwd:dir,opened_at:'x'})+']');
+  await put(f('.grok/agent-host',1),200,ask);assert.deepEqual(await of(),[]);
+  await put(f('.grok/agent-host',1),200,ask,row('Shell',{command:'x'}));assert.deepEqual(await of(),[['1','p','running']]);
+}));
+test('when two folders share a dashed name, one of your projects goes first',()=>home(async(made,put)=>{
+  const dir=await realpath(made);await put('a-b/x',0,'x');await put('a b/x',0,'x');await put('a/b/x',0,'x');
+  await put(`.cursor/projects/${dashes(path.join(dir,'a b'))}/agent-transcripts/${id(1)}/${id(1)}.jsonl`,1,ask);
+  for(const n of ['a-b','a b',path.join('a','b')])for(const f of [path.join(dir,n)])assert.equal((await outsideAgents({home:dir,projects:[{id:'p',path:f}],now}))[0].projectId,'p');
+}));
+test('older Grok Build sessions are found, with the time from inside the file',()=>home(async(made,put)=>{
+  const dir=await realpath(made),at=n=>`.grok/sessions/${encodeURIComponent(dir)}/${id(n)}`,up=(min,update)=>({timestamp:Math.floor((now-min*60e3)/1000),method:'session/update',params:{sessionId:'x',update}});
+  await put(at(1)+'/summary.json',1,{info:{id:id(1),cwd:dir},generated_title:'SECRET'});
+  await put(at(1)+'/updates.jsonl',200,up(3,{sessionUpdate:'user_message_chunk',content:{text:'SECRET'}}),up(1,{sessionUpdate:'tool_call',kind:'edit',title:'SECRET',locations:[{path:path.join(dir,'b.gd')}],rawInput:{x:'SECRET'}}));
+  await put(at(2)+'/updates.jsonl',2,up(2,{sessionUpdate:'agent_message_chunk'}),up(2,{sessionUpdate:'turn_completed'})); // No summary: the folder's name is enough.
+  const list=await outsideAgents({home:dir,projects:[{id:'p',path:dir}],now});
+  assert.deepEqual(Object.fromEntries(list.map(a=>[a.id.slice(-1),[a.provider,a.projectId,a.status,a.kind,a.detail]])),{1:['grok','p','running','write','b.gd'],2:['grok','p','idle','think','']});assert.equal(JSON.stringify(list).includes('SECRET'),false);
+}));
+test('Gemini sessions get their folder from the list of sent messages, or from their last command',()=>home(async(dir,put)=>{
+  const log=(n,f='transcript.jsonl',app='antigravity-cli')=>`.gemini/${app}/brain/${id(n)}/.system_generated/logs/${f}`,q=JSON.stringify,step=(type,more)=>({step_index:1,source:type==='USER_INPUT'?'USER_EXPLICIT':'MODEL',type,status:'DONE',created_at:new Date(now-60e3).toISOString(),...more});
+  const calls=(name,args)=>step('PLANNER_RESPONSE',{thinking:'SECRET',tool_calls:[{name,args}]}),began=step('USER_INPUT',{content:'SECRET'});
+  await put('.gemini/antigravity-cli/history.jsonl',1,...[1,2,3,4,8].map(n=>({display:'SECRET',timestamp:now,workspace:dir,conversationId:id(n)})),{display:'SECRET',timestamp:now,workspace:dir});
+  await put(log(1),200,began,calls('write_to_file',{TargetFile:q(path.join(dir,'c.gd')),CodeContent:q('SECRET')}));
+  await put(log(2),1,began,calls('ask_question',{questions:q('SECRET')}));
+  await put(log(3),1,began,calls('run_command',{CommandLine:q('SECRET')}),step('GENERIC',{content:'SECRET',status:'RUNNING'}));
+  await put(log(4,'transcript_full.jsonl'),1,began,step('PLANNER_RESPONSE',{content:'SECRET'}),{...step('CHECKPOINT'),source:'SYSTEM'});
+  await put(log(5,undefined,'antigravity'),1,began,calls('run_command',{CommandLine:q('git push SECRET'),Cwd:q(dir)}));
+  await put(log(6),1,began); // Nothing says where it works.
+  await put('.gemini/antigravity/history.jsonl',1,{display:'SECRET',timestamp:now-61e3,workspace:dir},{display:'SECRET',timestamp:now-15*60e3,workspace:path.join(dir,'x')});
+  await put(log(7,undefined,'antigravity'),1,began); // Its first message is listed without its id.
+  await put(log(8),200,{...began,created_at:new Date(now-100*60e3).toISOString()});
+  const list=await outsideAgents({home:dir,projects:[{id:'p',path:dir}],now});
+  assert.deepEqual(Object.fromEntries(list.map(a=>[a.id.slice(-1),[a.provider,a.projectId,a.status,a.kind,a.detail]])),{
+    1:['gemini','p','running','write','c.gd'],2:['gemini','p','waiting','think',''],3:['gemini','p','running','run',''],4:['gemini','p','idle','think',''],5:['gemini','p','running','pr',''],7:['gemini','p','running','think','']});
+  assert.equal(JSON.stringify(list).includes('SECRET'),false);
+}));
+test('steps in Cursor, Grok Build and Gemini files are read by their newest entry',()=>{
+  assert.equal(cursorState([ask,row('Read',{path:'/x/a.gd'}),{type:'turn_ended',status:'success'}]).step.kind,'end');
+  assert.deepEqual(['ReadFile','rg','TodoWrite','CallDynamicTool','Execute','ApplyPatch'].map(n=>cursorState([row(n,{path:'/x/a.gd'})]).step.kind),['read','read','think','think','run','write']);
+  const u=update=>({params:{update}});assert.equal(grokState([u({sessionUpdate:'tool_call',kind:'execute',rawInput:{command:'gh pr create'}}),u({sessionUpdate:'plan'})]).step.kind,'pr');
+  assert.equal(grokState([u({sessionUpdate:'tool_call',kind:'execute'}),u({sessionUpdate:'tool_call_update',status:'completed'})]).step.kind,'think');
+  assert.equal(geminiState([{type:'PLANNER_RESPONSE',source:'MODEL',tool_calls:[{name:'view_file',args:{}}]},{type:'VIEW_FILE',source:'MODEL',status:'DONE'}]).step.kind,'think');
+  for(const f of [cursorState,grokState,geminiState])assert.equal(f([{},{type:null,message:3,params:2,tool_calls:[null]}]).step,null);
+});

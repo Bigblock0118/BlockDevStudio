@@ -15,10 +15,11 @@ import {decide,leave,talk} from './talk.mjs';
 const on=(able,w)=>!!able?.[w]&&able[w]!=='never';
 // Copilot is told about these tools only. Ones that type into a running command are left out, since they may not ask.
 const shells=['bash','powershell'],COPILOT={read:['view','grep','glob'],edit:['create','edit','apply_patch'],commands:shells.flatMap(s=>[s,...['read','stop','list'].map(v=>v+'_'+s)]),web:['web_fetch'],helpers:['task','read_agent','list_agents']};
-export function copilotLiveArgs(able,edit,use){
-  const tools=[...COPILOT.read,...(edit?COPILOT.edit:[]),...['commands','web','helpers'].filter(w=>on(able,w)).flatMap(w=>COPILOT[w])];
+// Of the add-ons only the person's own connectors are named, and ones the project brings are kept from starting.
+export function copilotLiveArgs(able,edit,use,{connectors=[],keepOut=[]}={}){
+  const tools=[...COPILOT.read,...(edit?COPILOT.edit:[]),...['commands','web','helpers'].filter(w=>on(able,w)).flatMap(w=>COPILOT[w]),...(on(able,'addons')?['skill',...connectors.filter(c=>!keepOut.includes(c))]:[])];
   const not=[...(edit?[]:['write']),...(on(able,'commands')?[]:['shell']),...(on(able,'web')?[]:['url']),'memory'];
-  return ['--acp','--model',use?.model||'auto',...(use?.effort?['--reasoning-effort',use.effort]:[]),...tools.map(t=>'--available-tools='+t),...not.map(t=>'--deny-tool='+t),'--disable-builtin-mcps','--disallow-temp-dir','--no-auto-update','--secret-env-vars=COPILOT_GITHUB_TOKEN'];
+  return ['--acp','--model',use?.model||'auto',...(use?.effort?['--reasoning-effort',use.effort]:[]),...tools.map(t=>'--available-tools='+t),...not.map(t=>'--deny-tool='+t),'--disable-builtin-mcps',...(on(able,'addons')?keepOut:[...new Set([...connectors,...keepOut])]).map(n=>'--disable-mcp-server='+n),'--disallow-temp-dir','--no-auto-update','--secret-env-vars=COPILOT_GITHUB_TOKEN'];
 }
 // Its sandbox keeps commands inside the copy and off the internet.
 export const geminiLiveArgs=dirs=>['acp','--sandbox',...dirs.map(d=>'--add-dir='+d)];
@@ -26,16 +27,23 @@ export const geminiLiveArgs=dirs=>['acp','--sandbox',...dirs.map(d=>'--add-dir='
 const word=(o,...names)=>{for(const n of names)if(typeof o?.[n]==='string'&&o[n].trim())return o[n];return '';};
 const place=p=>{if(!/^file:/i.test(p))return p;try{return fileURLToPath(p);}catch{return p;}};
 // Puts a step in the words the app's own rules use. What cannot be read clearly gives an empty list, which means no.
-export function stepsOf(call){
+// first is what the program called the step when it began: Copilot names a connector only there, as "name-step".
+export function stepsOf(call,{id='',connectors=[],first=''}={}){
   const raw=call?.rawInput&&typeof call.rawInput==='object'?call.rawInput:{},title=String(call?.title||'').slice(0,200);
   const files=[...new Set([word(raw,'fileName','file_path','filePath','path','TargetFile','AbsolutePath','target_file'),...(Array.isArray(call?.locations)?call.locations:[]).map(l=>l?.path),...(Array.isArray(call?.content)?call.content:[]).filter(c=>c?.type==='diff').map(c=>c.path)].filter(p=>typeof p==='string'&&p.trim()).map(place))];
+  if(id==='copilot'&&call?.kind==='other'){
+    const from=connectors.filter(c=>first.startsWith(c+'-')).sort((a,b)=>b.length-a.length)[0];if(from)return [['mcp__'+from+'__'+first.slice(from.length+1),raw]];
+    if(/^Using skill/.test(first)&&typeof raw.skill==='string')return [['Skill',{skill:raw.skill}]];
+  }
   switch(call?.kind){
     case 'execute':{const command=word(raw,'command','CommandLine','command_line','commandLine');return command?[['Bash',{command,description:word(raw,'description')||(title===command?'':title)}]]:[];}
     case 'edit':case 'delete':case 'move':return files.map(f=>['Edit',{file_path:f}]);
     case 'read':case 'search':if(files.length)return files.map(f=>['Read',{file_path:f}]);
     // falls through: some programs count a web search as a search
     case 'fetch':{const url=word(raw,'url','Url','URL'),query=word(raw,'query','Query');return url?[['WebFetch',{url}]]:query&&call.kind!=='read'?[['WebSearch',{query}]]:[];}
-    default:return /sub-?agent/i.test(title+' '+word(raw,'agent_type','subagent_type'))||word(raw,'agent_type','subagent_type')?[['Agent',{description:word(raw,'description')||title}]]:[];
+    default:return /sub-?agent/i.test(title+' '+word(raw,'agent_type','subagent_type'))||word(raw,'agent_type','subagent_type')?[['Agent',{description:word(raw,'description')||title}]]
+      // Gemini does not say which add-on a step belongs to, so its own words are shown. Its questions to a person come this way too and are no step.
+      :id==='gemini'&&title.trim()&&(!call?.kind||call.kind==='other')&&!/^interaction_/.test(String(call?.toolCallId||''))?[['AddOn',{title:title.trim(),input:raw}]]:[];
   }
 }
 const KINDS={
@@ -43,15 +51,16 @@ const KINDS={
   gemini:{name:'Gemini',signIn:'Gemini needs you to sign in again. Open Settings, then Agents.'}
 };
 const tagged=o=>o?._meta?.['github.com/copilot']?.agentId;
-export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,approve,roots=[],pictures=[],use=null,resume=null,trusted=false,progress=()=>{},answer=()=>{},activity=()=>{},usage=()=>{},session=()=>{},crew=()=>{}},{env=process.env,spawn=start,stop=killTree}={}){
+export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,connectors=[],keepOut=[],approve,roots=[],pictures=[],use=null,resume=null,trusted=false,progress=()=>{},answer=()=>{},activity=()=>{},usage=()=>{},session=()=>{},crew=()=>{}},{env=process.env,spawn=start,stop=killTree}={}){
   const {name,signIn}=KINDS[id];
   if(paidRoute[id](env))throw Error(name+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.');
   if(resume&&!isSession(resume))throw Error('This '+name+' conversation cannot be continued.');if(signal.aborted)return;
   const mine=withoutGitHub(Object.fromEntries(Object.entries(env).filter(([k])=>!/^COPILOT_(?:ALLOW_ALL|ASSISTED_APPROVAL)$/i.test(k))),path.join(os.tmpdir(),'blockdevstudio-no-github'));
   progress('Starting '+name+(edit?' in its own copy. It asks before each step you did not allow already.\n':' to read and report.\n'));
-  const child=spawn(executable,id==='copilot'?copilotLiveArgs(able,edit,use):geminiLiveArgs(roots),{cwd,env:mine,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
+  const child=spawn(executable,id==='copilot'?copilotLiveArgs(able,edit,use,{connectors,keepOut}):geminiLiveArgs(roots),{cwd,env:mine,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
   let noise='';child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);}); // Read for the reason only, never saved.
   let live=false,said='',last='',me='',broken=null,refused=[],counted=[0,0,0];const calls=new Map(),helpers=new Set(),passed=new Set();
+  const names=new Map(),known=callId=>({id,connectors:connectors.filter(c=>!keepOut.includes(c)),first:names.get(callId)||''});
   const show=()=>answer(said.trim()||last);
   const update=u=>{
     if(!live||!u||signal.aborted)return; // Stopped means stopped, also while the program is still closing. A conversation that is carried on is first played back.
@@ -61,8 +70,8 @@ export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,a
       if(agent||id==='copilot'&&!u.messageId||u.content?.type!=='text')return;said+=u.content.text;show();activity('write','a response');return;
     }
     if(u.sessionUpdate!=='tool_call'&&u.sessionUpdate!=='tool_call_update')return;
-    const was=calls.get(u.toolCallId),c={...was,...Object.fromEntries(Object.entries(u).filter(([,v])=>v!==null&&v!==undefined))};calls.set(u.toolCallId,c);
-    const step=stepsOf(c)[0],what=step?.[0],done=['completed','failed'].includes(c.status);
+    const was=calls.get(u.toolCallId),c={...was,...Object.fromEntries(Object.entries(u).filter(([,v])=>v!==null&&v!==undefined))};calls.set(u.toolCallId,c);if(!was)names.set(u.toolCallId,String(u.title||''));
+    const step=stepsOf(c,known(u.toolCallId))[0],what=step?.[0],done=['completed','failed'].includes(c.status);
     if(!was&&!agent&&said.trim()){last=said.trim();said='';}
     if(what==='Bash'&&['completed'].includes(c.status)&&!passed.has(u.toolCallId)){
       passed.add(u.toolCallId);progress('Ran without asking: '+String(step[1].command).replace(/\s+/g,' ').slice(0,300)+'\n');
@@ -78,7 +87,7 @@ export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,a
   const permission=async p=>{
     const call={...calls.get(p.toolCall?.toolCallId),...p.toolCall},pick=k=>(p.options||[]).find(o=>o.kind===k)?.optionId;
     if(!live)return {outcome:{outcome:'cancelled'}};
-    const verdict=signal.aborted?{ok:false}:await decide(stepsOf(call).map(([n,i])=>weigh(n,i,{able,cwd,edit,roots})),approve).catch(()=>({ok:false,why:''}));
+    const verdict=signal.aborted?{ok:false}:await decide(stepsOf(call,known(call.toolCallId)).map(([n,i])=>weigh(n,i,{able,cwd,edit,roots})),approve).catch(()=>({ok:false,why:''}));
     if(signal.aborted)return {outcome:{outcome:'cancelled'}};
     if(verdict.why)progress('Refused: '+String(call.title||'a step').replace(/\s+/g,' ').slice(0,200)+'. '+verdict.why+'\n');
     // Only ever for this one step. "Always" would be saved in the agent's own program.

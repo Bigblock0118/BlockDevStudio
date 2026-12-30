@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, and `README.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: December 30, 2026, for version 0.5.0._
+_Last updated: December 30, 2026, for version 0.6.0._
 
 ## What it is
 
@@ -14,19 +14,20 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | --- | --- |
 | Home | Give an agent a task, have its change checked, fixed and tested by itself, answer its questions, look through its changes, see usage left |
 | Board | Cards for you, your team and your agents, who is online, and a warning when work overlaps. Shared through the studio vault |
-| Building | Everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Every other page opens on top of it in tabs, from its room or from the shelf of tools above the building, which also opens programs on this computer. The Research room has a screen each for Steam, YouTube and TikTok. Includes Claude Code, Codex and Copilot running outside the app |
+| Building | Everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Every other page opens on top of it in tabs, from its room or from the shelf of tools above the building, which also opens programs on this computer. The Research room has a screen each for Steam, YouTube and TikTok. Includes Claude Code, Codex, Copilot, Gemini, Grok Build and Cursor running outside the app |
 | Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
 | Run and test | Play a Godot project from this computer, run its own tests or some of them, export it, and hand an error to an agent |
 | Test builds | Builds from the shared `playtest` branch: checks, a playtest report per person, save to a synced folder, take an update out or go back to an earlier build, one pull request when a build works |
 | Vaults | Pictures, videos, sounds and notes from Obsidian vaults, read-only |
-| Studio | View and compare 3D models, images, audio and video. Review library files: approval, license, source and import checks. Make models with Meshy, with the cost shown first |
-| Toolbox | Installed add-ons, where they are used, and switches for many of them |
+| Studio | View and compare 3D models, images, audio and video. Review library files: approval, license, source and import checks. Make images, sound effects, video and 3D models, with the cost or what it uses shown first |
+| Toolbox, Game tools | Open Blockbench, Pixelorama and other website tools inside the window, with their files saved in the library. Open, install or add programs. Connect agents to Graphify |
+| Toolbox, Add-ons | Installed add-ons, where they are used, and switches for many of them |
+| Toolbox, Get more | Places to find add-ons, agents, models and game tools |
 | Research | Games on Steam, channels and videos on YouTube, and videos and accounts on TikTok, with notes per project. It only reads public pages |
-| Get more | Places to find add-ons, agents, models and game tools |
 | Search (Ctrl+K, every page) | Tasks, chats, notes by their words, and files by name, in every project and vault |
 | Settings | Projects, notifications, agents, roles, permissions, looks, labels, updates |
 
-Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama models. All but the local models may change files, each in a separate copy that a person looks through first.
+Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama models. All may change files, each in a separate copy that a person looks through first. Local models with tool support can instead be given every file on the PC, a switch in Settings, Agents, that is off at first. They then change real files at once, and the task can put those back.
 
 ## Decisions that hold
 
@@ -67,11 +68,17 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Copilot and Codex asking for a yes, with a real account or on Windows. The real programs were tried on Linux with a stand-in model.
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
 - File reviews with real art in a real Godot project, and reviews synced between two computers. If two people review the same file at once, the sync tool keeps both notes and the app reads only the first.
-- The Run and test page on Windows. It was tried with Godot 4.8 on Linux and a small test project: play, tests, a real export, and a fix by a stand-in agent.
+- **Fix this error** on the Run and test page with a real agent. Play, tests, a found error and an export work with Godot 4.8 on Windows.
 - The board between two real computers through Syncthing, and its pull request check on the real GitHub. Two copies sharing one folder on one computer work.
-- The new notifications on Windows: showing one and pressing it.
+- The website tools themselves (Blockbench and the others) inside the window, installs through winget, and the file window for choosing a program. The window was tried on Linux with a stand-in website.
+- Connecting an agent to Graphify and signing in. The lines were tried with the real Claude Code and Copilot programs, without a sign-in; Gemini’s follows its documentation.
+- Codex and Copilot using add-ons on Windows. The real programs were tried on Linux with a stand-in model and connector.
+- Seeing and pressing a real notification on Windows. They were switched off for the whole PC where this was tried. The app now says so after **Send a test**.
 - Handing a change on between the real Claude and Codex. Only stand-ins were used so far.
-- Research against the real Steam, YouTube and TikTok, including their players. It was built where those sites are blocked, so it follows their documentation and is tested with stand-in answers.
+- Gemini, Grok Build and Cursor in their own windows, with real sessions on Windows. Their file names and fields were checked against a real PC (agy 1.6.6, grok 2.0.25), the page itself only with made-up sessions.
+- Making images with Codex and images or video with Grok on a real account. The real programs (Codex 0.180.0, Grok Build 1.0.122) were run on Linux against a pretend service. Grok Build 2, which may keep files elsewhere and name its tools differently, was tried only with a stand-in.
+- A real ComfyUI. Only a stand-in was used.
+- Playing a TikTok video on the Research page. On a real PC the player only showed TikTok’s own cover, as it does on TikTok’s site there. Steam and YouTube work with the real sites, except that finding a channel by its @ address was added after that.
 - The panel on top of the building in the installed Windows app. It was tried in a browser on Linux.
 - Opening Godot from the app, and making a real Meshy model.
 
@@ -80,16 +87,22 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Codex: ask before each web search. It can ask once at the start.
 - Copilot: search the web. It can open a page.
 - Gemini: use the web or subagents in a task that only reads, and check another agent's change.
-- Codex, Gemini and Copilot: a choice for add-ons.
+- Local models: plugins and connectors. They get skills only.
+- Any agent in the chat room: add-ons.
 
 ## Next
 
 1. Tasks for Grok Build, which includes Cursor's agent.
-2. Make images, audio and video with connected tools, with the cost shown first.
-3. Handoffs from a co-developer in the building.
+2. Handoffs from a co-developer in the building.
 
 ## Traps
 
+- Codex loads its skills, plugins and connectors in every task unless it is told not to, also in read-only ones. `codexAbilityArgs` switches them off one by one, because turning off plugins leaves the skills on.
+- Copilot names a connector only in the first message about a step. Its own settings can hold a connector the project brought along, so `acp.mjs` lists the allowed ones by name.
+- A website tool is a native view above the page, so nothing on the page can cover it. The Tools page hides it while a dialog is open, and `desktop/tools.mjs` shows it only while the window is at `/tools`. It cannot open inside a frame or a panel.
+- A website tool saves through a normal download because direct file access is switched off for it (`FileSystemAccessLocal`). With it on, files would skip the library.
+- Grok Build refuses a tool in a run without a person unless `--allow` names it, and the name there is the tool's own (`image_gen`, not `GenerateImage`). Its results carry a watermark that may not be removed.
+- Codex offers its picture tool only with a ChatGPT sign-in, never with a key, and goes on with bought credits when the plan is used up. `media.mjs` checks both before it starts.
 - A notification goes through `tell()` in `server.mjs` with a kind from `notices.mjs`. The page it opens must listen for `hashchange`, or a press does nothing when that page is already open.
 - A handoff (`flow.mjs`) moves on only when a check starts its answer with exactly "looks good" or "needs work". A report from an agent or a test run goes back with `passOn`, never as the person's words.
 - Claude Code runs a step without asking when a saved rule allows it. `abilities.mjs` adds its own ask rules on top and never loads a project's settings, because those can hold hooks.
@@ -103,8 +116,10 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Steam’s old review address (`store.steampowered.com/appreviews`) was switched off in October 2026. `research.mjs` uses `IUserReviewsService`, which needs no key.
 - YouTube’s channel feed answers 404 or 500 for good channels on some days. It is not proof that a channel is gone.
 - YouTube’s player refuses to play without a referrer, and pages here send none, so the player frame sets its own `referrerPolicy`.
+- Small local models sometimes copy the line numbers they are shown into a file, or end without a word. `local.mjs` refuses the first and asks once more after the second. Tried on Windows with qwen3.5:9b and gemma4:12b.
 - Claude Code reports its limits only while it works.
 - Windows keeps an old modified date on a file while a program holds it open and writes to it, as Codex does with its sessions. Use the times inside the file.
+- Grok Build 2 keeps its sessions in `~/.grok/agent-host/projects`, in Cursor's format, and older versions in `~/.grok/sessions`. Cursor's format holds no times and often no end of a turn.
 - Only one instance may use a data folder. `storage.mjs` takes over a leftover `instance.lock` only when its process is gone or its port refuses connections. A blocked connection (a firewall, a sandbox) does not count as closed.
 - Godot prints errors on a separate stream from normal text, so in the console an error can appear a moment away from the line before it.
 - A Windows program started hidden keeps its first window hidden too, so `godot.mjs` starts the game itself without that option.

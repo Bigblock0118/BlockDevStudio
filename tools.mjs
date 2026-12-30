@@ -12,8 +12,13 @@ export const TOOLS=Object.freeze([
   {id:'blender',name:'Blender',about:'3D models and animation.',exe:/^blender(\.exe)?$/i,on:['blender'],opens:['blend']},
   {id:'blockbench',name:'Blockbench',about:'Low-poly and blocky models.',exe:/^blockbench(\.exe)?$/i,on:['blockbench'],opens:['bbmodel']},
   {id:'krita',name:'Krita',about:'Painting and textures.',exe:/^krita(\.exe)?$/i,on:['krita'],opens:['kra','psd',...picture]},
+  {id:'pixelorama',name:'Pixelorama',about:'Pixel art and animated sprites.',exe:/^pixelorama(\.exe)?$/i,on:['pixelorama'],opens:['pxo','png']},
   {id:'aseprite',name:'Aseprite',about:'Pixel art and sprites.',exe:/^aseprite(\.exe)?$/i,on:['aseprite'],opens:['aseprite','ase','png']},
   {id:'audacity',name:'Audacity',about:'Record and edit sound.',exe:/^audacity\d*(\.exe)?$/i,on:['audacity'],opens:['aup3','aup4','wav','mp3','ogg','flac','aif','aiff']},
+  {id:'lmms',name:'LMMS',about:'Write music with instruments and loops.',exe:/^lmms(\.exe)?$/i,on:['lmms'],opens:['mmp','mmpz']},
+  {id:'ldtk',name:'LDtk',about:'2D levels with rules that place tiles for you.',exe:/^ldtk(\.exe)?$/i,on:['ldtk'],opens:['ldtk']},
+  {id:'tiled',name:'Tiled',about:'Tile maps that most engines can read.',exe:/^tiled(\.exe)?$/i,on:['tiled'],opens:['tmx','tsx','tmj','tsj','world']},
+  {id:'obs',name:'OBS Studio',about:'Record your screen for trailers and bug reports.',exe:/^obs(64)?(\.exe)?$/i,on:['obs'],opens:[]},
   {id:'capcut',name:'CapCut',about:'Edit videos.',exe:/^capcut\.exe$/i,on:[],opens:[]},
   {id:'obsidian',name:'Obsidian',about:'Write and link your notes.',exe:/^obsidian(\.exe)?$/i,on:['obsidian'],opens:[]},
   {id:'vscode',name:'Visual Studio Code',about:'Look at and edit code.',exe:/^code(\.exe)?$/i,on:[],opens:['json','txt','md','csv'],project:dir=>[dir]},
@@ -33,6 +38,7 @@ export function readInstalled(text){
   return {files:[...files],dirs:[...dirs]};
 }
 let seen=null;
+export const lookAgain=()=>{seen=null;}; // Something may have been installed since.
 async function installed(win){
   if(!win)return {files:[],dirs:[]};if(seen&&Date.now()-seen.at<60000)return seen.list;
   const list=readInstalled((await Promise.all(KEYS.map(query))).join('\n'));seen={at:Date.now(),list};return list;
@@ -40,8 +46,12 @@ async function installed(win){
 // Where each tool is: the place the person chose, then the usual ones.
 export async function findTools(chosen={},{win=process.platform==='win32',list=installed,env=process.env}={}){
   const {files,dirs}=await list(win),near=[...files];
-  if(win&&env.LOCALAPPDATA)dirs.push(...['CapCut\\Apps','GitHubDesktop','Programs\\Microsoft VS Code','Programs\\cursor','Programs\\Obsidian','Programs\\Blockbench'].map(d=>path.join(env.LOCALAPPDATA,d)));
-  for(const d of dirs)for(const at of [d,path.join(d,'bin')])try{for(const n of await readdir(at))if(TOOLS.some(t=>t.exe.test(n)))near.push(path.join(at,n));}catch{}
+  if(win&&env.LOCALAPPDATA)dirs.push(...['CapCut\\Apps','GitHubDesktop','Programs\\Microsoft VS Code','Programs\\cursor','Programs\\Obsidian','Programs\\Blockbench','Programs\\ldtk','Microsoft\\WinGet\\Links'].map(d=>path.join(env.LOCALAPPDATA,d)));
+  if(win&&env.ProgramFiles){ // Some installers do not tell Windows where they put the program.
+    dirs.push(...['Krita (x64)','Tiled','LMMS','obs-studio','Audacity','Aseprite','Blockbench'].map(d=>path.join(env.ProgramFiles,d)));
+    try{const b=path.join(env.ProgramFiles,'Blender Foundation');dirs.push(...(await readdir(b)).sort((a,b)=>b.localeCompare(a,'en',{numeric:true})).map(d=>path.join(b,d)));}catch{}
+  }
+  for(const d of dirs)for(const at of [d,path.join(d,'bin'),path.join(d,'bin','64bit')])try{for(const n of await readdir(at))if(TOOLS.some(t=>t.exe.test(n)))near.push(path.join(at,n));}catch{}
   return Promise.all(TOOLS.map(async t=>{
     const mine=chosen[t.id];if(mine&&await isFile(mine))return {...show(t),path:mine,chosen:true};
     const on=t.on.length?findCommand(t.on,env,win):null;if(nativeExecutable(on))return {...show(t),path:on};
@@ -71,7 +81,7 @@ export function launch(exe,args,cwd,start=spawn){
   return new Promise((resolve,reject)=>{const child=start(exe,args,{cwd,env:clean(),detached:true,stdio:'ignore',shell:false});child.once('error',()=>reject(fail('That program could not start.',409)));child.once('spawn',()=>{child.unref();resolve();});});
 }
 export async function openTool(tool,{file,project,agreed},start=spawn){
-  const t=TOOLS.find(t=>t.id===tool?.id);if(!t||!tool.path)throw fail('That tool was not found on this computer.',409);
+  const t=tool?.own?tool:TOOLS.find(t=>t.id===tool?.id);if(!t||!tool.path)throw fail('That tool was not found on this computer.',409);
   if(file){if(!t.opens.includes(ext(file)))throw fail(t.name+' is not used for this kind of file here.');await launch(tool.path,[file],path.dirname(file),start);return {ok:true};}
   if(project){
     if(!t.project)throw fail(t.name+' does not open whole projects here.');if(t.needs&&!await isFile(path.join(project,t.needs)))throw fail('This is not a '+t.name+' project.');
