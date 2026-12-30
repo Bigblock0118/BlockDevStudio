@@ -44,7 +44,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Local models that start by themselves follow the person's rules for this PC. One the person starts runs at once.
 - Only board cards that nobody else wrote on reach the supervisor by themselves, because text from others could steer an agent.
 - The building is the main hub: the desktop app starts there once there is a project (a setting can change that), and most tools and resources are reachable without leaving it.
-- Rooms in the building can be switched off and arranged freely. The manager's office stays on, because questions from agents arrive there.
+- Rooms in the building can be switched off and arranged freely. Pairs of rooms can stand anywhere, and the building spreads out by itself until someone arranges it: Block did not want the shared rooms as a tower in the center. The manager's office stays on, because questions from agents arrive there.
 - Playable builds are shared through a synced folder with a section per game.
 - The janitor only cleans up and organizes. It gets no other abilities.
 - The task board and online status are plain files in the studio vault, so they are free to share. Each computer writes only its own file, so two people never cause a sync conflict. A project that is not shared keeps its board on this computer.
@@ -155,7 +155,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - A new page needs a name in `NAMES` in `public/panel.js`, or its links leave the building; a test compares it with the menu. Use `goTo(address)` from `nav.js` instead of `location.href`, listen for `hashchange` when the address can name something, and for `panelshow` when the page picks up something left for it (it stays loaded behind the building).
 - The page width is `--page` in `theme.css`, never a fixed number; a test checks it. Each page's widescreen rules stand at the end of its own CSS file, in `@media(min-width:1700px)`. Windows scaling counts: a 2560 pixel screen at 150% is 1707 wide.
 - Pages may be framed only by the app itself (`frame-ancestors 'self'`). Everything else stays `'none'`.
-- A new room in the building needs an entry in `office.js` (drawing, seats, what replaces it when it is off) and in `ROOMS` in `setup.mjs`. A test fails when the two lists differ. Saved arrangements pick up new rooms by themselves.
+- A new room in the building needs an entry in `office.js` (drawing, seats, what replaces it when it is off) and in `ROOMS` in `setup.mjs`. A test fails when the two lists differ. Saved arrangements pick up new rooms by themselves. The arrangement is `look.rooms.cols` (columns, floors, rooms; `room@project` for a project's room). `rows` in `look.rooms` and in a project are from before and are only read.
 - A pull request's `mergeable_state` is `clean` only when GitHub's own rules are met. An owner's sign-in can merge past those rules through the API, so `pulls.mjs` refuses every other state.
 - GitHub works out `mergeable` a moment after a change and says null until then.
 - Pull request 10 holds older work that conflicts with `main`. Do not merge it.

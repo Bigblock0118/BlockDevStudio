@@ -49,9 +49,9 @@
 - [x] Local models wait for set hours, for you to be away, or for a game to stop using an NVIDIA card.
 - [ ] Try the supervisor and the local model rules with real models on Windows.
 - [ ] Plans that repeat, such as every night.
-- [x] Live agents page: one building with shared rooms and the manager's office in the center, a wing per project, subagents, subscription limits, out-of-usage display, and token usage.
+- [x] Live agents page: one building with shared rooms, the manager's office, a wing per project, subagents, subscription limits, out-of-usage display, and token usage.
 - [x] Set up page: find and add projects, connect agents, room styles and layouts.
-- [x] Move building rooms, switch them off, and open a workspace from each room.
+- [x] Move building rooms in pairs, one by one or per project to any place, spread the building out, switch rooms off, and open a workspace from each room.
 - [x] The building as the hub: a shelf of tools, every page in a tab on top of it, and rooms for the board, testing and add-ons.
 - [x] Vaults page: pictures, videos, notes and sounds, read-only.
 - [x] Chat room, a secretary that suggests task steps, and a janitor limited to cleanup.

@@ -126,13 +126,21 @@ export function setLabel(labels,room,name,project=false){
   const next={...labels},text=name.replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,24).replace(/[\uD800-\uDBFF]$/,'').trim();if(text)next[room]=text;else delete next[room];return next;
 }
 // ---- Which rooms are on and where they stand. rows go from top to bottom with one or two rooms each. Without rows the building arranges itself.
-export function setRooms(now,change,project=false){
+// Shared rooms are kept as columns: {cols:[[[room, room?], ...], ...]}, where a project's room is room@project (ids are
+// the projects there are). Older arrangements, and the ones in a project, are {rows:[[room, room?], ...]}.
+export function setRooms(now,change,project=false,ids=[]){
   const known=project?[...ROOMS.project]:[...ROOMS.shared.filter(r=>!['spare','wait'].includes(r)),'office'],bad=text=>{throw Object.assign(Error(text||'That arrangement of rooms does not work.'),{status:400});},next={...now};
-  if(change?.rows===undefined&&change?.off===undefined)bad();
+  if(change?.rows===undefined&&change?.off===undefined&&(project||change?.cols===undefined))bad();
   if(change.rows===null)delete next.rows;
   else if(change.rows!==undefined){
     const rows=change.rows;if(!Array.isArray(rows)||!rows.every(r=>Array.isArray(r)&&(r.length===1||r.length===2&&!r.includes('office'))))bad();
-    const all=rows.flat();if(all.length!==known.length||!known.every(r=>all.includes(r)))bad();next.rows=rows;
+    const all=rows.flat();if(all.length!==known.length||!known.every(r=>all.includes(r)))bad();next.rows=rows;delete next.cols;
+  }
+  if(!project&&change.cols===null)delete next.cols;
+  else if(!project&&change.cols!==undefined){
+    const cols=change.cols,list=x=>Array.isArray(x)&&x.length>0;if(!list(cols)||cols.length>48||!cols.every(c=>list(c)&&c.every(r=>list(r)&&r.length<3&&r.every(t=>typeof t==='string'))))bad();
+    const real=new Set([...known,...ids.flatMap(id=>ROOMS.project.map(r=>r+'@'+id))]),all=cols.flat(2);if(new Set(all).size!==all.length||!all.every(t=>real.has(t))||!all.includes('office'))bad();
+    if(cols.flat().some(r=>r.length===2&&(r.includes('office')||r[0].split('@')[1]!==r[1].split('@')[1])))bad();next.cols=cols;delete next.rows;
   }
   if(change.off!==undefined){
     const off=change.off;if(!Array.isArray(off)||new Set(off).size!==off.length)bad();if(off.includes('office'))bad('Your office stays on, because agents wait there for your answers.');

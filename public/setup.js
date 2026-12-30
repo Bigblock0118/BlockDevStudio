@@ -11,20 +11,21 @@ const baseName=p=>p.split(/[\\/]/).filter(Boolean).pop()||p;
 function shot(floors,lookNow,crop){
   const full=document.createElement('canvas'),b=new Office.Building(full);b.update(floors,[],true,lookNow);b.draw(1,0,'');const [x,y,w,h]=crop(b),out=el('canvas'),k=4;out.width=w*k;out.height=h*k;out.getContext('2d').drawImage(full,x*k,y*k,w*k,h*k,0,0,w*k,h*k);out.setAttribute('aria-hidden','true');return out;
 }
-const wingShot=p=>shot([{id:p.id,name:p.name,queued:2,style:p.style,layout:p.layout,rooms:p.rooms}],{own:state.look.own},b=>[0,b.heads[0].y+10,132,b.heads[0].h-10]);
+const colsNow=()=>Office.colsOf(state.projects,state.look);
+const wingShot=(p,rows)=>shot([{id:p.id,name:p.name,queued:2,style:p.style,rooms:{rows,off:p.rooms?.off}}],{own:state.look.own},b=>[b.heads[0].x,b.heads[0].y+10,132,b.heads[0].h-10]);
 const layouts=[['work-top','Work upstairs'],['files-top','Files upstairs'],['work-top-flip','Work upstairs, mirrored'],['files-top-flip','Files upstairs, mirrored']];
 function picker(label,options,value,fn){const l=el('label','',label),s=el('select');for(const [v,t] of options)s.append(new Option(t,v));s.value=value;s.onchange=()=>fn(s.value);l.append(s);return l;}
 function projects(){
   const at=document.activeElement?.dataset?.key;
   $('mine').replaceChildren(...state.projects.map((p,i)=>{
-    const card=el('article','project'),box=el('div','in'),name=el('input'),pair=el('div','pair'),tools=el('div','tools'),change=async b=>{const r=await go('/api/projects/'+p.id+'/update',b);if(r&&b.path){gitless.delete(p.id);await gitCheck();}return r;};
+    const card=el('article','project'),box=el('div','in'),name=el('input'),pair=el('div','pair'),tools=el('div','tools'),rows=Office.wingNow(colsNow(),p.id),shape=Office.layoutOf(rows),change=async b=>{const r=await go('/api/projects/'+p.id+'/update',b);if(r&&b.path){gitless.delete(p.id);await gitCheck();}return r;};
     name.value=p.name;name.maxLength=120;name.dataset.key='n'+p.id;name.setAttribute('aria-label','Project name');name.onchange=()=>name.value.trim()?change({name:name.value}):name.value=p.name;
-    pair.append(picker('Room style',Office.styles.map(s=>[s.id,s.name]),p.style||'classic',style=>change({style})),picker('Layout',p.rooms?.rows?[['own','Your own arrangement'],...layouts]:layouts,p.rooms?.rows?'own':p.layout||'work-top',layout=>layout!=='own'&&change({layout})));
+    pair.append(picker('Room style',Office.styles.map(s=>[s.id,s.name]),p.style||'classic',style=>change({style})),picker('Layout',shape==='own'?[['own','Your own arrangement'],...layouts]:layouts,shape,async layout=>{if(layout==='own')return;if(state.look.rooms?.cols&&!await go('/api/rooms',{cols:Office.reshape(colsNow(),p.id,Office.wingBase(layout))}))return;await change({layout});}));
     pair.querySelectorAll('select').forEach((s,k)=>s.dataset.key=k+p.id);
     const up=button('Move earlier',()=>go('/api/projects/'+p.id+'/move',{by:-1})),down=button('Move later',()=>go('/api/projects/'+p.id+'/move',{by:1}));up.disabled=!i;down.disabled=i===state.projects.length-1;
     const other=button('Change folder',async()=>{if(!setup?.desktop){const v=prompt('Paste the full path of the folder this project should use.',p.path);if(v?.trim())await change({path:v.trim().replace(/^"|"$/g,'')});return;}const r=await go('/api/projects/pick',{});if(r?.path)await change({path:r.path});});
     tools.append(up,down,other,button('Remove',()=>{if(confirm('Remove '+p.name+' from BlockDevStudio? Its folder and files stay where they are.'))go('/api/projects/'+p.id+'/remove',{}).then(find);}));
-    box.append(name,el('small','',p.path));if(gitless.get(p.id)){const g=el('div','nogit'),b=button('Start using Git',async()=>{if(await go('/api/projects/'+p.id+'/git',{confirm:true})){gitless.delete(p.id);gitCheck();}},'go');g.append(el('p','','Agents only work in folders that use Git. This starts it here and changes none of your files.'),b);box.append(g);}box.append(pair,tools);card.append(wingShot(p),box);return card;}));
+    box.append(name,el('small','',p.path));if(gitless.get(p.id)){const g=el('div','nogit'),b=button('Start using Git',async()=>{if(await go('/api/projects/'+p.id+'/git',{confirm:true})){gitless.delete(p.id);gitCheck();}},'go');g.append(el('p','','Agents only work in folders that use Git. This starts it here and changes none of your files.'),b);box.append(g);}box.append(pair,tools);card.append(wingShot(p,rows),box);return card;}));
   if(!state.projects.length)$('mine').append(el('p','note','No projects yet. Add your first one below and it gets its own wing.'));
   if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus();
 }
@@ -138,7 +139,7 @@ function look(){
   const now=state.look,floors=(state.projects.length?state.projects:[{id:'x',name:'Your project'}]).map(p=>({id:p.id,name:p.name,queued:2,style:p.style,layout:p.layout,rooms:p.rooms}));
   const canvas=$('preview'),b=new Office.Building(canvas);b.update(floors,[],true,now);b.draw(1,0,'');
   const choice=(title,key,list,value,draw)=>{const box=el('div','choices');box.setAttribute('role','group');box.setAttribute('aria-label',title);for(const o of list){const x=button('',()=>go('/api/look',{[key]:o.id}));x.append(draw(o.id),el('span','',o.name));x.setAttribute('aria-pressed',String(value===o.id));x.dataset.key=key+o.id;if(o.id.startsWith('my-')){const wrap=el('div','mine'),gone=button('×',()=>{if(confirm('Remove the design '+o.name+'? Rooms that use it go back to the standard look.'))go('/api/look/forget',{id:o.id});},'gone');gone.setAttribute('aria-label','Remove '+o.name);wrap.append(x,gone);box.append(wrap);}else box.append(x);}return [el('h3','',title),box];};
-  const at=document.activeElement?.dataset?.key,office=id=>shot([{id:'x',name:''}],{...now,office:id},m=>{const o=m.find('office');return [o.x+68,o.y+11,62,47];}),sky=id=>shot([{id:'x',name:''}],{sky:id,own:now.own},()=>[302,0,62,47]);
+  const at=document.activeElement?.dataset?.key,office=id=>shot([{id:'x',name:''}],{...now,office:id},m=>{const o=m.find('office');return [o.x+68,o.y+11,62,47];}),aside=[{id:'x',name:''}],sky=id=>shot(aside,{sky:id,own:now.own,rooms:{cols:Office.towerCols(aside).reverse()}},b=>[b.W-70,0,62,47]);
   $('options').replaceChildren(...choice('Outside','sky',Office.skies,now.sky||'night',sky),...choice('Your office','office',Office.styles,now.office||'classic',office));if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus();
 }
 // ---- Room labels: the shared rooms, the rooms every project has, then each project's own.
@@ -149,7 +150,7 @@ function labels(){
   const field=(name,key,value,standard,save)=>{const l=el('label','naming',name),i=el('input');i.maxLength=24;i.value=value||'';i.placeholder=standard;i.dataset.key='l'+key;i.onchange=()=>save(i.value.trim()===standard?'':i.value);l.append(i);return l;};
   const room=(r,p)=>field(Office.labelOf(r),(p?.id||'')+r,(p||now).labels?.[r],p?Office.labelOf(r,now):Office.labelOf(r),name=>go('/api/labels',{room:r,name,...(p?{projectId:p.id}:{})}));
   const group=(title,note,fields)=>{const g=el('div','names');g.append(...fields);return [el('h3','',title),...(note?[el('p','note',note)]:[]),g];},wing=['work','meeting','files','lounge'];
-  $('label-list').replaceChildren(...group('Shared rooms','',[field('Your office','office',now.people?.manager?.name,'Your office',name=>go('/api/characters',{who:'manager',change:{name}})),...['wait','chat','vault','studio','model','art','sound','film','research','board','test','tools','pr','spare'].map(r=>room(r))]),
+  $('label-list').replaceChildren(...group('Shared rooms','',[field('Your office','office',now.people?.manager?.name,'Your office',name=>go('/api/characters',{who:'manager',change:{name}})),...['wait','chat','vault','studio','model','art','sound','film','research','board','test','tools','pr'].map(r=>room(r))]),
     ...group('Rooms in every project','New projects get these too.',wing.map(r=>room(r))),
     ...state.projects.flatMap(p=>{const n=field('Project name',p.id+'name',p.name,p.name,()=>{});const i=n.querySelector('input');i.maxLength=120;i.onchange=()=>i.value.trim()?go('/api/projects/'+p.id+'/update',{name:i.value}):i.value=p.name;return group(p.name,'Only for this project.',[n,...wing.map(r=>room(r,p))]);}));
   // Keep what is being typed when the page redraws after the last field was saved.

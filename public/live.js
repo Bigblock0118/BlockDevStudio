@@ -119,6 +119,9 @@ function row(p){
   const state=p.reporting?'Reporting':{running:'Working',waiting:'Needs you',failed:'Failed',done:'Done',out:'Out of usage'}[p.status];
   b.append(face,el('b','',p.parent?p.name:p.name+': '+p.task.title),time,el('small','',doing(p)+(!p.parent&&total(p.task)?' · '+short(total(p.task))+' tokens':'')),el('span','state '+(p.reporting?'waiting':p.status),state));li.append(b);return li;
 }
+// Beside the lists a wide building would be small, so then it takes the whole width and the lists go under it.
+let shape=1;function fit(){document.body.style.setProperty('--shape',shape);document.body.classList.toggle('wide',(innerHeight-280)*shape>document.querySelector('main').clientWidth*.8);}
+addEventListener('resize',fit);
 function render(){
   const floors=model.projects.map(p=>({id:p.id,name:p.name,style:p.style,layout:p.layout,rooms:p.rooms,labels:p.labels}));const wings=[...floors];
   for(const f of floors)f.queued=model.tasks.filter(t=>floorOf(t)===f.id&&t.status==='queued').length;
@@ -129,7 +132,7 @@ function render(){
   if(main.some(p=>(p.list||p.floor)===NO_PROJECT)||model.tasks.some(t=>!t.projectId&&t.status==='queued'))floors.push({id:NO_PROJECT,name:Office.labelOf('chat',model.look),queued:model.tasks.filter(t=>!t.projectId&&t.status==='queued').length});
   if(main.some(p=>p.list===ELSE))floors.push({id:ELSE,name:'Other folders',queued:0,note:'These agents work in folders that are not in your projects. Add the folder in Settings and they move to its wing.'});
   building.desk=(model.chats||[]).some(c=>c.role==='secretary'&&c.status==='running');
-  building.update(wings,everyone,!!you,model.look||{});const plan=building.signs();$('stage').style.aspectRatio=plan.ratio;document.body.style.setProperty('--shape',plan.ratio);$('stage').hidden=$('empty-note').hidden=false;$('empty-note').hidden=!!wings.length;
+  building.update(wings,everyone,!!you,model.look||{});const plan=building.signs();$('stage').style.aspectRatio=plan.ratio;$('stage').style.minWidth=Math.round(plan.width>432?Math.max(900,plan.width*1.6):plan.width*2.08)+'px';shape=plan.ratio;fit();$('stage').hidden=$('empty-note').hidden=false;$('empty-note').hidden=!!wings.length;
   for(const [k,s] of signs)if(!plan.signs.some(x=>x.key===k)){s.door?.remove();s.remove();signs.delete(k);}
   for(const s of plan.signs){
     let x=signs.get(s.key);if(!x){
@@ -141,7 +144,7 @@ function render(){
   for(const [k,x] of screens)if(!plan.spots.some(s=>s.key===k)){x.remove();screens.delete(k);}
   if(!window.LiveSample)for(const s of plan.spots){let x=screens.get(s.key);if(!x){x=el('a','door screen');x.href='/research#'+s.part;x.title='Open '+({steam:'Steam',youtube:'YouTube',tiktok:'TikTok'})[s.part];x.setAttribute('aria-label',x.title);screens.set(s.key,x);}for(const k of ['left','top','width','height'])x.style[k]=s[k]+'%';if(!x.isConnected)$('stage').append(x);}
   if(arrange.on)arrange.show();everybody=main;roomDesk.show();
-  $('building').setAttribute('aria-label','Building with shared rooms in the middle and a wing for each project. '+(you?'You are at your desk. ':'Your desk is empty. ')+(everyone.map(p=>p.name+': '+doing(p)).join('; ')||'Nobody is working.'));
+  $('building').setAttribute('aria-label','Building with shared rooms and the rooms of each project. '+(you?'You are at your desk. ':'Your desk is empty. ')+(everyone.map(p=>p.name+': '+doing(p)).join('; ')||'Nobody is working.'));
   for(const [id,tag] of tags)if(!STAFF[id]&&!everyone.some(p=>p.id===id)){tag.remove();tags.delete(id);}
   for(const p of everyone){let tag=tags.get(p.id);if(!tag){tag=el('button','tag'+(p.parent?' sub':'')+(p.id===selected?' on':''));tag.dataset.agent=p.id;tag.onclick=()=>select(p.id);tag.append(el('span','',p.name));tags.set(p.id,tag);$('stage').append(tag);}tag.title=p.name+': '+doing(p);tag.classList.toggle('out',p.status==='out');tag.classList.toggle('else',!!p.outside);tag.firstChild.textContent=p.name+(p.status==='out'?' · '+backAt(outOf(p.provider)||{}):'');}
   for(const id of Object.keys(STAFF)){let tag=tags.get(id);if(!tag){tag=el('button','tag staff');tag.dataset.agent=id;tag.onclick=()=>select(id);tag.append(el('span'));tags.set(id,tag);$('stage').append(tag);}

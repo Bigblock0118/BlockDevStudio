@@ -1004,7 +1004,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='POST'&&route==='/api/rooms'){
       const b=await body(req);if(b.projectId){const p=state.projects.find(p=>p.id===b.projectId);if(!p)throw error('Project not found',404);p.rooms=setRooms(p.rooms,b,true);}
-      else state.look={...state.look,rooms:setRooms(state.look?.rooms,b)};await save();return json(res,200,{ok:true});
+      else state.look={...state.look,rooms:setRooms(state.look?.rooms,b,false,state.projects.map(p=>p.id))};await save();return json(res,200,{ok:true});
     }
     if(req.method==='POST'&&route==='/api/characters'){const b=await body(req);state.look={...state.look,people:setCharacter(state.look?.people,b.who,b.change)};await save();return json(res,200,state.look.people);}
     if(req.method==='POST'&&route==='/api/look/forget'){const {id}=await body(req),own=state.look?.own;if(!own||![...own.styles,...own.skies].some(d=>d.id===id))throw error('That design was not found',404);
