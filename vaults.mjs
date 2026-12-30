@@ -11,6 +11,7 @@ const TYPES={
   model:{glb:'model/gltf-binary'},
   note:{md:'text/plain; charset=utf-8'}};
 const typeOf=file=>{const ext=path.extname(file).slice(1).toLowerCase();for(const [kind,list] of Object.entries(TYPES))if(Object.hasOwn(list,ext))return {kind,mime:list[ext]};return null;};
+export const kindOf=file=>typeOf(file)?.kind||'';
 const MAX_ITEMS=20000,MAX_NOTE=2*1024*1024;
 
 async function start(file,size=6000){const f=await open(file,'r');try{const b=Buffer.alloc(size),{bytesRead}=await f.read(b,0,size,0);return b.subarray(0,bytesRead).toString('utf8').replace(/\uFFFD+$/,'');}finally{await f.close();}}
