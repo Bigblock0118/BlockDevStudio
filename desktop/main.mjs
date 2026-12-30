@@ -46,7 +46,7 @@ function menu(){
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'File',submenu:[{label:'Open data folder',click:()=>shell.openPath(dataDir)},{type:'separator'},{role:'quit'}]},
     {label:'Edit',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},
-    {label:'Go',submenu:[{label:'Dashboard',accelerator:'CmdOrCtrl+1',click:()=>go('/')},{label:'Live agents',accelerator:'CmdOrCtrl+2',click:()=>go('/live')},{label:'Toolbox',accelerator:'CmdOrCtrl+3',click:()=>go('/toolbox')},{label:'Set up',accelerator:'CmdOrCtrl+4',click:()=>go('/setup')}]},
+    {label:'Go',submenu:[{label:'Dashboard',accelerator:'CmdOrCtrl+1',click:()=>go('/')},{label:'Live agents',accelerator:'CmdOrCtrl+2',click:()=>go('/live')},{label:'Toolbox',accelerator:'CmdOrCtrl+3',click:()=>go('/toolbox')},{label:'Chat room',accelerator:'CmdOrCtrl+4',click:()=>go('/chats')},{label:'Vaults',accelerator:'CmdOrCtrl+5',click:()=>go('/vault')},{label:'Set up',accelerator:'CmdOrCtrl+6',click:()=>go('/setup')}]},
     {label:'View',submenu:[{role:'reload'},{type:'separator'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'},...(app.isPackaged?[]:[{role:'toggleDevTools'}])]}
   ]));
 }

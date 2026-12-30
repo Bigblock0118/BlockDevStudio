@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.cre
 const names={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Ollama',cursor:'Cursor',grok:'Grok'};
 const verbs={read:'Reading',run:'Running',write:'Writing',think:'Thinking',talk:'Talking',pr:'Opening a pull request:',vault:'Searching the shared vault:',model:'Making a model:',studio:'Sharing with other projects:'},RECENT=10*60e3,NO_PROJECT='none';
 const building=new Office.Building($('building')),tags=new Map(),signs=new Map();
-let model={projects:[],tasks:[]},you=null,limits=null,selected='',open='',shown='',group='provider',days=1,failure='';
+let model={projects:[],tasks:[],chats:[],vaults:[]},chatAgents=[],you=null,limits=null,selected='',open='',shown='',group='provider',days=1,failure='';
 const total=t=>(t.usage?.input||0)+(t.usage?.output||0),floorOf=t=>t.projectId||NO_PROJECT;
 const short=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?Math.round(n/1e3)+'k':String(n);
 const clock=ms=>{const s=Math.max(0,Math.floor(ms/1000)),m=Math.floor(s/60);return (m>59?Math.floor(m/60)+':'+String(m%60).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0');};
@@ -18,7 +18,12 @@ function people(tasks){
     status:out?'out':t.status==='waiting'?'waiting':t.status==='failed'?'failed':['running','cancelling'].includes(t.status)?'running':'done',
     crew:(t.crew||[]).map(s=>({id:t.id+'/'+s.id,parent:t.id,provider:t.provider,floor:floorOf(t),name:s.name,status:'running',kind:s.kind,detail:s.detail,reporting:s.state==='reporting'}))}));
 }
+// Chats show up as people while they answer. The secretary and janitor have their own places.
+const STAFF={secretary:'Secretary',janitor:'Janitor'},staffName=r=>model.look?.people?.[r]?.name||STAFF[r];
+const chatters=()=>(model.chats||[]).filter(c=>c.role==='chat'&&(['running','queued','failed'].includes(c.status)||c.status==='idle'&&Date.now()-Date.parse(c.updatedAt)<RECENT)).map(c=>({id:c.id,chat:c,task:{...c,activity:model.active===c.id?model.activity:null,startedAt:null,usage:c.usage},provider:c.provider,floor:c.place?.project&&model.projects.some(p=>p.id===c.place.project)?c.place.project:NO_PROJECT,name:names[c.provider]||c.provider,kind:model.active===c.id?model.activity?.kind||'think':'think',status:c.status==='failed'?'failed':['running','queued'].includes(c.status)?'running':'done',crew:[]}));
+const chatOf=id=>STAFF[id]?{role:id,id:Chat.latest(model.chats||[],id)}:(model.chats||[]).some(c=>c.id===id)?{role:'chat',id}:null;
 function doing(p){
+  if(p.chat)return ({running:'Answering you in the chat room',queued:'Waits for its turn',failed:'Could not answer',idle:'Answered you'})[p.chat.status];
   if(p.reporting)return 'Reporting back';
   if(p.status==='out')return 'Out of usage, '+backAt(outOf(p.provider)||{});
   const detail=p.parent?p.detail:p.task.activity?.detail;
@@ -30,14 +35,24 @@ function doing(p){
 }
 const canTalk=p=>p&&!p.parent&&(p.task.status==='waiting'&&p.task.ask||p.task.status==='failed');
 function select(id){
-  const task=model.tasks.find(t=>t.id===id),talks=canTalk({task:task||{}});selected=selected===id&&!(talks&&open!==id)?'':id;open=talks&&selected?id:'';talk();
+  const task=model.tasks.find(t=>t.id===id),talks=chatOf(id)||canTalk({task:task||{}});selected=selected===id&&!(talks&&open!==id)?'':id;open=talks&&selected?id:'';talk();
   for(const b of document.querySelectorAll('[data-agent]'))b.classList.toggle('on',b.dataset.agent===selected);
-  if(open){placeTalk();$('talk').scrollIntoView({block:'nearest'});($('talk').querySelector('.cards button,textarea,.go')||$('talk')).focus({preventScroll:true});}
+  if(open){placeTalk();$('talk').scrollIntoView({block:'nearest'});($('talk').querySelector(chatOf(open)?'textarea':'.cards button,textarea,.go')||$('talk')).focus({preventScroll:true});}
 }
 // The chat bubble over an agent that is waiting for you.
-let act=async()=>{};
+let act=async()=>{},chatCall=async()=>{},chatBox=null;
 function talk(){
-  const box=$('talk'),t=model.tasks.find(x=>x.id===open);if(!t||!canTalk({task:t})){open=shown='';box.hidden=true;return;}
+  const box=$('talk'),t=model.tasks.find(x=>x.id===open),c=chatOf(open);building.held=open==='janitor';
+  if(c){
+    if(shown!=='chat'+open||box.hidden){
+      shown='chat'+open;box.hidden=false;box.classList.add('chatting');const who=el('div','who'),face=el('canvas'),words=el('div'),name=el('b','',STAFF[open]?staffName(open):names[model.chats.find(x=>x.id===c.id)?.provider]||'Chat'),x=el('button','x','×'),inner=el('div');
+      if(STAFF[open])Office.personPortrait(face,open);else Office.portrait(face,model.chats.find(x=>x.id===c.id).provider);face.setAttribute('aria-hidden','true');name.id='talk-name';x.type='button';x.setAttribute('aria-label','Close');x.onclick=()=>select(open);
+      words.append(name,el('small','',open==='secretary'?'Helps you manage everything here':open==='janitor'?'Cleans and organizes, nothing else':model.chats.find(x=>x.id===c.id).title));who.append(face,words,x);box.replaceChildren(who,inner);
+      chatBox=Chat.create(inner,{call:chatCall,resized:placeTalk,data:()=>({chats:model.chats||[],projects:model.projects,vaults:model.vaults||[],agents:chatAgents,active:model.active,activity:model.activity})});chatBox.open(c.role,c.id);
+    }else chatBox.show();
+    return;
+  }
+  box.classList.remove('chatting');if(!t||!canTalk({task:t})){open=shown='';box.hidden=true;return;}
   const key=t.id+t.status+(t.ask?.at||t.finishedAt);if(key===shown&&!box.hidden)return;shown=key;box.hidden=false; // Leave a half-written answer alone.
   const who=el('div','who'),face=el('canvas'),words=el('div'),name=el('b','',names[t.provider]||t.provider),x=el('button','x','×'),err=el('p','err');
   Office.portrait(face,t.provider,{off:!!outOf(t.provider)&&t.status==='failed'});face.setAttribute('aria-hidden','true');name.id='talk-name';x.type='button';x.setAttribute('aria-label','Close');x.onclick=()=>select(t.id);words.append(name,el('small','',t.title));who.append(face,words,x);err.setAttribute('role','alert');err.hidden=true;
@@ -75,15 +90,19 @@ function row(p){
   b.append(face,el('b','',p.parent?p.name:p.name+': '+p.task.title),time,el('small','',doing(p)+(!p.parent&&total(p.task)?' · '+short(total(p.task))+' tokens':'')),el('span','state '+(p.reporting?'waiting':p.status),state));li.append(b);return li;
 }
 function render(){
-  const floors=model.projects.map(p=>({id:p.id,name:p.name,style:p.style,layout:p.layout}));if(model.tasks.some(t=>!t.projectId))floors.push({id:NO_PROJECT,name:'Local chat'});
+  const floors=model.projects.map(p=>({id:p.id,name:p.name,style:p.style,layout:p.layout}));const wings=[...floors];
   for(const f of floors)f.queued=model.tasks.filter(t=>floorOf(t)===f.id&&t.status==='queued').length;
-  const main=people(model.tasks),everyone=main.flatMap(p=>[p,...p.crew]);
-  building.update(floors,everyone,!!you,model.look||{});const plan=building.signs();$('stage').style.aspectRatio=plan.ratio;$('stage').hidden=$('empty-note').hidden=false;$('stage').hidden=!floors.length;$('empty-note').hidden=!!floors.length;
+  const main=[...people(model.tasks),...chatters()],everyone=main.flatMap(p=>[p,...p.crew]);
+  if(main.some(p=>p.floor===NO_PROJECT)||model.tasks.some(t=>!t.projectId&&t.status==='queued'))floors.push({id:NO_PROJECT,name:'Chat room',queued:model.tasks.filter(t=>!t.projectId&&t.status==='queued').length});
+  building.desk=(model.chats||[]).some(c=>c.role==='secretary'&&c.status==='running');
+  building.update(wings,everyone,!!you,model.look||{});const plan=building.signs();$('stage').style.aspectRatio=plan.ratio;$('stage').hidden=$('empty-note').hidden=false;$('empty-note').hidden=!!wings.length;
   for(const [k,s] of signs)if(!plan.signs.some(x=>x.key===k)){s.remove();signs.delete(k);}
-  for(const s of plan.signs){let x=signs.get(s.key);if(!x){x=el('span','sign');signs.set(s.key,x);$('stage').append(x);}x.textContent=s.text;x.classList.toggle('head',s.head);for(const k of ['left','top','width','height'])x.style[k]=s[k]+'%';}
+  for(const s of plan.signs){let x=signs.get(s.key);if(!x){const to={vault:'/vault',chat:'/chats'}[s.room];x=el(to&&!window.LiveSample?'a':'span','sign');if(x.tagName==='A')x.href=to;signs.set(s.key,x);$('stage').append(x);}x.textContent=s.text;x.classList.toggle('head',s.head);for(const k of ['left','top','width','height'])x.style[k]=s[k]+'%';}
   $('building').setAttribute('aria-label','Building with shared rooms in the middle and a wing for each project. '+(you?'You are at your desk. ':'Your desk is empty. ')+(everyone.map(p=>p.name+': '+doing(p)).join('; ')||'Nobody is working.'));
-  for(const [id,tag] of tags)if(!everyone.some(p=>p.id===id)){tag.remove();tags.delete(id);}
+  for(const [id,tag] of tags)if(!STAFF[id]&&!everyone.some(p=>p.id===id)){tag.remove();tags.delete(id);}
   for(const p of everyone){let tag=tags.get(p.id);if(!tag){tag=el('button','tag'+(p.parent?' sub':'')+(p.id===selected?' on':''));tag.dataset.agent=p.id;tag.onclick=()=>select(p.id);tag.append(el('span','',p.name));tags.set(p.id,tag);$('stage').append(tag);}tag.title=p.name+': '+doing(p);tag.classList.toggle('out',p.status==='out');tag.firstChild.textContent=p.name+(p.status==='out'?' · '+backAt(outOf(p.provider)||{}):'');}
+  for(const id of Object.keys(STAFF)){let tag=tags.get(id);if(!tag){tag=el('button','tag staff');tag.dataset.agent=id;tag.onclick=()=>select(id);tag.append(el('span'));tags.set(id,tag);$('stage').append(tag);}
+    const c=(model.chats||[]).find(c=>c.role===id),n=c?.messages.at(-1)?.cards?.filter(k=>k.status==='open').length||0,state=c?.status==='running'?'thinking':c?.status==='failed'?'could not answer':n?n+(n===1?' suggestion':' suggestions'):'';tag.firstChild.textContent=staffName(id)+(state?' · '+state:'');tag.title='Talk to the '+id;}
   const gone=['claude','codex'].filter(outOf);$('out').hidden=!gone.length;
   $('out').replaceChildren(...gone.map(id=>{const box=el('div'),face=el('canvas'),text=el('p'),i=outOf(id),wait=model.tasks.filter(t=>t.provider===id&&t.status==='queued').length;Office.portrait(face,id,{off:true});face.setAttribute('aria-hidden','true');
     text.append(el('strong','',names[id]+' is out of usage'),el('span','',(i.until?'It will be '+backAt(i):'It gave no reset time')+(wait?'. '+wait+(wait===1?' task is':' tasks are')+' queued for it.':'.')));box.append(face,text);return box;}));
@@ -117,10 +136,10 @@ function plans(){
 }
 function usage(){
   const from=new Date();from.setHours(0,0,0,0);from.setDate(from.getDate()-(days-1));const sums=new Map();
-  for(const t of model.tasks){if(!t.startedAt||Date.parse(t.startedAt)<from)continue;const key=group==='provider'?t.provider:floorOf(t),s=sums.get(key)||{tokens:0,runs:0,unknown:0,split:new Map()};s.runs++;if(t.usage){s.tokens+=total(t);s.split.set(t.provider,(s.split.get(t.provider)||0)+total(t));}else s.unknown++;sums.set(key,s);}
+  for(const t of [...model.tasks,...(model.chats||[]).map(c=>({...c,projectId:c.place?.project||null,startedAt:c.updatedAt}))]){if(!t.startedAt||Date.parse(t.startedAt)<from)continue;const key=group==='provider'?t.provider:floorOf(t),s=sums.get(key)||{tokens:0,runs:0,unknown:0,split:new Map()};s.runs++;if(t.usage){s.tokens+=total(t);s.split.set(t.provider,(s.split.get(t.provider)||0)+total(t));}else s.unknown++;sums.set(key,s);}
   const rows=[...sums].sort((a,b)=>b[1].tokens-a[1].tokens),max=Math.max(1,...rows.map(r=>r[1].tokens));
   $('bars').replaceChildren(...rows.map(([key,s])=>{
-    const row=el('div','row'),track=el('div','track'),label=group==='provider'?names[key]||key:model.projects.find(p=>p.id===key)?.name||(key===NO_PROJECT?'Local chat':'Removed project');
+    const row=el('div','row'),track=el('div','track'),label=group==='provider'?names[key]||key:model.projects.find(p=>p.id===key)?.name||(key===NO_PROJECT?'Chat room':'Removed project');
     for(const [p,n] of s.split){const i=el('i');i.style.width=n/max*100+'%';i.style.background=Office.color(p);i.title=(names[p]||p)+' '+short(n);track.append(i);}
     const value=el('div','',short(s.tokens)+' tokens');value.append(el('small','',s.runs+(s.runs===1?' task':' tasks')+(s.unknown?', '+s.unknown+' not reported':'')));row.append(el('strong','',label),track,value);return row;}));
   if(!rows.length)$('bars').append(el('p','empty','No tasks in this period.'));
@@ -134,23 +153,25 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 async function boot(){
-  if(window.LiveSample){$('sample').hidden=false;$('back').hidden=true;act=(...a)=>LiveSample.act(...a);LiveSample((m,l,y)=>{model=m;limits=l;you=y;render();plans();});}
+  if(window.LiveSample){$('sample').hidden=false;$('back').hidden=true;act=(...a)=>LiveSample.act(...a);chatCall=(...a)=>LiveSample.chat(...a);chatAgents=LiveSample.agents||[];LiveSample((m,l,y)=>{model=m;limits=l;you=y;render();plans();});}
   else{
     let token='',was='';const get=async url=>{const res=await fetch(url,{headers:{'X-Forge-Token':token}});if(res.status===403)token='';if(!res.ok)throw Error();return res.json();};
     act=async(id,what,body)=>{const res=await fetch('/api/tasks/'+id+'/'+what,{method:'POST',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)});if(!res.ok)throw Error((await res.json()).error);await load();};
+    chatCall=async(url,body)=>{const res=await fetch(url,{method:'POST',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)}),data=await res.json();if(!res.ok)throw Error(data.error);await load();return data;};
     const load=async()=>{
       if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;
       const data=await get('/api/state'),now=JSON.stringify(data)+Math.floor(Date.now()/60e3);
-      if(now!==was||failure){was=now;failure='';model={projects:data.state.projects,look:data.state.look,tasks:data.state.tasks.map(t=>t.id===data.active?{...t,activity:data.activity,crew:data.crew}:t)};render();}
+      if(now!==was||failure){was=now;failure='';model={projects:data.state.projects,chats:data.state.chats||[],vaults:data.state.vaults||[],active:data.active,activity:data.activity,look:data.state.look,tasks:data.state.tasks.map(t=>t.id===data.active?{...t,activity:data.activity,crew:data.crew}:t)};render();}
     };
     const poll=async()=>{try{await load();}catch{failure='BlockDevStudio is not responding. Check that it is still running.';render();}setTimeout(poll,1000);};await poll();
     // On Windows the app reports whether the keyboard or mouse was used lately. Elsewhere, use of this page counts.
     let touched=Date.now();for(const e of ['pointermove','keydown','pointerdown'])addEventListener(e,()=>touched=Date.now(),{passive:true});
     const look=async()=>{let now=Date.now()-touched<300e3;try{const p=await get('/api/presence');if(p.known)now=p.active;}catch{}if(now!==you){you=now;render();}setTimeout(look,5000);};look();
+    const who=async()=>{try{chatAgents=await get('/api/chat-agents');if(chatBox&&open)chatBox.show();}catch{}setTimeout(who,60000);};who();
     const check=async()=>{try{limits=await get('/api/limits');render();plans();}catch{}setTimeout(check,30000);};check();
   }
   const view=$('stage').parentElement;view.scrollLeft=(view.scrollWidth-view.clientWidth)/2; // On a phone, start at the office.
-  if(location.hash.length>1&&model.tasks.some(t=>t.id===location.hash.slice(1)))select(location.hash.slice(1));
+  if(location.hash.length>1&&(chatOf(location.hash.slice(1))||model.tasks.some(t=>t.id===location.hash.slice(1))))select(location.hash.slice(1));
   setInterval(times,1000);requestAnimationFrame(frame);
 }
 boot();

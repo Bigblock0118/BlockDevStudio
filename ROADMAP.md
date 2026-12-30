@@ -38,6 +38,10 @@
 - [ ] Resource-aware scheduling and local GPU telemetry.
 - [x] Live agents page: one building with shared rooms and the manager's office in the center, a wing per project, subagents, subscription limits, out-of-usage display, and token usage.
 - [x] Set up page: find and add projects, connect agents, room styles and layouts.
+- [x] Vaults page: pictures, videos, notes and sounds, read-only.
+- [x] Chat room, a secretary that suggests task steps, and a janitor limited to cleanup.
+- [x] Character options, new projects, and copying in saved Claude Code and Codex chats.
+- [ ] Ask an agent to design a building style. Sharing with a co-developer.
 - [x] Toolbox page: installed add-ons as cards, with where each is used.
 - [x] Agents wait in the office for an answer, with answer cards and a reply box.
 - [ ] Shared vault plus a vault per project, with read access per agent; Meshy workshop through the official Meshy CLI; talk between projects.

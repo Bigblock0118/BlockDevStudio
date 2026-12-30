@@ -11,7 +11,9 @@ const text=async f=>{try{return await readFile(f,'utf8');}catch{return '';}};
 const norm=p=>{const v=path.resolve(p).replaceAll('\\','/');return /^[a-z]:/i.test(v)?v.toLowerCase():v;};
 // Only owner/name leaves here: a remote address can hold a token.
 export function remoteName(config){const url=config.match(/^\s*url\s*=\s*(\S+)/m)?.[1]||'';return url.match(/[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1]||'';}
-export async function findProjects(registered,{home=os.homedir(),max=600}={}){
+// Game projects that are not in Git yet: Godot, Unity and GameMaker.
+const isGame=dir=>existsSync(path.join(dir,'project.godot'))||existsSync(path.join(dir,'ProjectSettings','ProjectVersion.txt'))||existsSync(path.join(dir,path.basename(dir)+'.uproject'))||existsSync(path.join(dir,path.basename(dir)+'.yyp'));
+export async function findProjects(registered,{home=os.homedir(),max=1500}={}){
   const known=new Set();
   try{for(const p of Object.keys(JSON.parse(await text(path.join(home,'.claude.json'))).projects||{}))known.add(p);}catch{}
   for(const m of (await text(path.join(home,'.codex','config.toml'))).matchAll(/^\s*\[projects\.(?:"((?:[^"\\]|\\.)+)"|'([^']+)')\]/gm))known.add(m[2]||m[1].replaceAll('\\\\','\\'));
@@ -20,16 +22,20 @@ export async function findProjects(registered,{home=os.homedir(),max=600}={}){
   const parents=new Map([...spots.values()].map(p=>path.dirname(p)).filter(p=>path.dirname(p)!==p&&norm(p)!==norm(home)).map(p=>[norm(p),p]));
   for(const d of ['Documents','Documents/GitHub','GitHub','source/repos','Desktop','Dev','Projects','repos'])parents.set(norm(path.join(home,d)),path.join(home,d));
   for(const dir of [...parents.values()].slice(0,40))try{for(const e of await readdir(dir,{withFileTypes:true}))if(e.isDirectory()&&!e.name.startsWith('.')&&e.name!=='node_modules')add(path.join(dir,e.name));}catch{}
+  // Look one level deeper in folders that are not projects themselves.
+  for(const dir of [...spots.values()].slice(0,max/2))if(!registered.some(p=>norm(p)===norm(dir))&&!existsSync(path.join(dir,'.git'))&&!isGame(dir))try{for(const e of await readdir(dir,{withFileTypes:true}))if(e.isDirectory()&&!e.name.startsWith('.')&&e.name!=='node_modules')add(path.join(dir,e.name));}catch{}
   const have=new Set(registered.map(norm)),out=[],queue=[...spots.values()];
   await Promise.all(Array.from({length:12},async()=>{while(queue.length){
     const dir=queue.shift(),git=path.join(dir,'.git');if(have.has(norm(dir)))continue;
     try{
+      if(!existsSync(git)){if(isGame(dir))out.push({name:path.basename(dir),path:dir,remote:'',git:false,used:(await stat(dir)).mtimeMs});continue;}
       if(!(await stat(git)).isDirectory())continue; // Skip worktrees, which belong to another folder.
       const times=await Promise.all(['index','HEAD','logs/HEAD'].map(f=>stat(path.join(git,f)).then(s=>s.mtimeMs,()=>0)));
-      out.push({name:path.basename(dir),path:dir,remote:remoteName(await text(path.join(git,'config'))),used:Math.max(...times)});
+      out.push({name:path.basename(dir),path:dir,git:true,remote:remoteName(await text(path.join(git,'config'))),used:Math.max(...times)});
     }catch{}}}));
   // Several copies of one repository become one entry, newest first.
-  const groups=new Map();for(const p of out.sort((a,b)=>b.used-a.used)){const id=p.remote.toLowerCase()||norm(p.path),g=groups.get(id);if(g)g.copies.push({name:p.name,path:p.path,used:p.used});else groups.set(id,{...p,copies:[]});}
+  const spare=p=>/(^|[\W_])(test|copy|backup|old|bak)([\W_]|\d*$)/i.test(p.name)?1:0; // Test copies and backups come after the real one.
+  const groups=new Map();for(const p of out.sort((a,b)=>spare(a)-spare(b)||b.used-a.used)){const id=p.remote.toLowerCase()||norm(p.path),g=groups.get(id);if(g)g.copies.push({name:p.name,path:p.path,used:p.used});else groups.set(id,{...p,copies:[]});}
   return [...groups.values()];
 }
 
@@ -76,3 +82,20 @@ export function openTerminal(id,step){
 
 // ---- The building's look.
 export const LOOKS=Object.freeze({styles:['classic','cabin','castle','space','arcade','garden','beach'],skies:['night','sunset','day','snow'],layouts:['work-top','files-top','work-top-flip','files-top-flip']});
+// ---- Characters. The manager can be changed the most. Values are checked here because the page only suggests them.
+const LOOKS_OF_PEOPLE={hair:['none','short','spiky','curly','long','bun','ponytail','mohawk'],beard:['none','stubble','moustache','goatee','full','long'],glasses:['none','square','round','shades'],hat:['none','cap','beanie','cowboy','crown','wizard','headset'],outfit:['tee','jacket','hoodie','flannel','suit','overalls'],item:['none','mug','plant','cat','trophy','pad']};
+const STAFF_PARTS=['name','skin','hair','hairColor','beard','glasses','hat','color'];
+export const CHARACTERS=Object.freeze({options:LOOKS_OF_PEOPLE,agentHats:['spark','visor','bow','goggles','ears','cap','horns'],
+  parts:{manager:['name','skin','hair','hairColor','beard','beardColor','glasses','hat','outfit','color','accent','item','chair'],secretary:STAFF_PARTS,janitor:STAFF_PARTS}});
+export function setCharacter(people,who,change){
+  const next=structuredClone(people||{}),bad=()=>{throw Object.assign(Error('That character option does not exist.'),{status:400});},color=v=>/^#[0-9a-f]{6}$/i.test(v)?v.toLowerCase():bad();
+  if(!change||typeof change!=='object')bad();
+  if(Object.hasOwn(CHARACTERS.parts,who)){
+    if(change.reset===true){delete next[who];return next;}const mine={...next[who]};
+    for(const [k,v] of Object.entries(change)){if(!CHARACTERS.parts[who].includes(k)||typeof v!=='string')bad();if(k==='name'){const n=v.replace(/\s+/g,' ').trim().slice(0,24);if(n)mine.name=n;else delete mine.name;}else if(Object.hasOwn(LOOKS_OF_PEOPLE,k))mine[k]=LOOKS_OF_PEOPLE[k].includes(v)?v:bad();else mine[k]=color(v);}
+    next[who]=mine;return next;
+  }
+  if(!providers.some(p=>p.id===who))bad();const agents={...next.agents};
+  if(change.reset===true)delete agents[who];else{const mine={...agents[who]};for(const [k,v] of Object.entries(change)){if(k==='color')mine.color=color(v);else if(k==='hat'&&CHARACTERS.agentHats.includes(v))mine.hat=v;else bad();}agents[who]=mine;}
+  next.agents=agents;return next;
+}

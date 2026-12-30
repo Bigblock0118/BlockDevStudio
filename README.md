@@ -50,15 +50,19 @@ The launcher accepts native CLI executables or the official Codex npm JavaScript
 
 Open **Set up** in the sidebar, or http://127.0.0.1:4317/setup.
 
-- **Projects**: pick a folder (desktop app), paste a path, or add one of the Git projects found on this computer. It looks next to the folders Claude Code and Codex already use and in common places such as Documents. Several copies of one repository are grouped, newest first. Removing a project never touches its folder.
+- **New project**: give a name and a place. It makes the folder with a README and starts Git, without a commit.
+- **Projects**: pick a folder (desktop app), paste a path, or add one of the projects found on this computer: Git folders, and Godot, Unity, Unreal and GameMaker folders that are not in Git yet. Agents need Git, so those get a **Start using Git** button, which changes no files. It looks next to the folders Claude Code and Codex already use and in common places such as Documents. Several copies of one repository are grouped, newest first. Removing a project never touches its folder.
 - **Agents**: each card shows whether the agent is connected. **Install** and **Sign in** open a visible terminal with the official command, and the card updates by itself. Sign-in status comes from the official CLIs; account details are not kept. An agent that uses an API key is marked as not using your subscription.
+- **Bring in your chats**: lists conversations saved by Claude Code and Codex in your home folder and copies one to the chat room. The original is only read. When you carry on, the copied words are sent to the agent as a new conversation.
+- **Characters**: change the manager (name, skin, hair, beard, glasses, hat, outfit, colors, desk and chair), the secretary, the janitor, and each agent's color and head.
 - **Building style**: seven room styles for each project and your office, four layouts per project, project order, and the sky outside.
 
 ## Live agents page
 
 Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is one building:
 
-- **Shared rooms in the center**: a vault, a studio meeting room, a 3D workshop and a PR dock around your office. The PR dock is used when a command pushes or opens a pull request. The other three are drawn but nothing sends agents there yet.
+- **Secretary and janitor**: click one to talk. See below.
+- **Shared rooms in the center**: a chat room, a vault, a studio meeting room, a 3D workshop and a PR dock around your office. The PR dock is used when a command pushes or opens a pull request. Click the vault or chat room sign to open its page. Nothing sends agents to the vault, studio or workshop yet.
 - **Your office and waiting area** in the middle. An agent that asks you a question or fails sits here. Click it to open its chat bubble: pick an answer card or write your own, and the agent carries on. A failed agent offers **Try again** or **Dismiss**, and leaves after a day.
 - **A wing per project** on either side, with a file room (reading), a work room (thinking, writing, running commands), a meeting room (questions and talking to subagents; queued tasks are notes on its board) and a break room (finished in the last ten minutes).
 - **Subagents** are smaller versions of their main agent and walk back to it to report. Claude tasks started here currently have no access to subagents, so expect them only from Codex.
@@ -72,6 +76,20 @@ Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is 
 **Subscription limits** come from the official CLIs. Codex is asked through its app server, at most every five minutes while the page is open, which starts no conversation. Claude Code reports limits only while a task runs, and not always with a percentage. Only percentages and reset times are kept, in memory. **Tokens used here** adds up what Claude, Codex and Ollama report for tasks started in BlockDevStudio.
 
 One task runs at a time, so for now at most one main agent is working. Current activity is kept in memory only.
+
+## Chat room, secretary and janitor
+
+All three are conversations with Claude, Codex or a local model, and they share the one-at-a-time queue with tasks.
+
+- **Chat room** (http://127.0.0.1:4317/chats): plain chats without a project. They run in an empty folder. Claude gets no tools; Codex keeps its read-only sandbox, which can still read files on this computer. You can also start a chat about one project or vault, which the agent can read.
+- **Secretary**: gets project and vault names, task titles, statuses, questions and usage with each message, not prompts, answers or paths. It can suggest starting, running, retrying, stopping or dismissing a task.
+- **Janitor**: can only suggest putting away finished tasks, moving files to another folder, or moving files to a bin folder. In a project it refuses files that Git tracks. It refuses moves that would break links in a vault. It never deletes or overwrites, and each step has **Undo**.
+
+Suggestions are cards. The app checks each one against that role's fixed list, drops anything else, and runs it only after your click. The janitor's bin is a hidden `.blockdev-bin` folder in the same place; empty it yourself when you are sure.
+
+## Vaults page
+
+Open **Vaults**, or http://127.0.0.1:4317/vault, to browse the pictures, videos, notes and sounds in an Obsidian vault or any folder. Search, filter by type or folder, and open notes with working links. Hidden folders are left out, nothing is written, pictures from the web are not loaded, and canvases and bases are not shown.
 
 ## Toolbox page
 

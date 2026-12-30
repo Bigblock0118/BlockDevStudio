@@ -12,7 +12,11 @@ import {ASK_RULES,isSession,parseAsk,replyPrompt} from './asks.mjs';
 import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
 import {createPresence} from './presence.mjs';
 import {readToolbox} from './toolbox.mjs';
-import {agentStates,findProjects,LOOKS,openTerminal} from './setup.mjs';
+import {findVaults,listVault,readNote,sendFile,vaultFile} from './vaults.mjs';
+import {listHistory,readHistory} from './history.mjs';
+import {tidy,untidy} from './cleanup.mjs';
+import {canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
+import {agentStates,findProjects,LOOKS,openTerminal,setCharacter} from './setup.mjs';
 import {acquireLock,replaceFile} from './storage.mjs';
 import { detect, findCommand, nativeExecutable, getModels, OLLAMA, resolveCodexLaunch,findProviderExecutable,providers } from './providers.mjs';
 const exec=promisify(execFile);
@@ -25,6 +29,8 @@ if(!Number.isInteger(port)||port<1024||port>65535)throw Error('FORGE_PORT must b
 const host='127.0.0.1';
 const origin='http://'+host+':'+port;
 const token=randomBytes(32).toString('hex');
+// Pictures and videos cannot send the request token, so they use a separate cookie that opens vault files only.
+const mediaToken=randomBytes(32).toString('hex');
 const MAX_LOG=180000;
 let state={projects:[],tasks:[]}, active=null, writeQueue=Promise.resolve(), ready=false, ownsLock=false;
 function save(){
@@ -39,6 +45,7 @@ async function initialize() {
   try {state=JSON.parse(await readFile(dataFile,'utf8'));} catch(e){if(e.code!=='ENOENT')throw e;}
   for(const task of state.tasks) if(['running','cancelling'].includes(task.status)){task.status='interrupted';task.finishedAt=new Date().toISOString();}
     else if(task.status==='answered')task.status='waiting'; // Never start work on its own after a restart.
+  for(const c of state.chats||[]){if(['running','queued'].includes(c.status)){c.status='failed';c.error='BlockDevStudio was closed before this was answered.';}for(const m of c.messages)for(const x of m.cards||[])if(x.status==='busy')x.status='open';}
   await save();
 }
 process.on('exit',()=>{if(ownsLock){try{unlinkSync(lockFile);}catch(e){if(e.code!=='ENOENT')console.error('Could not clear instance lock:',e.message);}}});
@@ -51,6 +58,9 @@ async function body(req){
   try{return JSON.parse(Buffer.concat(chunks).toString()||'{}');}catch{throw error('Invalid JSON');}
 }
 function textField(v,max=10000){if(typeof v!=='string'||!v.trim()||v.length>max)throw error('Invalid text field');return v.trim();}
+// Starts tracking a folder. It changes no project files and makes no commit.
+async function gitStart(dir){const git=findCommand(['git']);if(!nativeExecutable(git))throw error('Git is not installed, so agents cannot work here yet.',409);try{await exec(git,['-C',dir,'init'],{timeout:15000,windowsHide:true});}catch{throw error('Git could not be started in that folder.',409);}}
+const projectAt=cwd=>{const norm=p=>process.platform==='win32'?path.resolve(p).toLowerCase():path.resolve(p);return cwd?state.projects.filter(p=>{const r=path.relative(norm(p.path),norm(cwd));return !r.startsWith('..')&&!path.isAbsolute(r);}).sort((a,b)=>b.path.length-a.path.length)[0]:null;};
 async function gitInfo(dir){
   const git=findCommand(['git']);
   if(!nativeExecutable(git))return {available:false,branch:null,dirty:null};
@@ -155,53 +165,57 @@ async function startTask(task){
   desktop?.postMessage({type:'busy',busy:true});
   void executeTask(task,project,exe,controller,resume);
 }
+// Runs one turn of one agent. A chat brings its own words. A task uses the review rules.
+async function runAgent(task,{cwd,exe,controller,resume,chat=false,prompt='',files=false,messages=null}){
+  if(task.provider==='codex'){
+    const instruction=chat?prompt:(resume?'':ASK_RULES+'\n\n')+'Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.\n\n'+(resume?replyPrompt(task.ask.question,task.reply):task.prompt);
+    if(resume&&!isSession(task.session))throw Error('This Codex conversation cannot be continued.');
+    const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox','read-only',...(chat?['--skip-git-repo-check']:[]),'--json',...(resume?['resume',task.session]:[]),'-'],{cwd,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
+    child.stdin.on('error',()=>{});child.stdin.end(instruction);
+    let buffer='';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data',s=>{
+      buffer+=s;
+      let i;while((i=buffer.indexOf('\n'))>=0){
+        const line=buffer.slice(0,i);buffer=buffer.slice(i+1);
+        try{const e=JSON.parse(line);if(e.type==='thread.started'&&isSession(e.thread_id))task.session=e.thread_id;if(e.type==='item.started')codexActivity(task,e.item);codexCrew(task,e.item);if(e.type==='item.completed')setActivity(task,'think');
+        if(e.type==='turn.completed'&&e.usage)task.usage=task.usageBefore; // Codex reports the whole conversation so far, not one turn.
+        if(e.type==='turn.completed'&&e.usage)addUsage(task,{input:e.usage.input_tokens,cached:e.usage.cached_input_tokens,output:e.usage.output_tokens});
+        if(e.type==='item.completed'&&e.item?.type==='agent_message'){task.answer=(task.answer+'\n'+e.item.text).trim().slice(-MAX_LOG);append(task,'Assistant response received.\n');}
+        else if(e.item?.type==='error')append(task,'Codex reported: '+(e.item.message||JSON.stringify(e.item))+'\n');
+        else if(e.type==='item.started'||e.type==='item.completed'){append(task,e.type+' · '+(e.item?.type||'event')+'\n');}
+        else if(e.type==='error'||e.type==='turn.failed'){append(task,JSON.stringify(e)+'\n');}
+        else append(task,e.type+'\n');}catch{append(task,line+'\n');}
+      }
+    });
+    child.stderr.setEncoding('utf8');child.stderr.on('data',s=>append(task,s));
+    controller.signal.addEventListener('abort',()=>killTree(child),{once:true});
+    if(controller.signal.aborted)killTree(child);
+    const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
+    if(buffer.trim())append(task,buffer+'\n');
+    if(code!==0&&!controller.signal.aborted)throw Error('Codex exited with code '+code);
+    if(!task.answer&&!controller.signal.aborted)throw Error('Codex finished without a response. Check its sign-in and the events above.');
+  } else if(task.provider==='claude'){
+    await runClaudeReview(exe,cwd,chat?prompt:resume?replyPrompt(task.ask.question,task.reply):task.prompt,controller.signal,{
+      ...(chat?{intro:'',files}:{}),resume:resume?task.session:null,session:id=>{task.session=id;},
+      progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
+      activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u),crew:(id,change)=>setCrew(task,id,change),limit:noteClaudeLimit
+    });
+  } else {
+    setActivity(task,'write','a response');
+    const response=await fetch(OLLAMA+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:task.model,messages:chat?messages:[{role:'system',content:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:task.prompt}],stream:true,options:{num_ctx:32768}}),signal:controller.signal,redirect:'error'});
+    if(!response.ok)throw Error('Ollama returned '+response.status);
+    let buffer='';const decoder=new TextDecoder();
+    for await(const chunk of response.body){
+      buffer+=decoder.decode(chunk,{stream:true});
+      let i;while((i=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,i).trim();buffer=buffer.slice(i+1);if(!line)continue;const event=JSON.parse(line);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);if(event.done){append(task,'Model completed.\n');addUsage(task,{input:event.prompt_eval_count,output:event.eval_count});}}
+    }
+    buffer+=decoder.decode();if(buffer.trim()){const event=JSON.parse(buffer);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);if(event.done)addUsage(task,{input:event.prompt_eval_count,output:event.eval_count});}
+  }
+}
 async function executeTask(task,project,exe,controller,resume){
   try {
-    if(task.provider==='codex'){
-      const instruction=(resume?'':ASK_RULES+'\n\n')+'Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.\n\n'+(resume?replyPrompt(task.ask.question,task.reply):task.prompt);
-      if(resume&&!isSession(task.session))throw Error('This Codex conversation cannot be continued.');
-      const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox','read-only','--json',...(resume?['resume',task.session]:[]),'-'],{cwd:project.path,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
-      child.stdin.on('error',()=>{});child.stdin.end(instruction);
-      let buffer='';
-      child.stdout.setEncoding('utf8');
-      child.stdout.on('data',s=>{
-        buffer+=s;
-        let i;while((i=buffer.indexOf('\n'))>=0){
-          const line=buffer.slice(0,i);buffer=buffer.slice(i+1);
-          try{const e=JSON.parse(line);if(e.type==='thread.started'&&isSession(e.thread_id))task.session=e.thread_id;if(e.type==='item.started')codexActivity(task,e.item);codexCrew(task,e.item);if(e.type==='item.completed')setActivity(task,'think');
-          if(e.type==='turn.completed'&&e.usage)task.usage=task.usageBefore; // Codex reports the whole conversation so far, not one turn.
-          if(e.type==='turn.completed'&&e.usage)addUsage(task,{input:e.usage.input_tokens,cached:e.usage.cached_input_tokens,output:e.usage.output_tokens});
-          if(e.type==='item.completed'&&e.item?.type==='agent_message'){task.answer=(task.answer+'\n'+e.item.text).trim().slice(-MAX_LOG);append(task,'Assistant response received.\n');}
-          else if(e.item?.type==='error')append(task,'Codex reported: '+(e.item.message||JSON.stringify(e.item))+'\n');
-          else if(e.type==='item.started'||e.type==='item.completed'){append(task,e.type+' · '+(e.item?.type||'event')+'\n');}
-          else if(e.type==='error'||e.type==='turn.failed'){append(task,JSON.stringify(e)+'\n');}
-          else append(task,e.type+'\n');}catch{append(task,line+'\n');}
-        }
-      });
-      child.stderr.setEncoding('utf8');child.stderr.on('data',s=>append(task,s));
-      controller.signal.addEventListener('abort',()=>killTree(child),{once:true});
-      if(controller.signal.aborted)killTree(child);
-      const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
-      if(buffer.trim())append(task,buffer+'\n');
-      if(code!==0&&!controller.signal.aborted)throw Error('Codex exited with code '+code);
-      if(!task.answer&&!controller.signal.aborted)throw Error('Codex finished without a response. Check its sign-in and the events above.');
-    } else if(task.provider==='claude'){
-      await runClaudeReview(exe,project.path,resume?replyPrompt(task.ask.question,task.reply):task.prompt,controller.signal,{
-        resume:resume?task.session:null,session:id=>{task.session=id;},
-        progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
-        activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u),crew:(id,change)=>setCrew(task,id,change),limit:noteClaudeLimit
-      });
-    } else {
-      setActivity(task,'write','a response');
-      const response=await fetch(OLLAMA+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:task.model,messages:[{role:'system',content:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:task.prompt}],stream:true,options:{num_ctx:32768}}),signal:controller.signal,redirect:'error'});
-      if(!response.ok)throw Error('Ollama returned '+response.status);
-      let buffer='';const decoder=new TextDecoder();
-      for await(const chunk of response.body){
-        buffer+=decoder.decode(chunk,{stream:true});
-        let i;while((i=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,i).trim();buffer=buffer.slice(i+1);if(!line)continue;const event=JSON.parse(line);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);if(event.done){append(task,'Model completed.\n');addUsage(task,{input:event.prompt_eval_count,output:event.eval_count});}}
-      }
-      buffer+=decoder.decode();if(buffer.trim()){const event=JSON.parse(buffer);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);if(event.done)addUsage(task,{input:event.prompt_eval_count,output:event.eval_count});}
-    }
+    await runAgent(task,{cwd:project?.path,exe,controller,resume});
     if(controller.signal.aborted)task.status='cancelled';
     else{
       if(resume)(task.talk||=[]).push({question:task.ask.question,answer:task.reply,at:now()});
@@ -217,10 +231,65 @@ async function executeTask(task,project,exe,controller,resume){
 }
 // An answer given while another agent was busy starts as soon as that one ends.
 async function startAnswered(){
-  const task=active?null:state.tasks.filter(t=>t.status==='answered').sort((a,b)=>Date.parse(a.answeredAt)-Date.parse(b.answeredAt))[0];if(!task)return;
+  if(active)return;const chat=(state.chats||[]).filter(c=>c.status==='queued').sort((a,b)=>Date.parse(a.updatedAt)-Date.parse(b.updatedAt))[0];if(chat)return startChat(chat);
+  const task=state.tasks.filter(t=>t.status==='answered').sort((a,b)=>Date.parse(a.answeredAt)-Date.parse(b.answeredAt))[0];if(!task)return;
   try{await startTask(task);}catch(e){if(task.status==='answered'&&!active){task.status='waiting';append(task,'Could not continue: '+e.message+'\n');await save().catch(()=>{});}}
 }
-const staticRoutes={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
+// ---- Conversations: the secretary, the janitor and plain chats.
+const placeOf=chat=>chat.place?(chat.place.vault?state.vaults?.find(v=>v.id===chat.place.vault):state.projects.find(p=>p.id===chat.place.project)):null;
+const say=(chat,from,text,more={})=>{chat.messages.push({from,text,at:now(),...more});chat.messages=chat.messages.slice(-300);chat.updatedAt=now();};
+async function startChat(chat){
+  if(active)return;
+  const controller=new AbortController();active={id:chat.id,controller,activity:{kind:'think',detail:''},crew:new Map()};
+  chat.status='running';chat.error='';chat.answer='';chat.log='';chat.usageBefore=chat.usage;desktop?.postMessage({type:'busy',busy:true});
+  void (async()=>{
+    try{
+      await save();let exe=null,cwd=path.join(dataDir,'chat-room');const place=placeOf(chat),where=place&&place.name+(chat.place.vault?' (a notes vault)':' (a project folder)');
+      if(chat.place&&!place)throw Error('That project or vault is no longer listed.');
+      if(place)cwd=place.path;else await mkdir(cwd,{recursive:true}); // An empty folder, so plain chats see no project.
+      if(chat.provider==='codex'&&!(exe=resolveCodexLaunch()))throw Error('Codex was not found. Check it on the Set up page.');
+      if(chat.provider==='claude'&&!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id==='claude'))))throw Error('Claude was not found. Check it on the Set up page.');
+      const prompt=chatPrompt(chat,facts(chat.role,state,chat.role==='secretary'?await getLimits():null),where),said=chat.messages.filter(m=>m.from!=='note');
+      const messages=chat.provider==='ollama'?[...said.slice(0,-1).slice(-30).map(m=>({role:m.from==='you'?'user':'assistant',content:m.text})),{role:'user',content:chatPrompt({...chat,session:'local'},facts(chat.role,state,null),where)}]:null;
+      if(controller.signal.aborted)throw Error('Stopped.');
+      await runAgent(chat,{cwd,exe,controller,resume:chat.provider!=='ollama'&&isSession(chat.session),chat:true,prompt,files:!!place,messages});
+      if(controller.signal.aborted)throw Error('Stopped.');
+      const {text,cards,dropped}=parseSteps(chat.role,chat.answer,state,place);
+      say(chat,'agent',text||(cards.length?'Here is what I suggest.':'I have nothing to add.'),{...(cards.length?{cards}:{}),...(dropped?{dropped}:{})});chat.status='idle';
+    }catch(e){chat.status=controller.signal.aborted?'idle':'failed';chat.error=controller.signal.aborted?'':e.message;if(controller.signal.aborted)say(chat,'note','You stopped this reply.');}
+    finally{active=null;chat.log=chat.answer='';if(chat.provider==='codex')limits.codex.checkedAt=null;desktop?.postMessage({type:'busy',busy:false});await save().catch(e=>console.error('Failed to save chat',e));void startAnswered();}
+  })();
+}
+async function sendChat(chat){chat.status='queued';if(active)await save();else await startChat(chat);}
+// Runs one suggested step after the person's click. The step is checked again here.
+async function doStep(chat,card){
+  const task=card.task&&state.tasks.find(t=>t.id===card.task),need=(...s)=>{if(!task||!s.includes(task.status))throw error('That task has changed since, so nothing was done.',409);};
+  if(chat.role==='secretary'){
+    if(card.do==='new_task'){
+      if(!state.projects.some(p=>p.id===card.projectId))throw error('That project is no longer listed.',409);
+      const t={id:randomUUID(),title:card.title,prompt:card.prompt,projectId:card.projectId,provider:card.provider,model:null,status:'queued',createdAt:now(),log:'',answer:''};state.tasks.unshift(t);
+      if(active)return 'Added to the queue. Another agent is working, so run it when that one is done.';
+      try{await startTask(t);return 'Started.';}catch(e){return 'Added to the queue, but it did not start: '+e.message;}
+    }
+    if(card.do==='run_task'){need('queued');await startTask(task);return 'Started.';}
+    if(card.do==='retry_task'){need('failed');await startTask(task);return 'Started again.';}
+    if(card.do==='dismiss_task'){need('failed');task.dismissed=true;return 'Dismissed.';}
+    if(card.do==='stop_task'){need('running','waiting','answered');if(active?.id===task.id){task.status='cancelling';active.controller.abort();}else{task.status='cancelled';task.finishedAt=now();}return 'Stopped.';}
+  }
+  if(chat.role==='janitor'){
+    if(card.do==='clear_tasks'){const gone=state.tasks.filter(t=>card.tasks.includes(t.id)&&canClear(t));if(!gone.length)throw error('Those tasks are already gone.',409);state.tasks=state.tasks.filter(t=>!gone.includes(t));(state.cleared||=[]).unshift(...gone);card.undo={tasks:gone.map(t=>t.id)};return 'Put away.';}
+    const place=placeOf(chat);if(!place)throw error('That project or vault is no longer listed.',409);
+    if(card.do==='move_files'||card.do==='bin_files'){const moves=await tidy(place.path,card.do==='move_files'?{moves:card.moves}:{bin:card.files},{git:!!chat.place.project});card.undo={moves};return card.do==='move_files'?'Moved.':'In the bin.';}
+  }
+  throw error('That step is not allowed here.',403);
+}
+async function undoStep(chat,card){
+  if(card.undo?.tasks){const back=(state.cleared||[]).filter(t=>card.undo.tasks.includes(t.id));state.cleared=state.cleared.filter(t=>!back.includes(t));state.tasks=[...state.tasks,...back].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt));}
+  else if(card.undo?.moves){const place=placeOf(chat);if(!place)throw error('That project or vault is no longer listed.',409);await untidy(place.path,card.undo.moves);}
+  else throw error('This step cannot be undone here.',409);
+  delete card.undo;return 'Put back.';
+}
+const staticRoutes={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('X-Frame-Options','DENY');
@@ -231,7 +300,13 @@ const server=http.createServer(async(req,res)=>{
     if(req.headers.origin&&req.headers.origin!==origin)throw error('Invalid origin',403);
     if(!ready)throw error('BlockDevStudio is starting. Try again shortly.',503);
     const url=new URL(req.url,origin), route=url.pathname;
-    if(req.method==='GET'&&staticRoutes[route]){const [name,mime]=staticRoutes[route];res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store'});return res.end(await readFile(path.join(base,'public',name)));}
+    if(req.method==='GET'&&staticRoutes[route]){if(route==='/vault')res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/vault-files; HttpOnly; SameSite=Strict');const [name,mime]=staticRoutes[route];res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store'});return res.end(await readFile(path.join(base,'public',name)));}
+    const media=req.method==='GET'&&route.match(/^\/vault-files\/([\w-]+)$/);
+    if(media){
+      if(!String(req.headers.cookie||'').split(/;\s*/).includes('forge_media='+mediaToken)||req.headers['sec-fetch-site']==='cross-site')throw error('Unauthorized',403);
+      const v=state.vaults?.find(v=>v.id===media[1]),found=v&&await vaultFile(v.path,url.searchParams.get('path'));if(!found||found.kind==='note')throw error('File not found',404);
+      return sendFile(req,res,found);
+    }
     if(req.method==='GET'&&route==='/api/bootstrap')return json(res,200,{token,state,active:active?.id||null});
     if(!route.startsWith('/api/')||req.headers['x-forge-token']!==token)throw error('Unauthorized',403);
     if(req.method==='GET'&&route==='/api/state')return json(res,200,{state,active:active?.id||null,activity:active?.activity||null,crew:active?[...active.crew.values()]:[]});
@@ -243,8 +318,50 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&route==='/api/look'){
       const b=await body(req);state.look={...state.look,...(b.sky!==undefined?{sky:oneOf(b.sky,LOOKS.skies)}:{}),...(b.office!==undefined?{office:oneOf(b.office,LOOKS.styles)}:{})};await save();return json(res,200,state.look);
     }
+    if(req.method==='POST'&&route==='/api/characters'){const b=await body(req);state.look={...state.look,people:setCharacter(state.look?.people,b.who,b.change)};await save();return json(res,200,state.look.people);}
     const connect=req.method==='POST'&&route.match(/^\/api\/agents\/(\w+)\/(install|signin)$/);
     if(connect){const b=await body(req);if(b.confirm!==true)throw error('Confirm first.');if(!openTerminal(connect[1],connect[2]))throw error('That step cannot be started here. Use the official instructions.');return json(res,200,{ok:true});}
+    if(req.method==='GET'&&route==='/api/vaults/find'){const have=new Set((state.vaults||[]).map(v=>v.path));return json(res,200,(await findVaults(state.projects.map(p=>p.path))).filter(v=>!have.has(v.path)));}
+    if(req.method==='POST'&&route==='/api/vaults'){
+      const b=await body(req),name=textField(b.name,120),raw=textField(b.path,2000);if(!path.isAbsolute(raw))throw error('Use a full folder path.');
+      let dir;try{dir=await realpath(raw);if(!(await stat(dir)).isDirectory())throw Error();}catch{throw error('That folder was not found on this computer.');}
+      if(path.dirname(dir)===dir)throw error('Choose a folder, not a whole drive.');state.vaults||=[];if(state.vaults.some(v=>v.path===dir))throw error('That vault is already here',409);
+      const v={id:randomUUID(),name,path:dir};state.vaults.push(v);await save();return json(res,201,v);
+    }
+    const vaultRoute=route.match(/^\/api\/vaults\/([\w-]+)\/(items|note|remove)$/);
+    if(vaultRoute){
+      const v=state.vaults?.find(v=>v.id===vaultRoute[1]);if(!v)throw error('Vault not found',404);
+      if(req.method==='GET'&&vaultRoute[2]==='items')return json(res,200,await listVault(v.path));
+      if(req.method==='GET'&&vaultRoute[2]==='note'){const found=await vaultFile(v.path,url.searchParams.get('path'));if(found?.kind!=='note')throw error('Note not found',404);return json(res,200,{text:await readNote(found)});}
+      if(req.method==='POST'&&vaultRoute[2]==='remove'){state.vaults=state.vaults.filter(x=>x!==v);await save();return json(res,200,{ok:true});} // The folder stays.
+    }
+    if(req.method==='GET'&&route==='/api/chat-agents'){
+      const models=await getModels().catch(()=>[]);return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...models.map(m=>({provider:'ollama',model:m.name,name:m.name+' (on this PC)'}))]);
+    }
+    if(req.method==='POST'&&route==='/api/chats'){
+      const b=await body(req),role=oneOf(b.role,ROLES),provider=oneOf(b.provider,['claude','codex','ollama']),text=textField(b.text,24000);let place=null;
+      if(b.place?.vault){if(!state.vaults?.some(v=>v.id===b.place.vault))throw error('Vault not found',404);place={vault:b.place.vault};}else if(b.place?.project){if(!state.projects.some(p=>p.id===b.place.project))throw error('Project not found',404);place={project:b.place.project};}
+      if(role==='secretary')place=null;if(place&&provider==='ollama')throw error('Local models cannot look at files. Choose Claude or Codex.');
+      const chat={id:randomUUID(),role,title:text.replace(/\s+/g,' ').slice(0,60),provider,model:provider==='ollama'?textField(b.model,200):null,place,session:null,status:'idle',error:'',createdAt:now(),messages:[]};
+      say(chat,'you',text);(state.chats||=[]).unshift(chat);await sendChat(chat);return json(res,201,{id:chat.id});
+    }
+    const talkTo=req.method==='POST'&&route.match(/^\/api\/chats\/([\w-]+)\/(say|retry|stop|card|rename|remove)$/);
+    if(talkTo){
+      const b=await body(req),chat=state.chats?.find(c=>c.id===talkTo[1]),what=talkTo[2];if(!chat)throw error('Chat not found',404);
+      if(what==='say'){const text=textField(b.text,24000);if(['running','queued'].includes(chat.status))throw error('Wait for the reply first.',409);say(chat,'you',text);await sendChat(chat);}
+      if(what==='retry'){if(chat.status!=='failed')throw error('There is nothing to try again.',409);await sendChat(chat);}
+      if(what==='stop'){if(active?.id===chat.id)active.controller.abort();else if(chat.status==='queued'){chat.status='idle';say(chat,'note','You stopped this before it started.');await save();}}
+      if(what==='rename'){chat.title=textField(b.title,120);await save();}
+      if(what==='remove'){if(['running','queued'].includes(chat.status))throw error('Stop the reply first.',409);state.chats=state.chats.filter(c=>c!==chat);await save();}
+      if(what==='card'){
+        const card=chat.messages.flatMap(m=>m.at===b.at?m.cards||[]:[]).find(c=>c.id===b.card),choice=oneOf(b.choice,['do','skip','undo']);if(!card)throw error('That card was not found',404);
+        if(card.status!==(choice==='undo'?'done':'open'))throw error('That card was already used',409);
+        if(choice==='skip')card.status='skipped';
+        else{const was=card.status;card.status='busy';try{card.result=choice==='do'?await doStep(chat,card):await undoStep(chat,card);card.status=choice==='do'?'done':'undone';}catch(e){card.status=was;await save();throw e.status?e:error(e.message,409);}}
+        await save();
+      }
+      return json(res,200,{ok:true});
+    }
     const change=req.method==='POST'&&route.match(/^\/api\/projects\/([\w-]+)\/(update|move|remove)$/);
     if(change){
       const b=await body(req),i=state.projects.findIndex(p=>p.id===change[1]),p=state.projects[i];if(!p)throw error('Project not found',404);
@@ -252,6 +369,7 @@ const server=http.createServer(async(req,res)=>{
       if(change[2]==='move'){const to=i+(b.by===-1?-1:1);if(to>=0&&to<state.projects.length){state.projects.splice(i,1);state.projects.splice(to,0,p);}}
       if(change[2]==='remove'){
         if(state.tasks.some(t=>t.projectId===p.id&&['queued','running','cancelling','waiting','answered'].includes(t.status)))throw error('This project still has open tasks. Finish or delete them first.',409);
+        for(const c of state.chats||[])if(c.place?.project===p.id&&active?.id===c.id)throw error('An agent is talking about this project now. Stop it first.',409);
         state.projects.splice(i,1); // The folder and finished tasks stay.
       }
       await save();return json(res,200,{ok:true});
@@ -259,6 +377,21 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&route==='/api/toolbox')return json(res,200,await getToolbox());
     if(req.method==='GET'&&route==='/api/providers')return json(res,200,await detect());
     if(req.method==='GET'&&route==='/api/project-status'){const p=state.projects.find(p=>p.id===url.searchParams.get('id'));if(!p)throw error('Project not found',404);return json(res,200,await gitInfo(p.path));}
+    if(req.method==='POST'&&route==='/api/projects/new'){
+      const b=await body(req),name=textField(b.name,80),parent=textField(b.parent,2000);if(!path.isAbsolute(parent))throw error('Choose where the project should live.');
+      if(/[<>:"/\\|?*\x00-\x1f]|^\.|[. ]$/.test(name)||/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name))throw error('That name cannot be used for a folder.');
+      let at;try{at=await realpath(parent);if(!(await stat(at)).isDirectory())throw Error();}catch{throw error('That folder was not found on this computer.');}
+      const dir=path.join(at,name);try{await mkdir(dir);}catch(e){throw error(e.code==='EEXIST'?'There is already a folder with that name there.':'The folder could not be made.',409);}
+      await writeFile(path.join(dir,'README.md'),'# '+name+'\n',{flag:'wx'});const note=await gitStart(dir).then(()=>'',e=>e.message),p={id:randomUUID(),name,path:dir,createdAt:now()};state.projects.push(p);await save();return json(res,201,{...p,note});
+    }
+    const startGit=req.method==='POST'&&route.match(/^\/api\/projects\/([\w-]+)\/git$/);
+    if(startGit){const p=state.projects.find(p=>p.id===startGit[1]);if(!p)throw error('Project not found',404);if((await body(req)).confirm!==true)throw error('Confirm first.');if((await gitInfo(p.path)).available)throw error('This project already uses Git.',409);await gitStart(p.path);return json(res,200,{ok:true});}
+    if(req.method==='GET'&&route==='/api/history'){const have=new Set((state.chats||[]).map(c=>c.source));return json(res,200,(await listHistory()).map(h=>({...h,here:have.has(h.id),project:projectAt(h.cwd)?.name||''})));}
+    if(req.method==='POST'&&route==='/api/history/bring'){
+      const b=await body(req),id=textField(b.id,300);if((state.chats||[]).some(c=>c.source===id))throw error('That chat is already here.',409);const h=await readHistory(id);if(!h||!h.messages.length)throw error('That chat could not be read.',404);
+      const project=projectAt(h.cwd),chat={id:randomUUID(),role:'chat',title:h.title.slice(0,60),provider:h.provider,model:null,place:project?{project:project.id}:null,session:null,source:id,status:'idle',error:'',createdAt:now(),updatedAt:now(),messages:[{from:'note',at:now(),text:(h.cut?'The latest part of this chat was':'This chat was')+' copied from '+(h.provider==='codex'?'Codex':'Claude Code')+'. The original stays as it is.'},...h.messages]};
+      (state.chats||=[]).unshift(chat);await save();return json(res,201,{id:chat.id});
+    }
     if(req.method==='POST'&&route==='/api/projects'){
       const b=await body(req), name=textField(b.name,120), raw=textField(b.path,2000);
       if(!path.isAbsolute(raw))throw error('Use an absolute directory path.');

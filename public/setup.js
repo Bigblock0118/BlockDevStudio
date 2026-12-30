@@ -4,7 +4,7 @@ const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onc
 let state={projects:[],look:{}},found=null,setup=null,api,was='',waitingFor='';
 const say=text=>{$('notice').textContent=text||'';$('notice').hidden=!text;if(text)$('notice').scrollIntoView({block:'nearest'});};
 const go=async(...a)=>{say('');try{const r=await api(...a);await load();return r;}catch(e){say(e.message);}};
-async function load(){const data=await api('/api/state');state={projects:data.state.projects,look:data.state.look||{},tasks:data.state.tasks};const now=JSON.stringify([state.projects,state.look]);if(now!==was){was=now;projects();look();}}
+async function load(){const data=await api('/api/state');state={projects:data.state.projects,look:data.state.look||{},tasks:data.state.tasks};const now=JSON.stringify([state.projects,state.look]);if(now!==was){was=now;projects();look();characters();gitCheck();}}
 const baseName=p=>p.split(/[\\/]/).filter(Boolean).pop()||p;
 // Draws part of a real building: a project's wing, or the office.
 function shot(floors,lookNow,crop){
@@ -22,18 +22,33 @@ function projects(){
     pair.querySelectorAll('select').forEach((s,k)=>s.dataset.key=k+p.id);
     const up=button('Move earlier',()=>go('/api/projects/'+p.id+'/move',{by:-1})),down=button('Move later',()=>go('/api/projects/'+p.id+'/move',{by:1}));up.disabled=!i;down.disabled=i===state.projects.length-1;
     tools.append(up,down,button('Remove',()=>{if(confirm('Remove '+p.name+' from BlockDevStudio? Its folder and files stay where they are.'))go('/api/projects/'+p.id+'/remove',{}).then(find);}));
-    box.append(name,el('small','',p.path),pair,tools);card.append(wingShot(p),box);return card;}));
+    box.append(name,el('small','',p.path));if(gitless.get(p.id)){const g=el('div','nogit'),b=button('Start using Git',async()=>{if(await go('/api/projects/'+p.id+'/git',{confirm:true})){gitless.delete(p.id);gitCheck();}},'go');g.append(el('p','','Agents need Git here, so nothing gets lost. This changes no files.'),b);box.append(g);}box.append(pair,tools);card.append(wingShot(p),box);return card;}));
   if(!state.projects.length)$('mine').append(el('p','note','No projects yet. Add your first one below and it gets its own wing.'));
   if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus();
 }
 async function addProject(path,name){if(await go('/api/projects',{name:name||baseName(path),path}))await find();}
 function hits(){
   if(!found)return;const q=$('filter').value.trim().toLowerCase(),match=p=>!q||(p.name+' '+p.path+' '+(p.remote||'')).toLowerCase().includes(q),ago=t=>t?'last used '+new Date(t).toLocaleDateString([],{month:'short',day:'numeric',year:'numeric'}):'';
-  const row=p=>{const r=el('div','hit'),words=el('div');words.append(el('b','',p.name),el('small','',[p.remote,ago(p.used)].filter(Boolean).join(' · ')),el('small','',p.path));r.append(words,button('Add',()=>addProject(p.path,p.name)));return r;};
+  const row=p=>{const r=el('div','hit'),words=el('div');words.append(el('b','',p.name),el('small','',[p.remote,p.git===false?'Not in Git yet':'',ago(p.used)].filter(Boolean).join(' · ')),el('small','',p.path));r.append(words,button('Add',()=>addProject(p.path,p.name)));return r;};
   const list=found.filter(p=>match(p)||p.copies.some(match));
   $('found').replaceChildren(...list.slice(0,40).map(p=>{const r=row(p);if(p.copies.length){const d=el('details');d.append(el('summary','',p.copies.length+(p.copies.length===1?' older copy':' older copies')));d.ontoggle=()=>{if(d.open&&d.children.length===1)d.append(...p.copies.map(row));};r.append(d);}return r;}));
   if(!list.length)$('found').append(el('p','note',q?'Nothing matches.':'No other Git projects found. Choose a folder or paste its path.'));
 }
+let past=null;
+async function history_(){try{past=await api('/api/history');pastList();}catch{$('h-list').replaceChildren(el('p','note','Could not read saved chats.'));}}
+let pastShown=12;
+function pastList(){
+  if(!past)return;const q=$('h-filter').value.trim().toLowerCase(),list=past.filter(h=>!q||(h.title+' '+h.cwd+' '+h.project).toLowerCase().includes(q));
+  $('h-list').replaceChildren(...list.slice(0,pastShown).map(h=>{const r=el('div','hit past'),face=el('canvas'),w=el('div');Office.portrait(face,h.provider);face.setAttribute('aria-hidden','true');w.append(el('b','',h.title),el('small','',[h.project||baseName(h.cwd||''),new Date(h.updated).toLocaleDateString([],{month:'short',day:'numeric',year:'numeric'})].filter(Boolean).join(' · ')));
+    let end;if(h.here)end=el('span','note','In the chat room');else end=button('Bring in',async()=>{end.disabled=true;const x=await go('/api/history/bring',{id:h.id});if(x?.id){if(!window.SetupSample)location.href='/chats#'+x.id;else{h.here=true;pastList();}}else end.disabled=false;});r.append(face,w,end);return r;}));
+  if(!list.length)$('h-list').append(el('p','note',q?'Nothing matches.':'No saved chats found.'));if(list.length>pastShown)$('h-list').append(button('Show more',()=>{pastShown+=30;pastList();},'more'));
+}
+$('h-filter').oninput=pastList;
+$('fresh').onsubmit=async e=>{e.preventDefault();const r=await go('/api/projects/new',{name:$('new-name').value,parent:$('new-parent').value.trim().replace(/^"|"$/g,'')});if(r){$('new-name').value='';if(r.note)say('The project was created. '+r.note);}};
+$('new-pick').onclick=async()=>{const r=await go('/api/projects/pick',{});if(r?.path)$('new-parent').value=r.path;};
+const gitless=new Map();
+// Agents only work in Git folders, so say when a project is not one yet.
+async function gitCheck(){let changed=false;for(const p of state.projects)if(!gitless.has(p.id))try{gitless.set(p.id,!(await api('/api/project-status?id='+encodeURIComponent(p.id))).available);changed=true;}catch{}if(changed)projects();}
 async function find(){try{found=await api('/api/projects/find');hits();}catch{$('found').replaceChildren(el('p','note','Could not look for projects. Paste the folder path instead.'));}}
 const says={ready:'Connected',signin:'Needs sign-in',missing:'Not installed',other:'Not using your subscription',found:'Installed',empty:'Running, no models yet'};
 const why={
@@ -53,13 +68,32 @@ function agents(){
     card.append(face,el('b','',a.name),el('span','st',waitingFor===a.id&&a.state!=='ready'?'Waiting for the terminal':says[a.state]),el('p','',text));if(row.children.length)card.append(row);return card;}));
 }
 let seen='';
-async function check(){try{const next=await api('/api/setup');setup=next;const now=JSON.stringify(next);if(now!==seen){seen=now;agents();}$('pick').hidden=!next.desktop;}catch{}}
+async function check(){try{const next=await api('/api/setup');setup=next;const now=JSON.stringify(next);if(now!==seen){seen=now;agents();}$('pick').hidden=$('new-pick').hidden=!next.desktop;}catch{}}
 function look(){
   const now=state.look,floors=(state.projects.length?state.projects:[{id:'x',name:'Your project'}]).map(p=>({id:p.id,name:p.name,queued:2,style:p.style,layout:p.layout}));
   const canvas=$('preview'),b=new Office.Building(canvas);b.update(floors,[],true,now);b.draw(1,0,'');
   const choice=(title,key,list,value,draw)=>{const box=el('div','choices');box.setAttribute('role','group');box.setAttribute('aria-label',title);for(const o of list){const x=button('',()=>go('/api/look',{[key]:o.id}));x.append(draw(o.id),el('span','',o.name));x.setAttribute('aria-pressed',String(value===o.id));x.dataset.key=key+o.id;box.append(x);}return [el('h3','',title),box];};
   const at=document.activeElement?.dataset?.key,office=id=>shot([{id:'x',name:''}],{...now,office:id},m=>{const o=m.find('office');return [o.x+68,o.y+11,62,47];}),sky=id=>shot([{id:'x',name:''}],{sky:id},()=>[302,0,62,47]);
   $('options').replaceChildren(...choice('Outside','sky',Office.skies,now.sky||'night',sky),...choice('Your office','office',Office.styles,now.office||'classic',office));if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus();
+}
+// ---- Characters
+let who='manager';
+const skins=['#f6d5b8','#f0c39c','#e8b48c','#c98a62','#9a6240','#6b4029'],hairs=['#15120f','#3b2618','#6b4423','#a8713a','#d9a441','#b5472a','#8a8f96','#e9e4da','#4f7fd1','#c653a0'],clothes=['#c0392b','#d97a1c','#e0b92e','#4f9a5a','#2f8f8a','#3f6f9a','#3657b8','#5b4b9a','#a3488f','#4a5160','#20242c','#e9e4da'];
+const partNames={hair:'Hair',beard:'Beard',glasses:'Glasses',hat:'Hat',outfit:'Outfit',item:'On your desk'},colorNames={skin:['Skin',skins],hairColor:['Hair color',hairs],beardColor:['Beard color',hairs],color:['Clothes color',clothes],accent:['Second color',clothes],chair:['Chair',clothes]};
+const forWho={manager:['skin','hair','hairColor','beard','beardColor','glasses','hat','outfit','color','accent','item','chair'],secretary:['skin','hair','hairColor','beard','glasses','hat','color'],janitor:['skin','hair','hairColor','beard','glasses','hat','color']};
+function characters(){
+  const at=document.activeElement?.dataset?.key;Office.setCast(state.look.people);const change=c=>go('/api/characters',{who,change:c}),person=!!forWho[who];
+  const cast=[['manager','You'],['secretary','Secretary'],['janitor','Janitor'],['claude','Claude'],['codex','Codex'],['ollama','Ollama'],['gemini','Gemini'],['copilot','Copilot'],['cursor','Cursor'],['grok','Grok']];
+  $('who').replaceChildren(...cast.map(([id,name])=>{const b=button('',()=>{who=id;characters();}),c=el('canvas');if(forWho[id])Office.personPortrait(c,id);else Office.portrait(c,id);b.append(c,el('span','',forWho[id]&&state.look.people?.[id]?.name||name));b.setAttribute('aria-pressed',String(id===who));b.dataset.key='w'+id;return b;}));
+  const box=$('person'),out=[],now=person?Office.personOf(who):{color:Office.robotOf(who)[0],hat:Office.robotOf(who)[2]};
+  const swatches=(key,label,list)=>{const g=el('div','swatches');g.setAttribute('role','group');g.setAttribute('aria-label',label);for(const c of list){const b=button('',()=>change({[key]:c}));b.style.background=c;b.setAttribute('aria-label',label+' '+c);b.setAttribute('aria-pressed',String(now[key]===c));b.dataset.key=key+c;g.append(b);}
+    const own=el('label','own','Any color'),i=el('input');i.type='color';i.value=now[key];i.dataset.key=key+'own';i.onchange=()=>change({[key]:i.value});own.append(i);g.append(own);return [el('h3','',label),g];};
+  const drawings=(key,label,list,draw)=>{const g=el('div','looks');g.setAttribute('role','group');g.setAttribute('aria-label',label);for(const [id,name] of list){const b=button('',()=>change({[key]:id})),c=el('canvas');draw(c,id);b.append(c,el('span','',name));b.setAttribute('aria-pressed',String(now[key]===id));b.dataset.key=key+id;g.append(b);}return [el('h3','',label),g];};
+  if(person){
+    const l=el('label','naming',who==='manager'?'Name on your office':'Name'),i=el('input');i.maxLength=24;i.value=state.look.people?.[who]?.name||'';i.placeholder=who==='manager'?'Your office':cast.find(c=>c[0]===who)[1];i.dataset.key='name'+who;i.onchange=()=>change({name:i.value});l.append(i);out.push(l);
+    for(const k of forWho[who])if(colorNames[k])out.push(...swatches(k,...colorNames[k]));else if(k==='item'){const g=el('div','looks words');for(const [id,name] of Office.parts.item){const b=button(name,()=>change({item:id}));b.setAttribute('aria-pressed',String(now.item===id));b.dataset.key='item'+id;g.append(b);}out.push(el('h3','',partNames.item),g);}else out.push(...drawings(k,partNames[k],Office.parts[k],(c,id)=>Office.sample(c,who,{[k]:id})));
+  }else out.push(...swatches('color','Color',['#e08a5b','#d9e2e8','#6ea2ff','#b48cf2','#f2ead8','#8d97a3','#e2607e','#69c7a0','#ffd76b','#5fd0d8']),...drawings('hat','Head',Office.agentHats,(c,id)=>Office.robotSample(c,who,{color:state.look.people?.agents?.[who]?.color,hat:id})));
+  out.push(button('Back to the original look',()=>change({reset:true}),'plain'));box.replaceChildren(...out);if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus({preventScroll:true});
 }
 $('filter').oninput=hits;
 $('by-path').onsubmit=async e=>{e.preventDefault();const p=$('path').value.trim().replace(/^"|"$/g,'');if(p){await addProject(p);if($('notice').hidden)$('path').value='';}};
@@ -70,6 +104,6 @@ $('pick').onclick=async()=>{$('pick').disabled=true;const r=await go('/api/proje
     if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;
     const res=await fetch(url,{method:body?'POST':'GET',headers:{'X-Forge-Token':token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined}),data=await res.json();if(!res.ok)throw Error(data.error||'That did not work.');return data;};}
   try{await load();}catch{say('BlockDevStudio is not responding. Check that it is still running.');}
-  find();const again=async()=>{await check();setTimeout(again,document.hidden?20000:5000);};again();if(location.hash)document.querySelector(location.hash)?.scrollIntoView();
+  find();history_();const again=async()=>{await check();setTimeout(again,document.hidden?20000:5000);};again();if(location.hash)document.querySelector(location.hash)?.scrollIntoView();
 })();
 }
