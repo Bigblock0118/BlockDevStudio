@@ -9,6 +9,7 @@ import path from 'node:path';
 import {APP_SERVER} from './codex-app.mjs';
 import {Readable} from 'node:stream';
 import {layOut,notesFor,shareProject} from '../hub.mjs';
+import {decide,inspect} from '../assets.mjs';
 import {bringFiles,folderFor,libraryFor,openLibrary,readLibrary,saveToLibrary} from '../library.mjs';
 const temp=async()=>realpath(await mkdtemp(path.join(os.tmpdir(),'forge-library-')));
 const put=(root,p,name,text='data',more={})=>saveToLibrary(root,p,{name,from:Readable.from([Buffer.from(text)]),date:'2026-12-30',...more});
@@ -57,7 +58,7 @@ test('a change can bring in library files, and only reading agents are given the
   if(process.platform==='win32'){t.skip('POSIX mock executables.');return;}
   const tmp=await temp(),v=path.join(tmp,'vault'),bin=path.join(tmp,'bin'),repo=path.join(tmp,'game'),data=path.join(tmp,'data');let child;
   try{
-    for(const d of [v,bin,repo,data])await mkdir(d);await layOut(v,'Studio');await shareProject(v,'Game A');await put(v,'Game A','Barrel.glb','good');
+    for(const d of [v,bin,repo,data])await mkdir(d);await layOut(v,'Studio');await shareProject(v,'Game A');await put(v,'Game A','Barrel.glb','good');const own=await openLibrary(v,'Game A'),seen=await inspect(own,'Models/Barrel.glb',[]);await decide(own,'Models/Barrel.glb',{file:seen.file,status:'approved',license:'own',anyway:true});
     const git=(...a)=>execFileSync('git',['-C',repo,'-c','user.name=t','-c','user.email=t@example.invalid',...a]);await writeFile(path.join(repo,'a.txt'),'a');git('init','-q');git('add','-A');git('commit','-qm','one');
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
 ${APP_SERVER}const fs=require('fs'),a=process.argv.slice(2);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{if(!p.includes('Barrel.glb'))process.exit(4);fs.writeFileSync('library-files.txt','Projects/Game A/Library/Models/Barrel.glb -> art/barrel.glb\\nProjects/Game B/x.glb -> x.glb');console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Done'}}));});

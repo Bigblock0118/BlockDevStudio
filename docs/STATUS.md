@@ -18,7 +18,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
 | Test builds | Builds from the shared `playtest` branch: checks, a playtest report per person, save to a synced folder, take an update out or go back to an earlier build, one pull request when a build works |
 | Vaults | Pictures, videos, sounds and notes from Obsidian vaults, read-only |
-| Studio | View and compare 3D models, images, audio and video. Make models with Meshy, with the cost shown first |
+| Studio | View and compare 3D models, images, audio and video. Review library files: approval, license, source and import checks. Make models with Meshy, with the cost shown first |
 | Toolbox | Installed add-ons, where they are used, and switches for many of them |
 | Get more | Places to find add-ons, agents, models and game tools |
 | Search (Ctrl+K, every page) | Tasks, chats, notes by their words, and files by name, in every project and vault |
@@ -40,6 +40,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - The task board and online status are plain files in the studio vault, so they are free to share. Each computer writes only its own file, so two people never cause a sync conflict. A project that is not shared keeps its board on this computer.
 - Every page has light and dark mode and clear settings, and every feature has short steps in the Guide.
 - Files that agents or tools make are saved in the organized library, where other agents can find them.
+- Agents put only approved library files into a game, unless that is turned off in Settings. An approval counts for one exact file.
 - A person chooses per agent what may be posted on GitHub: never, ask first, or by itself. Merging and the main branch stay with people.
 - This should become the place where nearly all of the studio's work happens, so agents need their full abilities here, within limits a person sets.
 - A change can go from builder to reviewer to tests by itself. Adding it to the project always waits for a person, and so do its tests unless the person chose otherwise for that task.
@@ -62,6 +63,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Gemini changing files and running commands. Its program could not be installed where this was built, so that part follows its documentation and is tested with a stand-in only.
 - Copilot and Codex asking for a yes, with a real account or on Windows. The real programs were tried on Linux with a stand-in model.
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
+- File reviews with real art in a real Godot project, and reviews synced between two computers. If two people review the same file at once, the sync tool keeps both notes and the app reads only the first.
 - The board between two real computers through Syncthing, and its pull request check on the real GitHub. Two copies sharing one folder on one computer work.
 - The new notifications on Windows: showing one and pressing it.
 - Handing a change on between the real Claude and Codex. Only stand-ins were used so far.
@@ -90,6 +92,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - A saved allow rule in `~/.codex/rules` lets a Codex command leave the sandbox without asking. The app-server has no switch for that.
 - A folder Codex is told not to trust loses its `.codex` rules, and its `AGENTS.md` too, so the task tells Codex to read that file.
 - Page scripts and styles must be separate files: the content policy blocks inline ones.
+- Godot’s WAV import takes only PCM or float, mono or stereo. Draco and Meshopt compressed models do not import.
 - GitHub answers 415 if a build artifact is downloaded with the header that release files need.
 - Claude Code reports its limits only while it works.
 - Windows keeps an old modified date on a file while a program holds it open and writes to it, as Codex does with its sessions. Use the times inside the file.
