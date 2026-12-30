@@ -14,12 +14,13 @@ const doors={vault:'/vault',chat:'/chats',pr:'/builds',model:'/studio#kind=model
 // Tasks as people: running and waiting ones, plus those that ended a moment ago.
 const outOf=id=>{const i=limits?.[id];return i?.out&&(!i.until||i.until>Date.now())?i:null;};
 const backAt=i=>i.until?(i.until-Date.now()<20*3600e3?'back at ':'back ')+new Date(i.until).toLocaleString([],i.until-Date.now()<20*3600e3?{hour:'numeric',minute:'2-digit'}:{weekday:'short',hour:'numeric',minute:'2-digit'}):'no reset time given';
+const passing=t=>['build','check','fix','test'].includes(t?.flow?.state); // Its change is with another agent or the tests, not with you.
 function people(tasks){
   const stuck=new Set(); // The last task each agent failed while out of usage stays in view until it resets.
   const isStuck=t=>{if(t.status!=='failed'||t.dismissed||!outOf(t.provider)||stuck.has(t.provider)||Date.now()-Date.parse(t.finishedAt)>864e5)return false;stuck.add(t.provider);return true;};
   return tasks.map(t=>[t,isStuck(t)]).filter(([t,out])=>out||['running','cancelling','waiting','answered','review'].includes(t.status)||t.finishedAt&&!t.dismissed&&Date.now()-Date.parse(t.finishedAt)<(t.status==='failed'?864e5:RECENT)).map(([t,out])=>({
     id:t.id,task:t,provider:t.provider,floor:floorOf(t),name:names[t.provider]||t.provider,kind:t.activity?.kind||'think',room:roomFor(t.activity),
-    status:out?'out':t.asks?.length?'waiting':['waiting','review'].includes(t.status)?'waiting':t.status==='failed'?'failed':['running','cancelling'].includes(t.status)?'running':'done',
+    status:out?'out':t.asks?.length?'waiting':t.status==='review'&&passing(t)?'done':['waiting','review'].includes(t.status)?'waiting':t.status==='failed'?'failed':['running','cancelling'].includes(t.status)?'running':'done',
     crew:(t.crew||[]).map(s=>({id:t.id+'/'+s.id,parent:t.id,provider:t.provider,floor:floorOf(t),name:s.name,status:'running',kind:s.kind,room:roomFor(s),detail:s.detail,reporting:s.state==='reporting'}))}));
 }
 // Chats show up as people while they answer. The secretary and janitor have their own places.
@@ -42,6 +43,7 @@ function doing(p){
   if(p.reporting)return 'Reporting back';
   if(p.status==='out')return 'Out of usage, '+backAt(outOf(p.provider)||{});
   const detail=p.parent?p.detail:p.task.activity?.detail;
+  if(!p.parent&&!p.outside&&passing(p.task)&&p.task.status==='review')return p.task.flow.state==='test'?'Its tests are running':'Its change is being checked';
   if(p.task?.status==='review'&&!p.parent)return 'Has a change for you to look at';
   if(!p.parent&&p.task.asks?.length)return 'Wants to '+p.task.asks[0].what;
   if(p.status==='waiting')return 'Asks: '+(p.task.ask?.question||'needs your answer');
@@ -50,7 +52,7 @@ function doing(p){
   if(p.status==='done')return p.task.status==='completed'?'Finished':'Stopped';
   return (verbs[p.kind]||'Working')+(detail?' '+detail:'');
 }
-const canTalk=p=>p&&!p.parent&&(p.task.status==='review'||p.task.asks?.length||p.task.status==='waiting'&&p.task.ask||p.task.status==='failed');
+const canTalk=p=>p&&!p.parent&&(p.task.status==='review'&&!passing(p.task)||p.task.asks?.length||p.task.status==='waiting'&&p.task.ask||p.task.status==='failed');
 function select(id){
   const task=model.tasks.find(t=>t.id===id),talks=chatOf(id)||canTalk({task:task||{}});selected=selected===id&&!(talks&&open!==id)?'':id;open=talks&&selected?id:'';if(selected&&!tags.has(id)&&!id.includes('/'))render();talk();
   for(const b of document.querySelectorAll('[data-agent]'))b.classList.toggle('on',b.dataset.agent===selected);
@@ -86,10 +88,12 @@ function talk(){
     box.replaceChildren(who,el('p','ask',out?'I ran out of usage. I will be '+backAt(out)+'.':can?'I stopped with an error. Should I try again?':'BlockDevStudio cannot run '+(names[t.provider]||'this agent')+' yet, so you can dismiss this.'),...more('What happened',(t.log||'').trim().slice(-3000)),foot,err);if(can)foot.firstChild.style.marginRight='18px';return;
   }
   const cards=el('div','cards'),form=el('form'),input=el('textarea'),go=el('button','go','Send');
-  for(const o of t.ask.options||[]){const b=button('',o.label,()=>send('answer',{text:o.label}));if(o.detail)b.append(el('small','',o.detail));cards.append(b);}
+  const answer=text=>add?.busy?fail('A file is still being added. Try again in a moment.'):send('answer',{text,files:add?.ids});
+  for(const o of t.ask.options||[]){const b=button('',o.label,()=>answer(o.label));if(o.detail)b.append(el('small','',o.detail));cards.append(b);}
   input.placeholder=cards.children.length?'Or write your own answer':'Write your answer';input.setAttribute('aria-label','Your answer');input.maxLength=8000;input.value=t.reply||'';
   input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit();}};
-  form.onsubmit=e=>{e.preventDefault();const text=input.value.trim();if(text)send('answer',{text});};form.append(input,go);
+  form.onsubmit=e=>{e.preventDefault();const text=input.value.trim();if(text)answer(text);};form.append(input,go);
+  const tray=el('div'),fail=m=>{err.textContent=m||'';err.hidden=!m;placeTalk();},add=window.LiveSample?null:Attach.create(tray,{area:input,fail,changed:placeTalk});form.append(tray);
   foot.append(button('quiet','Stop this task',()=>send('cancel',{})));
   box.replaceChildren(who,el('p','ask',t.ask.question),...more('What it found so far',t.ask.context),...(cards.children.length?[cards]:[]),form,foot,err);
 }
