@@ -10,13 +10,14 @@ const words=(v,max)=>typeof v==='string'?v.replace(/[\s\p{Cc}]+/gu,' ').trim().s
 export function webLink(v){try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password?u.href:'';}catch{return '';}}
 const plainName=n=>typeof n==='string'&&/^[\w][\w.-]{0,80}$/.test(n);
 
-export async function marketPlugins({home=os.homedir()}={}){
+// have: plugin names the Toolbox found, because some come from your Claude account and are in no install list.
+export async function marketPlugins({home=os.homedir(),have:seen=[]}={}){
   const root=path.join(home,'.claude','plugins'),data=async f=>{try{return JSON.parse(await readFile(f,'utf8'));}catch{return {};}};
-  const markets=await data(path.join(root,'known_marketplaces.json')),have=new Set(Object.keys((await data(path.join(root,'installed_plugins.json'))).plugins||{})),plugins=[];let known=0;
+  const markets=await data(path.join(root,'known_marketplaces.json')),have=new Set(Object.keys((await data(path.join(root,'installed_plugins.json'))).plugins||{})),plugins=[],mine=new Set(seen.map(n=>n.toLowerCase()));let known=0;
   for(const [market,info] of Object.entries(markets)){
     if(!plainName(market)||typeof info?.installLocation!=='string')continue;
     const list=(await data(path.join(info.installLocation,'.claude-plugin','marketplace.json'))).plugins;if(!Array.isArray(list))continue;known++;
-    for(const p of list.slice(0,3000))if(plainName(p?.name)){const id=p.name+'@'+market;plugins.push({name:p.name,market,official:market==='claude-plugins-official',about:words(p.description,300),site:webLink(p.homepage),here:have.has(id),add:'claude plugin install '+id});}
+    for(const p of list.slice(0,3000))if(plainName(p?.name)){const id=p.name+'@'+market;plugins.push({name:p.name,market,official:market==='claude-plugins-official',about:words(p.description,300),site:webLink(p.homepage),here:have.has(id)||mine.has(p.name.toLowerCase()),add:'claude plugin install '+id});}
   }
   return {markets:known,plugins};
 }
@@ -38,8 +39,13 @@ export async function findConnectors(q,{get=fetch}={}){
 
 // ---- Models for Ollama, one download at a time. Models that run on someone else's computers are refused.
 export const goodModel=n=>typeof n==='string'&&n.length<=120&&/^[a-z0-9][\w.-]*(\/[a-z0-9][\w.-]*)?(:[\w][\w.-]*)?$/i.test(n)&&!/cloud|remote/i.test(n);
-// Free space where Ollama usually keeps its models, in GB.
-export async function freeSpace(dir=process.env.OLLAMA_MODELS||os.homedir()){try{const s=await statfs(dir);return Math.floor(s.bavail*s.bsize/1e9);}catch{return null;}}
+// The folder for models can be set inside Ollama, and then only its own log names it. Nothing else is read from the log.
+export function modelFolder(log){const all=[...String(log).matchAll(/OLLAMA_MODELS:(.+?) OLLAMA_[A-Z_]+:/g)].at(-1)?.[1];return all?all.replaceAll('\\\\','\\'):'';}
+// Free space where Ollama keeps its models, in GB, with the drive it was measured on.
+export async function freeSpace({env=process.env,home=os.homedir(),space=statfs}={}){
+  let dir=env.OLLAMA_MODELS||'';if(!dir&&env.LOCALAPPDATA)try{dir=modelFolder((await readFile(path.join(env.LOCALAPPDATA,'Ollama','server.log'),'utf8')).slice(0,2e6));}catch{}
+  dir||=home;try{const s=await space(dir);return {gb:Math.floor(s.bavail*s.bsize/1e9),place:dir.match(/^[a-z]:/i)?.[0].toUpperCase()||''};}catch{return null;}
+}
 let pull=null;
 export const pulling=()=>pull?{model:pull.model,state:pull.state,percent:pull.percent,message:pull.message}:null;
 export function stopPull(){if(pull?.state==='busy')pull.stop.abort();}

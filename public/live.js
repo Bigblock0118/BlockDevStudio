@@ -185,6 +185,8 @@ async function boot(){
     const check=async()=>{try{limits=await get('/api/limits');render();plans();}catch{}setTimeout(check,30000);};check();
   }
   const view=$('stage').parentElement;view.scrollLeft=(view.scrollWidth-view.clientWidth)/2; // On a phone, start at the office.
+  // The page grows while the building and the limits load, so stay at the asked section until you move.
+  if(location.hash==='#usage'){const at=$('usage'),stay=new ResizeObserver(()=>at.scrollIntoView()),stop=()=>stay.disconnect();stay.observe(document.body);at.scrollIntoView();for(const e of ['wheel','pointerdown','keydown'])addEventListener(e,stop,{once:true,passive:true});setTimeout(stop,20000);}
   if(location.hash.length>1&&(chatOf(location.hash.slice(1))||model.tasks.some(t=>t.id===location.hash.slice(1))))select(location.hash.slice(1));
   setInterval(times,1000);requestAnimationFrame(frame);
 }

@@ -533,7 +533,7 @@ const server=http.createServer(async(req,res)=>{
       }
       await save();return json(res,200,{ok:true});
     }
-    if(req.method==='GET'&&route==='/api/more/plugins')return json(res,200,await marketPlugins());
+    if(req.method==='GET'&&route==='/api/more/plugins'){const have=(await getToolbox().catch(()=>({items:[]}))).items.filter(i=>i.app==='Claude Code').flatMap(i=>i.kind==='plugin'?[i.name]:i.plugin?[i.plugin]:[]);return json(res,200,await marketPlugins({have}));}
     if(req.method==='GET'&&route==='/api/more/connectors')return json(res,200,await findConnectors(url.searchParams.get('q')));
     if(req.method==='GET'&&route==='/api/more/models')return json(res,200,{models:await getModels().catch(()=>null),pull:pulling(),free:await freeSpace()});
     if(req.method==='POST'&&route==='/api/more/models'){const b=await body(req);if(b.stop===true)stopPull();else{if(b.confirm!==true)throw error('Confirm first.');void startPull(typeof b.model==='string'?b.model.trim():'');}return json(res,200,{ok:true});}

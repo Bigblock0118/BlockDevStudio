@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import {findConnectors,goodModel,marketPlugins,pulling,readServer,startPull,stopPull} from '../finds.mjs';
+import {findConnectors,freeSpace,goodModel,marketPlugins,modelFolder,pulling,readServer,startPull,stopPull} from '../finds.mjs';
 import {notesFor} from '../hub.mjs';
 test('plugins come from the lists Claude Code saved, with safe names and links only',async()=>{
   const home=await mkdtemp(path.join(os.tmpdir(),'forge-finds-'));
@@ -15,6 +15,7 @@ test('plugins come from the lists Claude Code saved, with safe names and links o
     await writeFile(path.join(root,'installed_plugins.json'),JSON.stringify({plugins:{'unity@claude-plugins-official':[{}]}}));
     await writeFile(path.join(at,'.claude-plugin','marketplace.json'),JSON.stringify({plugins:[{name:'unity',description:'Unity\nhelp',homepage:'javascript:alert(1)'},{name:'x; del',description:'bad'},{name:'context7',homepage:'https://context7.com'}]}));
     const r=await marketPlugins({home});assert.equal(r.markets,1);assert.deepEqual(r.plugins.map(p=>[p.name,p.here,p.site,p.about,p.add,p.official]),[['unity',true,'','Unity help','claude plugin install unity@claude-plugins-official',true],['context7',false,'https://context7.com/','','claude plugin install context7@claude-plugins-official',true]]);
+    assert.ok((await marketPlugins({home,have:['Context7']})).plugins.every(p=>p.here));
   }finally{await rm(home,{recursive:true,force:true});}
 });
 test('connector search sends only the words and never offers an unsafe command',async()=>{
@@ -53,4 +54,10 @@ test('guide links, page help links and room for every topic exist',async()=>{
   for(const [,id] of nav.match(/const helps=\{.*\}/)[0].matchAll(/:'([\w-]+)'/g))assert.ok(ids.has(id),'page help '+id);for(const [,id] of setup.match(/const helps=\{.*\}/)[0].matchAll(/:'([\w-]+)'/g))assert.ok(ids.has(id),'settings help '+id);
   for(const [,part] of guide.matchAll(/'\/settings#(\w+)'/g))assert.ok(parts.has(part),'settings '+part);for(const [,shop] of guide.matchAll(/'\/more#(\w+)'/g))assert.ok(shops.has(shop),'more '+shop);
   for(const [,route] of guide.matchAll(/'(\/\w*)(?:#\w+)?'\]/g))assert.ok(server.includes("'"+route+"':["),'page '+route);
+});
+test('free space is measured where Ollama says its models are, and names that drive',async()=>{
+  const log='msg="server config" env="map[HTTPS_PROXY: OLLAMA_KEEP_ALIVE:5m0s OLLAMA_MODELS:B:\\\\my dev engine OLLAMA_MULTIUSER_CACHE:false]"';assert.equal(modelFolder(log),'B:\\my dev engine');assert.equal(modelFolder('nothing here'),'');
+  const home=await mkdtemp(path.join(os.tmpdir(),'forge-free-')),asked=[],space=async d=>{asked.push(d);return {bavail:5,bsize:1e9};};
+  try{await mkdir(path.join(home,'Ollama'));await writeFile(path.join(home,'Ollama','server.log'),log);assert.deepEqual(await freeSpace({env:{LOCALAPPDATA:home},home,space}),{gb:5,place:'B:'});assert.deepEqual(await freeSpace({env:{},home:'/home/x',space}),{gb:5,place:''});assert.deepEqual(asked,['B:\\my dev engine','/home/x']);assert.equal(await freeSpace({env:{},space:async()=>{throw Error();}}),null);}
+  finally{await rm(home,{recursive:true,force:true});}
 });
