@@ -77,7 +77,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, local Ollama models, 
 - Handing a change on between the real Claude and Codex. Only stand-ins were used so far.
 - Gemini, Grok Build and Cursor in their own windows, with real sessions on Windows. Their file names and fields were checked against a real PC (agy 1.6.6, grok 2.0.25), the page itself only with made-up sessions.
 - Making images with Codex and images or video with Grok on a real account. The real programs (Codex 0.180.0, Grok Build 1.0.122) were run on Linux against a pretend service. Grok Build 2, which may keep files elsewhere and name its tools differently, was tried only with a stand-in.
-- Goose, OpenCode, Qwen Code and Aider with a real model, and on Windows. The real programs (1.64.0, 1.19.6, 0.35.0 and 0.86.2) ran through the app on Linux with a stand-in for Ollama. On a Windows PC all four were installed and start, no more than that.
+- Goose, OpenCode, Qwen Code and Aider: web pages, added files and shared notes with a real model. Reading, changing files, a yes and a no to a command, answering a question and stopping were tried on Windows with qwen3.5:9b.
 - A real ComfyUI. Only a stand-in was used.
 - Playing a TikTok video on the Research page. On a real PC the player only showed TikTok’s own cover, as it does on TikTok’s site there. Steam and YouTube work with the real sites, except that finding a channel by its @ address was added after that.
 - The panel on top of the building in the installed Windows app. It was tried in a browser on Linux.
@@ -124,6 +124,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, local Ollama models, 
 - Qwen Code runs commands that it thinks only read without asking, also in its safe mode. An `ask` rule in its settings makes it ask.
 - Goose has no tool that opens a file. It reads through commands, so `onlyLooks` lets plain ones such as `cat file` through without a card. Another well-known program is also called `goose`, so on Windows it is never looked for on PATH.
 - Ollama gives these programs a short memory unless the model says otherwise. The app makes its own entry, `blockdevstudio-<model>`, with 32,768 tokens. It shares the files, takes no room, and is left out of the lists here, but `ollama list` shows it.
+- With qwen3.5:9b the free agents often call a wrong fix done, and Goose said twice that a refused command had run. The app lists refused steps above their answer, and stops one after six refusals.
 - The four are installed in the versions that were tried. A newer one may name its steps differently. A step that cannot be read is refused, and one taken without a question stops the agent.
 - Claude Code reports its limits only while it works.
 - Windows keeps an old modified date on a file while a program holds it open and writes to it, as Codex does with its sessions. Use the times inside the file.

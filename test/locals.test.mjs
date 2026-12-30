@@ -79,9 +79,12 @@ const goose=(toolName,rawInput,more)=>({call:{title:toolName,rawInput,_meta:{goo
 
 test('Goose is put in its asking mode, and each step goes through this app',()=>temp(async dir=>{
   const r=await live(dir,'goose',[goose('shell',{command:'cat a.txt'}),goose('edit',{path:path.join(dir,'a.txt')}),goose('shell',{command:'npm test'}),goose('write',{path:path.resolve('/etc/x')}),goose('shell',{command:'git push'}),goose('mystery',{path:'a'}),{text:'Done.'}],{say:()=>({ok:true})});
-  assert.equal(r.error,undefined);assert.equal(r.answer,'Done.');assert.deepEqual(r.yes,[true,true,true,false,false,false]);assert.deepEqual(r.asks,['npm test']);assert.equal(r.session,'20261230_4');
+  assert.equal(r.error,undefined);assert.equal(r.answer,'Not done, because it was refused:\n- Change '+path.resolve('/etc/x')+'\n- git push\n- mystery\n\nDone.');assert.deepEqual(r.yes,[true,true,true,false,false,false]);assert.deepEqual(r.asks,['npm test']);assert.equal(r.session,'20261230_4');
   assert.deepEqual(r.seen.find(s=>s.method==='session/set_mode').params.modeId,'approve');assert.equal(r.seen[0].env.GOOSE_PROVIDER,'ollama');assert.equal(r.seen[0].env.GOOSE_MODEL,'blockdevstudio-m:9b');assert.ok(!r.seen[0].env.ANTHROPIC_API_KEY&&!r.seen[0].env.GH_TOKEN);
   const reads=await live(dir,'goose',[goose('shell',{command:'npm test'}),goose('edit',{path:'a.txt'}),{text:'Done.'}],{able:null,edit:false});assert.deepEqual(reads.yes,[false,false],reads.error);assert.deepEqual(reads.asks,[]);
+}));
+test('an agent that keeps trying refused steps is stopped',()=>temp(async dir=>{
+  const r=await live(dir,'goose',[...Array(9)].map((_,i)=>goose('shell',{command:'node x'+i+'.js'})),{say:()=>({ok:false})});assert.match(r.error,/kept trying steps that were refused/);assert.equal(r.asks.length,6);
 }));
 test('a step taken without a question stops a free agent',()=>temp(async dir=>{
   assert.match((await live(dir,'goose',[goose('shell',{command:'cat a.txt'},{quiet:3000}),{text:'Done.'}])).error,/without asking first/);

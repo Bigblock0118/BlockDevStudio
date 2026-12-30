@@ -65,7 +65,9 @@ export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,c
   const names=new Map(),known=callId=>({id,connectors:connectors.filter(c=>!keepOut.includes(c)),first:names.get(callId)||''});
   // These agents are free to run any version, so a step that was done without a question stops them.
   const read=c=>own?localSteps(id,c,cwd):stepsOf(c,known(c.toolCallId)),join=(was,now)=>own?sameStep(was,now):{...was,...now};let nudged=false;
-  const show=()=>answer(said.trim()||last);
+  // Small models can say that a refused step was done, so the app says first what was not.
+  const denied=new Set(),told=c=>{const [what,i]=read(c)[0]||[];return String(i?.command||i?.file_path&&(what==='Edit'?'Change ':'Read ')+i.file_path||i?.url||c.title||'A step').replace(/\s+/g,' ').slice(0,200);};let noes=0;
+  const show=()=>{const words=said.trim()||last;answer(denied.size&&words?'Not done, because it was refused:\n'+[...denied].map(d=>'- '+d).join('\n')+'\n\n'+words:words);};
   const update=u=>{
     if(!live||!u||signal.aborted)return; // Stopped means stopped, also while the program is still closing. A conversation that is carried on is first played back.
     const agent=tagged(u);
@@ -97,8 +99,12 @@ export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,c
     if(signal.aborted)return {outcome:{outcome:'cancelled'}};
     if(verdict.why)progress('Refused: '+String(call.title||'a step').replace(/\s+/g,' ').slice(0,200)+'. '+verdict.why+'\n');
     // Only ever for this one step. "Always" would be saved in the agent's own program.
-    const once=pick('allow_once');if(verdict.ok&&once){passed.add(call.toolCallId);return {outcome:{outcome:'selected',optionId:once}};}
+    const once=pick('allow_once');if(verdict.ok&&once){passed.add(call.toolCallId);if(own)denied.delete(told(call));return {outcome:{outcome:'selected',optionId:once}};}
     refused.push(String(call.title||'A step').replace(/\s+/g,' ').slice(0,200)+': '+(verdict.why||'The person said no.'+(verdict.note?' They wrote: '+verdict.note:'')));
+    if(own){
+      denied.add(told(call));if(said||last)show();
+      if(++noes>=6&&!broken){broken=Error(name+' kept trying steps that were refused, so it was stopped.');stop(child);}
+    }
     const no=pick('reject_once');return no?{outcome:{outcome:'selected',optionId:no}}:{outcome:{outcome:'cancelled'}};
   };
   const line=talk(child,{name,tell:(m,p)=>{if(m==='session/update'&&(!me||p.sessionId===me))update(p.update);},asked:(m,p)=>{if(m!=='session/request_permission')throw Error();return permission(p);}});
