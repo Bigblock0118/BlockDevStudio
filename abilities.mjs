@@ -22,20 +22,29 @@ export function abilityArgs(able,edit){
   return [...(addons?[]:['--safe-mode']),'--print','--input-format','stream-json','--output-format','stream-json','--verbose','--permission-mode','manual','--permission-prompt-tool','stdio','--settings',ASK_ALL,'--setting-sources','user','--tools',toolsFor(able,edit).join(','),...(addons?[]:['--disallowedTools','mcp__*','--strict-mcp-config']),'--no-chrome'];
 }
 export function abilityRules(able,edit){
-  const say={commands:'You may run commands in the current folder, for example to run its tests. Do not commit, push or change Git settings, and do not work in other folders.',web:'You may look things up on the web. Do not send any of the project’s contents there.',helpers:'You may use subagents when parts of the work are independent.',addons:'You may use the skills and connectors that are installed, when the task needs them.'};
+  const say={commands:'You may run commands in the current folder, for example to run its tests. Use Read, Glob and Grep to look at files, not commands: each command may wait for the person. Do not commit, push or change Git settings, and do not work in other folders.',web:'You may look things up on the web. Do not send any of the project’s contents there.',helpers:'You may use subagents when parts of the work are independent.',addons:'You may use the skills and connectors that are installed, when the task needs them.'};
   const list=Object.keys(ABILITIES).filter(w=>on(able,w));return list.length?'On top of the rules above, this is allowed:\n'+list.map(w=>'- '+say[w]).join('\n')+'\nSome steps wait for the person’s yes. If they say no, find another way or explain what is missing. Do not try the same step in another form.':'';
 }
 
-const READS=/^git\s+(?:--no-pager\s+)?(?:status|diff|log|show|rev-parse|ls-files|blame|grep|describe)\b(?!.*(?:--output|--ext-diff|--textconv))/i;
+const READS=/^(?:git|"[^"]*[\\/]git\.exe")\s+(?:--no-pager\s+)?(?:status|diff|log|show|rev-parse|ls-files|blame|grep|describe)\b(?!.*(?:--output|--ext-diff|--textconv))/i;
 // Commands that reach outside the copy or are hard to undo. This list catches the usual ones. It is not a sandbox.
-const RISKY=/(?:^|[\s;&|("'`\\/])(?:git|gh|hub|curl|wget|irm|iwr|invoke-(?:webrequest|restmethod|expression|command)|iex|ssh|scp|sftp|ftp|rm|rmdir|rd|del|erase|remove-item|ri|format|diskpart|reg|regedit|sc|schtasks|shutdown|taskkill|stop-process|kill|pkill|sudo|runas|start-process|start|setx|set-executionpolicy|takeown|icacls|chmod|chown|winget|choco|scoop|docker|wsl|mshta|rundll32|claude|codex|copilot|agy|grok|gemini)(?:\.exe|\.cmd)?(?=$|[\s;&|)"'`])|\b(?:npm|pnpm|yarn|bun|pip|pip3|cargo|dotnet|gem)\s+(?:i|install|add|ci|publish|login|adduser|update|upgrade|remove|uninstall|exec|dlx|tool)\b|\bnpx\b|-enc(?:odedcommand)?\b|(?:^|[\s"'=])(?:~|\.\.)(?=[\\/\s"']|$)|\$\{?(?:home|env:)|%\w+%/i;
+const RISKY=/(?:^|[\s;&|("'`\\/])(?:git|gh|hub|curl|wget|irm|iwr|invoke-(?:webrequest|restmethod|expression|command)|iex|ssh|scp|sftp|ftp|rm|rmdir|rd|del|erase|remove-item|ri|diskpart|reg|regedit|sc|schtasks|shutdown|taskkill|stop-process|kill|pkill|sudo|runas|start-process|setx|set-executionpolicy|takeown|icacls|chmod|chown|winget|choco|scoop|docker|wsl|mshta|rundll32|claude|codex|copilot|agy|grok|gemini)(?:\.exe|\.cmd)?(?=$|[\s;&|)"'`])|\b(?:npm|pnpm|yarn|bun|pip|pip3|cargo|dotnet|gem)\s+(?:i|install|add|ci|publish|login|adduser|update|upgrade|remove|uninstall|exec|dlx|tool)\b|\bnpx\b|-enc(?:odedcommand)?\b|(?:^|[\s"'=])(?:~|\.\.)(?=[\\/\s"']|$)|\$\{?(?:home|env:)|%\w+%/i;
+// Words that are a program only at the start of a command, since "npm start" is ordinary.
+const FIRST_WORD=/(?:^|[;&|(\n]\s*)(?:start|format)(?:\.com|\.exe)?\s/i;
 const within=(file,cwd)=>{const r=path.relative(cwd,path.resolve(cwd,file));return r===''||!r.startsWith('..')&&!path.isAbsolute(r);};
+// Git Bash writes C:\\x as /c/x.
+const plain=p=>{const q=p.replace(/^(["'])(.*)\1$/,'$2');return path.sep==='\\'?q.replace(/^\/([a-z])(?=\/|$)/i,'$1:'):q;};
 export function risky(command,cwd){
-  const c=String(command||'');if(!c.trim())return true;if(!/[;&|`$<>\n]/.test(c)&&READS.test(c.trim()))return false;if(RISKY.test(c))return true;
-  const far=[...c.matchAll(/(?:^|[\s"'=(>])((?:[a-z]:)?[\\/][^\s"'|;&)]*)/gi)].map(m=>m[1]).filter(p=>p!=='/dev/null'&&!/^\/[a-z?]{1,3}$/i.test(p));return far.some(p=>/^[a-z]:/i.test(p)&&path.sep==='/'||!within(p,cwd));
+  let c=String(command||'').trim();if(!c)return true;
+  // Merging the error output, and cutting a list short, change nothing.
+  c=c.replace(/\s+(?:2>&1|2>\s*(?:\/dev\/null|\$null))(?=\s|$)/g,'').replace(/(?:\s*\|\s*(?:head|tail|more|out-string|select-object)(?:\s+-(?:first|last|n|skip)?\s*\d+)*)+$/i,'').replace(/^cd\s+("[^"]+"|[^\s;&|"]+)\s*(?:&&|;)\s*/i,(all,to)=>within(plain(to),cwd)?'':all);
+  if(!/[;&|`$<>\n]/.test(c)&&READS.test(c))return false;if(RISKY.test(c)||FIRST_WORD.test(c)||/\b(?:cd|chdir|pushd|set-location|sl)\s+(?:-\w+\s+|\/d\s+)*["']?(?:[a-z]:|[\\/])/i.test(c))return true;
+  // Quoted paths first, since they can hold spaces.
+  const quoted=[];const rest=c.replace(/(["'])((?:[a-z]:)?[\\/][^"']*)\1/gi,(all,q,p)=>{quoted.push(p);return ' ';});
+  const far=[...quoted,...[...rest.matchAll(/(?:^|[\s"'=(>])((?:[a-z]:)?[\\/][^\s"'|;&)]*)/gi)].map(m=>m[1])].map(plain).filter(p=>p!=='/dev/null'&&!/^\/[a-z?]{1,3}$/i.test(p));return far.some(p=>/^[a-z]:/i.test(p)&&path.sep==='/'||!within(p,cwd));
 }
 // GitHub stays with this app, which posts only what you chose. Commands also run without your sign-in for it.
-const GITHUB=/\bgit(?:\.exe)?\s[^;&|\n]*\bpush\b|(?:^|[\s;&|("'`\\/])(?:gh|hub)(?:\.exe)?\s/i,VIA='GitHub is not reachable from here. End your answer with what you want posted, if you were told how, and the app handles it.';
+const GITHUB=/\bgit(?:\.exe)?["']?\s[^;&|\n]*\bpush\b|(?:^|[\s;&|("'`\\/])(?:gh|hub)(?:\.exe)?["']?\s/i,VIA='GitHub is not reachable from here. End your answer with what you want posted, if you were told how, and the app handles it.';
 export function withoutGitHub(env,emptyDir){
   const out=Object.fromEntries(Object.entries(env).filter(([k])=>!/^(?:GH_|GITHUB_|GIT_ASKPASS$|SSH_ASKPASS$|SSH_AUTH_SOCK$|GIT_CONFIG_)/i.test(k)));
   return {...out,GH_CONFIG_DIR:emptyDir,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'never',GIT_SSH_COMMAND:'exit 1;',GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'credential.helper',GIT_CONFIG_VALUE_0:''};

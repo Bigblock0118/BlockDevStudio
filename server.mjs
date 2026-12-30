@@ -350,7 +350,7 @@ function askStep(task,step,signal){
   const run=running.get(task.id);if(step.again&&run?.agreed.has(step.again))return Promise.resolve({ok:true});
   return new Promise(resolve=>{
     const a={id:randomUUID().slice(0,8),task:task.id,at:now(),what:step.what,text:step.text||'',note:step.note||'',always:!!step.always,again:step.again,
-      done:r=>{run.asks=run.asks.filter(x=>x!==a);append(task,(r.ok?'You allowed: ':'Not allowed: ')+step.what+'\n');resolve(r);}};
+      done:r=>{run.asks=run.asks.filter(x=>x!==a);append(task,(r.ok?'You allowed: ':'Not allowed: ')+step.what+(step.text?': '+step.text.replace(/\s+/g,' ').slice(0,300):'')+'\n');resolve(r);}};
     if(!run||signal.aborted)return resolve({ok:false});
     run.asks.push(a);signal.addEventListener('abort',()=>{if(run.asks.includes(a))a.done({ok:false});},{once:true});
     tell({type:'waiting',id:task.id,title:NAMES[task.provider]+' wants to '+step.what,question:(step.text||task.title).slice(0,200)});
