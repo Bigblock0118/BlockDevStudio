@@ -83,7 +83,7 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     assert.equal(seen?.detail,path.join('src','player.gd'));assert.equal(result.activity,null);assert.deepEqual(result.crew,[]);
     assert.ok(crew.some(c=>c.name==='Check saves'&&c.kind==='read'&&c.detail==='save.gd'&&c.state==='working'));assert.ok(crew.some(c=>c.state==='reporting'));
     const limits=await (await request('/api/limits')).json();
-    assert.deepEqual(limits.codex.windows.map(w=>[w.label,w.used]),[['5 hours',42],['7 days',8]]);assert.deepEqual(limits.claude.windows.map(w=>[w.label,w.used]),[['5 hours',31]]);
+    assert.deepEqual(limits.codex.windows.map(w=>[w.label,w.used]),[['5 hours',42],['7 days',8]]);assert.deepEqual(limits.claude.windows.map(w=>[w.label,w.used]),[['5 hours',31]]);assert.equal(limits.codex.out,false);
     assert.doesNotMatch(JSON.stringify(limits),/SENSITIVE_MOCK|plus/);
     assert.deepEqual(result.state.tasks[0].usage,{input:100,cached:75,output:9});
     for(const page of ['/live','/live.css','/live.js','/office.js'])assert.equal((await fetch(url+page)).status,200);

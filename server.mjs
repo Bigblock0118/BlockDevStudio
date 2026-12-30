@@ -8,7 +8,8 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {runClaudeReview} from './claude.mjs';
 import {killTree} from './processes.mjs';
-import {claudeWindow,readCodexLimits} from './limits.mjs';
+import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
+import {createPresence} from './presence.mjs';
 import {readToolbox} from './toolbox.mjs';
 import {acquireLock,replaceFile} from './storage.mjs';
 import { detect, findCommand, nativeExecutable, getModels, OLLAMA, resolveCodexLaunch,findProviderExecutable,providers } from './providers.mjs';
@@ -95,6 +96,7 @@ function noteClaudeLimit(info){
   const w=claudeWindow(info);if(!w)return;
   limits.claude={windows:[...limits.claude.windows.filter(x=>x.id!==w.id),w],checkedAt:now(),message:''};
 }
+const presence=createPresence();
 let toolbox=null;
 // Reading a month of sessions takes a moment, so share one scan for a minute.
 function getToolbox(){
@@ -107,7 +109,7 @@ async function getLimits(){
     codexCheck||=readCodexLimits().then(windows=>({windows,message:windows.length?'':'Codex reported no limits for this account.'}),e=>({windows:[],message:e.message})).then(r=>{limits.codex={...r,checkedAt:now()};codexCheck=null;});
     await codexCheck;
   }
-  return limits;
+  return Object.fromEntries(Object.entries(limits).map(([id,l])=>[id,{...l,...outOfUsage(l.windows)}]));
 }
 async function startTask(task){
   if(active)throw error('One agent is already running. Wait or cancel it.',409);
@@ -181,7 +183,8 @@ async function executeTask(task,project,exe,controller){
     }
     task.status=controller.signal.aborted?'cancelled':'completed';
   }catch(e){task.status=controller.signal.aborted?'cancelled':'failed';append(task,e.message+'\n');}
-  finally{task.finishedAt=now();active=null;await save().catch(e=>console.error('Failed to save task',e));}
+  finally{task.finishedAt=now();active=null;if(task.provider==='codex')limits.codex.checkedAt=null; // Usage changed: ask again.
+    await save().catch(e=>console.error('Failed to save task',e));}
 }
 const staticRoutes={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{
@@ -199,6 +202,7 @@ const server=http.createServer(async(req,res)=>{
     if(!route.startsWith('/api/')||req.headers['x-forge-token']!==token)throw error('Unauthorized',403);
     if(req.method==='GET'&&route==='/api/state')return json(res,200,{state,active:active?.id||null,activity:active?.activity||null,crew:active?[...active.crew.values()]:[]});
     if(req.method==='GET'&&route==='/api/limits')return json(res,200,await getLimits());
+    if(req.method==='GET'&&route==='/api/presence')return json(res,200,presence.read());
     if(req.method==='GET'&&route==='/api/toolbox')return json(res,200,await getToolbox());
     if(req.method==='GET'&&route==='/api/providers')return json(res,200,await detect());
     if(req.method==='GET'&&route==='/api/project-status'){const p=state.projects.find(p=>p.id===url.searchParams.get('id'));if(!p)throw error('Project not found',404);return json(res,200,await gitInfo(p.path));}
@@ -237,4 +241,4 @@ server.listen(port,host,async()=>{
   console.log('BlockDevStudio: '+origin+'\nKeep this terminal open. Press Ctrl+C to stop.');
   if(process.platform==='win32'&&process.argv.includes('--open')){const browser=spawn('explorer.exe',[origin],{detached:true,stdio:'ignore',windowsHide:true});browser.on('error',()=>{});browser.unref();}
 });
-for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.on(sig,()=>{active?.controller.abort();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();});
+for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.on(sig,()=>{active?.controller.abort();presence.stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();});

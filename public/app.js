@@ -7,7 +7,7 @@ async function api(url,method='GET',payload){
   const data=await res.json();if(!res.ok)throw Error(data.error||'Request failed');return data;
 }
 function label(id){return connections.find(p=>p.id===id)?.name||id;}
-function badge(status){return el('span','status '+status.toLowerCase(),status);}
+function badge(status){return el('span','status '+status.toLowerCase().replaceAll(' ','-'),status);}
 function renderProviders(){
   const grid=$('provider-grid');
   const expanded=new Set([...grid.querySelectorAll('details[open]')].map(d=>d.dataset.provider));grid.replaceChildren();
@@ -25,7 +25,10 @@ function renderProviders(){
   $('ready-count').textContent=connections.filter(p=>p.ready).length;
   const saved=$('model').value;$('model').replaceChildren();for(const m of connections.find(p=>p.id==='ollama')?.models||[]){const opt=el('option','',m.name);opt.value=m.name;$('model').append(opt);}if([...$('model').options].some(o=>o.value===saved))$('model').value=saved;
 }
-async function refreshConnections(){try{connections=await api('/api/providers');renderProviders();}catch(e){notify(e.message);}}
+async function refreshConnections(){
+  try{connections=await api('/api/providers');renderProviders();}catch(e){notify(e.message);return;}
+  try{const limits=await api('/api/limits');for(const p of connections)if(limits[p.id]?.out)p.status='Out of usage';renderProviders();}catch{}
+}
 function renderProjects(){
   if(!state.projects.some(p=>p.id===projectId))projectId=state.projects[0]?.id||'';
   const sel=$('project-select');sel.replaceChildren(new Option('No project selected',''));for(const p of state.projects)sel.add(new Option(p.name,p.id));sel.value=projectId;

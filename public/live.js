@@ -3,19 +3,24 @@ const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.cre
 const names={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Ollama',cursor:'Cursor',grok:'Grok'};
 const verbs={read:'Reading',run:'Running',write:'Writing',think:'Thinking',talk:'Talking',pr:'Opening a pull request:',vault:'Searching the shared vault:',model:'Making a model:',studio:'Sharing with other projects:'},RECENT=10*60e3,NO_PROJECT='none';
 const building=new Office.Building($('building')),tags=new Map(),signs=new Map();
-let model={projects:[],tasks:[]},limits=null,selected='',group='provider',days=1,failure='';
+let model={projects:[],tasks:[]},you=null,limits=null,selected='',group='provider',days=1,failure='';
 const total=t=>(t.usage?.input||0)+(t.usage?.output||0),floorOf=t=>t.projectId||NO_PROJECT;
 const short=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?Math.round(n/1e3)+'k':String(n);
 const clock=ms=>{const s=Math.max(0,Math.floor(ms/1000)),m=Math.floor(s/60);return (m>59?Math.floor(m/60)+':'+String(m%60).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0');};
 // Tasks as people: running and waiting ones, plus those that ended a moment ago.
+const outOf=id=>{const i=limits?.[id];return i?.out&&(!i.until||i.until>Date.now())?i:null;};
+const backAt=i=>i.until?'back at '+new Date(i.until).toLocaleString([],i.until-Date.now()<20*3600e3?{hour:'numeric',minute:'2-digit'}:{weekday:'short',hour:'numeric',minute:'2-digit'}):'no reset time given';
 function people(tasks){
-  return tasks.filter(t=>['running','cancelling','waiting'].includes(t.status)||t.finishedAt&&Date.now()-Date.parse(t.finishedAt)<RECENT).map(t=>({
+  const stuck=new Set(); // The last task each agent failed while out of usage stays in view until it resets.
+  const isStuck=t=>{if(t.status!=='failed'||!outOf(t.provider)||stuck.has(t.provider)||Date.now()-Date.parse(t.finishedAt)>864e5)return false;stuck.add(t.provider);return true;};
+  return tasks.map(t=>[t,isStuck(t)]).filter(([t,out])=>out||['running','cancelling','waiting'].includes(t.status)||t.finishedAt&&Date.now()-Date.parse(t.finishedAt)<RECENT).map(([t,out])=>({
     id:t.id,task:t,provider:t.provider,floor:floorOf(t),name:names[t.provider]||t.provider,kind:t.activity?.kind||'think',
-    status:t.status==='waiting'?'waiting':t.status==='failed'?'failed':['running','cancelling'].includes(t.status)?'running':'done',
+    status:out?'out':t.status==='waiting'?'waiting':t.status==='failed'?'failed':['running','cancelling'].includes(t.status)?'running':'done',
     crew:(t.crew||[]).map(s=>({id:t.id+'/'+s.id,parent:t.id,provider:t.provider,floor:floorOf(t),name:s.name,status:'running',kind:s.kind,detail:s.detail,reporting:s.state==='reporting'}))}));
 }
 function doing(p){
   if(p.reporting)return 'Reporting back';
+  if(p.status==='out')return 'Out of usage, '+backAt(outOf(p.provider)||{});
   const detail=p.parent?p.detail:p.task.activity?.detail;
   if(p.status==='waiting')return detail||'Needs your answer';
   if(p.status==='failed')return 'Stopped with an error';
@@ -25,21 +30,24 @@ function doing(p){
 function select(id){selected=selected===id?'':id;for(const b of document.querySelectorAll('[data-agent]'))b.classList.toggle('on',b.dataset.agent===selected);}
 function row(p){
   const li=el('li',p.parent?'sub':''),b=el('button',p.id===selected?'on':''),face=el('canvas'),time=el('span','time');
-  b.dataset.agent=p.id;b.onclick=()=>select(p.id);Office.portrait(face,p.provider,!!p.parent);face.setAttribute('aria-hidden','true');
+  b.dataset.agent=p.id;b.onclick=()=>select(p.id);Office.portrait(face,p.provider,{small:!!p.parent,off:p.status==='out'});face.setAttribute('aria-hidden','true');
   if(!p.parent){time.dataset.start=p.task.startedAt||'';time.dataset.end=p.task.finishedAt||'';}
-  const state=p.reporting?'Reporting':{running:'Working',waiting:'Needs you',failed:'Failed',done:'Done'}[p.status];
+  const state=p.reporting?'Reporting':{running:'Working',waiting:'Needs you',failed:'Failed',done:'Done',out:'Out of usage'}[p.status];
   b.append(face,el('b','',p.parent?p.name:p.name+': '+p.task.title),time,el('small','',doing(p)+(!p.parent&&total(p.task)?' · '+short(total(p.task))+' tokens':'')),el('span','state '+(p.reporting?'waiting':p.status),state));li.append(b);return li;
 }
 function render(){
   const floors=model.projects.map(p=>({id:p.id,name:p.name}));if(model.tasks.some(t=>!t.projectId))floors.push({id:NO_PROJECT,name:'Local chat'});
   for(const f of floors)f.queued=model.tasks.filter(t=>floorOf(t)===f.id&&t.status==='queued').length;
   const main=people(model.tasks),everyone=main.flatMap(p=>[p,...p.crew]);
-  building.update(floors,everyone);const plan=building.signs();$('stage').style.aspectRatio=plan.ratio;$('stage').hidden=$('empty-note').hidden=false;$('stage').hidden=!floors.length;$('empty-note').hidden=!!floors.length;
+  building.update(floors,everyone,!!you);const plan=building.signs();$('stage').style.aspectRatio=plan.ratio;$('stage').hidden=$('empty-note').hidden=false;$('stage').hidden=!floors.length;$('empty-note').hidden=!!floors.length;
   for(const [k,s] of signs)if(!plan.signs.some(x=>x.key===k)){s.remove();signs.delete(k);}
-  for(const s of plan.signs){let x=signs.get(s.key);if(!x){x=el('span','sign');signs.set(s.key,x);$('stage').append(x);}x.textContent=s.text==='Files'&&s.floor?s.floor.name:s.text;x.classList.toggle('floor',!!s.floor&&s.text==='Files');x.style.left=s.left+'%';x.style.top=s.top+'%';x.style.height=plan.height+'%';}
-  $('building').setAttribute('aria-label','Building with a floor for each project. '+(everyone.map(p=>p.name+': '+doing(p)).join('; ')||'Nobody is working.'));
+  for(const s of plan.signs){let x=signs.get(s.key);if(!x){x=el('span','sign');signs.set(s.key,x);$('stage').append(x);}x.textContent=s.text;x.classList.toggle('head',s.head);for(const k of ['left','top','width','height'])x.style[k]=s[k]+'%';}
+  $('building').setAttribute('aria-label','Building with shared rooms in the middle and a wing for each project. '+(you?'You are at your desk. ':'Your desk is empty. ')+(everyone.map(p=>p.name+': '+doing(p)).join('; ')||'Nobody is working.'));
   for(const [id,tag] of tags)if(!everyone.some(p=>p.id===id)){tag.remove();tags.delete(id);}
-  for(const p of everyone){let tag=tags.get(p.id);if(!tag){tag=el('button','tag'+(p.parent?' sub':'')+(p.id===selected?' on':''));tag.dataset.agent=p.id;tag.onclick=()=>select(p.id);tag.append(el('span','',p.name));tags.set(p.id,tag);$('stage').append(tag);}tag.title=p.name+': '+doing(p);}
+  for(const p of everyone){let tag=tags.get(p.id);if(!tag){tag=el('button','tag'+(p.parent?' sub':'')+(p.id===selected?' on':''));tag.dataset.agent=p.id;tag.onclick=()=>select(p.id);tag.append(el('span','',p.name));tags.set(p.id,tag);$('stage').append(tag);}tag.title=p.name+': '+doing(p);tag.classList.toggle('out',p.status==='out');tag.firstChild.textContent=p.name+(p.status==='out'?' · '+backAt(outOf(p.provider)||{}):'');}
+  const gone=['claude','codex'].filter(outOf);$('out').hidden=!gone.length;
+  $('out').replaceChildren(...gone.map(id=>{const box=el('div'),face=el('canvas'),text=el('p'),i=outOf(id),wait=model.tasks.filter(t=>t.provider===id&&t.status==='queued').length;Office.portrait(face,id,{off:true});face.setAttribute('aria-hidden','true');
+    text.append(el('strong','',names[id]+' is out of usage'),el('span','',(i.until?'It will be '+backAt(i):'It gave no reset time')+(wait?'. '+wait+(wait===1?' task is':' tasks are')+' queued for it.':'.')));box.append(face,text);return box;}));
   const focus=$('people').contains(document.activeElement)?document.activeElement.dataset.agent:null;
   $('people').replaceChildren(...floors.map(f=>{
     const card=el('article'),bar=el('div','bar'),list=el('ul'),here=main.filter(p=>p.floor===f.id);
@@ -50,17 +58,17 @@ function render(){
   if(focus)$('people').querySelector('[data-agent="'+CSS.escape(focus)+'"]')?.focus();
   const n=s=>main.filter(p=>p.status===s).length,subs=main.reduce((k,p)=>k+p.crew.length,0),parts=[n('running')+' working'];
   if(subs)parts.push(subs+(subs===1?' subagent':' subagents'));parts.push(model.tasks.filter(t=>t.status==='queued').length+' queued');
-  if(n('waiting'))parts.unshift(n('waiting')+' need'+(n('waiting')===1?'s':'')+' you');if(n('failed'))parts.push(n('failed')+' failed');
+  const need=n('waiting')+n('failed');if(need)parts.unshift(need+(need===1?' agent is':' agents are')+' waiting for you');
   $('summary').textContent=failure||parts.join(' · ');usage();times();
 }
 function plans(){
   if(!limits)return;
   $('plans').replaceChildren(...['claude','codex'].map(id=>{
-    const card=el('div','plan'),info=limits[id]||{windows:[],message:'Not available.'};card.append(el('h3','',names[id]));
+    const card=el('div','plan'),info=limits[id]||{windows:[],message:'Not available.'};const out=outOf(id);card.classList.toggle('out',!!out);card.append(el('h3','',names[id]+(out?' is out of usage':'')));
     for(const w of info.windows){
       const line=el('div','limit'),track=el('div','track'),bar=el('i'),known=w.used!==null&&w.used!==undefined,past=w.resetsAt&&w.resetsAt<Date.now();
       bar.style.width=(known&&!past?w.used:0)+'%';bar.style.background=w.used>=90?'var(--red)':w.used>=70?'var(--accent)':'var(--green)';track.append(bar);
-      line.append(el('span','',w.label),el('strong','',past?'Reset since last check':known?w.used+'% used':w.state==='allowed_warning'?'Close to the limit':'Within the limit'),track);
+      line.append(el('span','',w.label),el('strong','',past?'Reset since last check':w.used>=100||w.state==='rejected'?'Used up':known?w.used+'% used':w.state==='allowed_warning'?'Close to the limit':'Within the limit'),track);
       if(w.resetsAt&&!past)line.append(el('small','','Resets '+new Date(w.resetsAt).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})));card.append(line);
     }
     if(info.message)card.append(el('p','note',info.message));
@@ -86,7 +94,7 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 async function boot(){
-  if(window.LiveSample){$('sample').hidden=false;$('back').hidden=true;LiveSample((m,l)=>{model=m;limits=l;render();plans();});}
+  if(window.LiveSample){$('sample').hidden=false;$('back').hidden=true;LiveSample((m,l,y)=>{model=m;limits=l;you=y;render();plans();});}
   else{
     let token='',was='';const get=async url=>{const res=await fetch(url,{headers:{'X-Forge-Token':token}});if(res.status===403)token='';if(!res.ok)throw Error();return res.json();};
     const poll=async()=>{try{
@@ -94,8 +102,12 @@ async function boot(){
       const data=await get('/api/state'),now=JSON.stringify(data)+Math.floor(Date.now()/60e3);
       if(now!==was||failure){was=now;failure='';model={projects:data.state.projects,tasks:data.state.tasks.map(t=>t.id===data.active?{...t,activity:data.activity,crew:data.crew}:t)};render();}
     }catch{failure='BlockDevStudio is not responding. Check that it is still running.';render();}setTimeout(poll,1000);};await poll();
-    const check=async()=>{try{limits=await get('/api/limits');plans();}catch{}setTimeout(check,30000);};check();
+    // On Windows the app reports whether the keyboard or mouse was used lately. Elsewhere, use of this page counts.
+    let touched=Date.now();for(const e of ['pointermove','keydown','pointerdown'])addEventListener(e,()=>touched=Date.now(),{passive:true});
+    const look=async()=>{let now=Date.now()-touched<300e3;try{const p=await get('/api/presence');if(p.known)now=p.active;}catch{}if(now!==you){you=now;render();}setTimeout(look,5000);};look();
+    const check=async()=>{try{limits=await get('/api/limits');render();plans();}catch{}setTimeout(check,30000);};check();
   }
+  const view=$('stage').parentElement;view.scrollLeft=(view.scrollWidth-view.clientWidth)/2; // On a phone, start at the office.
   setInterval(times,1000);requestAnimationFrame(frame);
 }
 boot();

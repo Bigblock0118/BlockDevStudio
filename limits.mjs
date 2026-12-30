@@ -44,3 +44,8 @@ export function claudeWindow(info) {
     used:Number.isFinite(u)?percent(u<=1?u*100:u):info.status==='rejected'?100:null,resetsAt:ms(info.resetsAt),
     state:['allowed','allowed_warning','rejected'].includes(info.status)?info.status:null};
 }
+// Out of usage when any limit is used up and has not reset yet.
+export function outOfUsage(windows,now=Date.now()) {
+  const spent=windows.filter(w=>(w.state==='rejected'||w.used>=100)&&(!w.resetsAt||w.resetsAt>now));
+  return {out:spent.length>0,until:spent.length&&spent.every(w=>w.resetsAt)?Math.max(...spent.map(w=>w.resetsAt)):null};
+}
