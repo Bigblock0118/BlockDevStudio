@@ -206,6 +206,9 @@ async function withCopy(task,fn){
   if(running.has(task.id)||inUse(task.id))throw error('An agent is still working in that copy.',409);if(holding.has(task.id))throw error('Another step on this change is still running.',409);
   holding.add(task.id);try{return await fn(await copyGit());}finally{holding.delete(task.id);}
 }
+// Changes go into one project one after another, so two at once cannot mix.
+const merging=new Map();
+function inTurn(root,fn){const mine=(merging.get(root)||Promise.resolve()).catch(()=>{}).then(fn);merging.set(root,mine);return mine.finally(()=>{if(merging.get(root)===mine)merging.delete(root);});}
 const NAMES={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot'},reviewer=id=>['gemini','copilot'].includes(id);
 const recordWork=(git,task)=>record(git,task.work,{who:NAMES[task.provider],title:task.title});
 // A copy left behind by a stopped task: keep it when it holds changes, tidy it away when it does not.
@@ -301,7 +304,7 @@ async function getLimits(){
 }
 async function startTask(task){
   if(full())throw later('As many agents are working as your settings allow. Wait for one, or stop one.');
-  const from=task.status;if(!['queued','answered','failed'].includes(from))throw error('This task cannot run now',409);
+  const from=task.status,go=task.go;if(!['queued','answered','failed'].includes(from))throw error('This task cannot run now',409);
   const resume=!!(task.reply&&task.session&&task.ask); // Carries on the same conversation with the person's answer.
   const project=state.projects.find(p=>p.id===task.projectId),folder=project?.path;
   if(!['codex','claude','gemini','copilot','ollama'].includes(task.provider)) throw error('This provider is not enabled yet');
@@ -329,8 +332,8 @@ async function startTask(task){
   let use=task.provider==='ollama'?{}:useFor(control(task.provider),task.use),dropped='';
   try{pickUse(offered[task.provider],use);}catch(e){const model={model:use.model};try{pickUse(offered[task.provider],model);}catch{throw error('The model '+use.model+' is not offered any more. Choose another in Settings or for this task.',409);}dropped=use.effort;use=use.model?model:{};}
   if(task.edit&&holding.has(task.id))throw error('Another step on this change is still running.',409);
-  const looksAt=task.checkOf&&state.tasks.find(t=>t.id===task.checkOf);if(task.checkOf&&(!looksAt||looksAt.work?.state!=='review'))throw error('That change is no longer waiting for a look.',409);if(looksAt&&holding.has(looksAt.id))throw error('Another step on that change is still running.',409);
-  if(full()||inUse(task.id))throw later('Another agent was started just now.');if(running.has(task.id)||task.status!==from||!state.tasks.includes(task))throw error('Task state changed; try again.',409);
+  const looksAt=task.checkOf&&state.tasks.find(t=>t.id===task.checkOf);if(looksAt&&running.has(looksAt.id))throw later('That change is being worked on now.');if(task.checkOf&&(!looksAt||looksAt.work?.state!=='review'))throw error('That change is no longer waiting for a look.',409);if(looksAt&&holding.has(looksAt.id))throw error('Another step on that change is still running.',409);
+  if(full()||inUse(task.id))throw later('Another agent was started just now.');if(from==='queued'&&task.go!==go)throw Object.assign(error('This task was taken out of the line.',409),{taken:true});if(running.has(task.id)||task.status!==from||!state.tasks.includes(task))throw error('Task state changed; try again.',409);
   const controller=new AbortController();
   running.set(task.id,newRun(task.id,{copy:looksAt?.id||null,controller}));
   delete task.go;task.status='running';task.answer='';task.finishedAt=null;
@@ -474,14 +477,14 @@ async function executeTask(task,project,exe,controller,resume){
 let filling=false,again=false;
 async function startWaiting(){
   if(filling){again=true;return;}filling=true;const passed=new Set();
-  try{do{again=false;
-    while(!full()){
+  try{do{again=false;passed.clear();
+    while(!full()&&!again){
       const first=(list,at)=>list.filter(x=>!passed.has(x.id)).sort((a,b)=>at(a)-at(b))[0];
       const chat=first((state.chats||[]).filter(c=>c.status==='queued'&&!chatBlocked(c)),c=>Date.parse(c.updatedAt));if(chat){await startChat(chat);continue;}
       if(!settings().next&&state.tasks.some(t=>t.go)){for(const t of state.tasks)delete t.go;await save().catch(()=>{});}
       const task=first(state.tasks.filter(t=>t.status==='answered'),t=>Date.parse(t.answeredAt))||first(state.tasks.filter(t=>t.status==='queued'&&t.go),t=>t.go);if(!task)break;
       const was=task.status;try{await startTask(task);}catch(e){
-        passed.add(task.id);if(e.later||task.status!==was)continue;
+        passed.add(task.id);if(e.later||e.taken||task.status!==was)continue;
         if(was==='answered'){task.status='waiting';append(task,'Could not continue: '+e.message+'\n');}else{delete task.go;task.status='failed';task.finishedAt=now();append(task,'Could not start: '+e.message+'\n');}await save().catch(()=>{});
       }
     }
@@ -524,7 +527,7 @@ async function startChat(chat){
       const {text,cards,dropped}=parseSteps(chat.role,chat.answer,state,place);
       say(chat,'agent',text||(cards.length?'Here is what I suggest.':'I have nothing to add.'),{...(cards.length?{cards}:{}),...(dropped?{dropped}:{})});chat.status='idle';
     }catch(e){chat.status=controller.signal.aborted?'idle':'failed';chat.error=controller.signal.aborted?'':e.message;if(controller.signal.aborted)say(chat,'note','You stopped this reply.');}
-    finally{running.delete(chat.id);if(chat.provider==='gemini')await rm(path.join(dataDir,'chat-room-gemini','added-files'),{recursive:true,force:true}).catch(()=>{});chat.log=chat.answer='';if(chat.provider==='codex')limits.codex.checkedAt=null;showBusy();await save().catch(e=>console.error('Failed to save chat',e));void startWaiting();}
+    finally{if(chat.provider==='gemini')await rm(path.join(dataDir,'chat-room-gemini','added-files'),{recursive:true,force:true}).catch(()=>{});running.delete(chat.id);chat.log=chat.answer='';if(chat.provider==='codex')limits.codex.checkedAt=null;showBusy();await save().catch(e=>console.error('Failed to save chat',e));void startWaiting();}
   })();
 }
 async function sendChat(chat){chat.status='queued';await startChat(chat);if(!running.has(chat.id))await save();}
@@ -793,8 +796,8 @@ const server=http.createServer(async(req,res)=>{
           return json(res,200,{ok:true});
         }
         if(b.confirm!==true)throw error('Confirm first.');if(['running','cancelling','answered','waiting'].includes(task.status))throw error('The agent is not done yet.',409);
-        if(what==='add'){need('review');if(b.head!==w.head)throw error('The change is different from the one you looked at. Look at it again first.',409);await withCopy(task,async git=>{need('review');await addChange(git,w,task.title);await closeWork(git,task,'added');task.status='completed';await save();});}
-        if(what==='undo'){need('added');const p=state.projects.find(p=>p.id===task.projectId);if(!p||path.relative(path.join(w.root,w.inside||''),p.path))throw error('This project uses another folder now, and this change is in '+w.root+'. Change the folder back first, then take it out.',409);await withCopy(task,async git=>{await takeBack(git,w);await git.at(w.root,['worktree','add',w.dir,w.branch],{timeout:600000});w.gitDir=(await git.at(w.dir,['rev-parse','--absolute-git-dir'])).out.trim();task.status='review';await save();});}
+        if(what==='add'){need('review');if(b.head!==w.head)throw error('The change is different from the one you looked at. Look at it again first.',409);await withCopy(task,git=>inTurn(w.root,async()=>{need('review');await addChange(git,w,task.title);await closeWork(git,task,'added');task.status='completed';await save();}));}
+        if(what==='undo'){need('added');const p=state.projects.find(p=>p.id===task.projectId);if(!p||path.relative(path.join(w.root,w.inside||''),p.path))throw error('This project uses another folder now, and this change is in '+w.root+'. Change the folder back first, then take it out.',409);await withCopy(task,git=>inTurn(w.root,async()=>{need('added');await takeBack(git,w);await git.at(w.root,['worktree','add',w.dir,w.branch],{timeout:600000});w.gitDir=(await git.at(w.dir,['rev-parse','--absolute-git-dir'])).out.trim();task.status='review';await save();}));}
         if(what==='discard'){need('open','review');await withCopy(task,async git=>{await closeWork(git,task,'discarded');task.status='cancelled';task.finishedAt=now();await save();});}
         if(what==='check'){
           need('review');const provider=oneOf(b.provider,['claude','codex']),wait=barred(provider,'check',task.projectId)||await holdBack(provider);if(wait)throw error(wait,409);const seen=await readChanges(await copyGit(),w);let text=seen.files.map(f=>'--- '+f.path+(f.added===null?' (not text)':'')+'\n'+f.diff).join('\n');const cut=text.length>60000||seen.more>0||seen.files.some(f=>f.cut);text=text.slice(0,60000);
