@@ -9,7 +9,7 @@ import {APP_SERVER} from './codex-app.mjs';
 import {claude} from './stand-in-claude.mjs';
 import {parseSteps} from '../staff.mjs';
 import {jobState,jobWait} from '../team.mjs';
-import {destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,acts,addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryOut} from '../changes.mjs';
+import {destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,acts,addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryCopy,tryOut} from '../changes.mjs';
 import {editArgs,reviewArgs} from '../claude.mjs';
 import {findCommand} from '../providers.mjs';
 const there=p=>access(p).then(()=>true,()=>false),gitExe=findCommand(['git']);
@@ -121,7 +121,10 @@ test('removed sequential work can be checked again without restoring the older c
   await removeFromVersion(git,p,b.t.id);await removeFromVersion(git,p,a.t.id);
   const old=b.w.head;
   Object.assign(b.w,{state:'review',inTest:false,check:{kind:'node',ok:true},autoReview:'c'});
-  await replayChange(git,p,b.w);
+  b.t.flow={state:'done',check:'claude',rounds:2,round:1,tests:'auto',steps:[{who:'Tests',ok:true}]};
+  await replayChange(git,p,b.t);
+  assert.equal(b.t.flow.state,'stopped');assert.match(b.t.flow.why,/new check/);
+  assert.deepEqual(b.t.flow.steps,[]);assert.equal(b.t.flow.check,'claude');
   assert.notEqual(b.w.head,old);assert.equal(b.w.check,undefined);assert.equal(b.w.autoReview,undefined);
   assert.equal(await b.add(),false);
   b.w.autoReview='c';assert.equal(await b.add(),true,b.w.autoReason);
@@ -129,11 +132,35 @@ test('removed sequential work can be checked again without restoring the older c
   assert.equal(g('show',p.testVersion.head+':old.txt'),'second');
   assert.equal(g('show','refs/blockdevstudio/replay/'+old+':player.gd'),'first');
 }));
+test('manual test output is removed before replay and the old test prompt is cleared',()=>withVersion(async({git,p,job})=>{
+  const a=await job('firstjob');await a.edit('old.txt','earlier\n');assert.equal(await a.add(),true);
+  const b=await job('laterjob'),output=path.join(b.w.dir,'generated.uid');
+  await b.edit('output.test.mjs',"import {writeFileSync} from 'node:fs';writeFileSync('generated.uid','test');writeFileSync('old.txt','changed');");
+  await writeFile(output,'existing');
+  await assert.rejects(tryCopy(git,b.w,'node',process.execPath),/unsaved/);
+  assert.equal(await readFile(output,'utf8'),'existing');await rm(output);
+  const result=await tryCopy(git,b.w,'node',process.execPath);assert.equal(result.ok,true,result.text);
+  assert.equal(await there(output),false);assert.equal(await readFile(path.join(b.w.dir,'old.txt'),'utf8'),'earlier\n');
+  await removeFromVersion(git,p,a.t.id);
+  b.t.flow={state:'ask',check:'claude',tests:'ask',rounds:2,checkId:'old',steps:[]};
+  await replayChange(git,p,b.t);
+  assert.equal(b.t.flow.state,'stopped');assert.equal(b.t.flow.checkId,undefined);
+  assert.deepEqual(b.w.names,['output.test.mjs']);
+}));
+test('parallel jobs identify conflicts inside the test version on addition and replay',()=>withVersion(async({git,p,job})=>{
+  const first=await job('firstjob');await first.edit('first.txt','one');assert.equal(await first.add(),true);
+  const a=await job('jobtwo'),b=await job('jobthree');
+  await a.edit('old.txt','a');await b.edit('old.txt','b');assert.equal(await a.add(),true);
+  const head=p.testVersion.head;
+  assert.equal(await b.add(),false);assert.match(b.w.autoReason,/another change in the test version.*old.txt/);
+  await assert.rejects(replayChange(git,p,b.t),/another change in the test version.*old.txt/);
+  assert.equal(p.testVersion.head,head);
+}));
 test('conflicting replay leaves the original task copy untouched',()=>withVersion(async({git,p,g,job})=>{
   const a=await job('firstjob');await a.edit('old.txt','first\n');assert.equal(await a.add(),true);
   const b=await job('laterjob');await b.edit('old.txt','second\n');const old=b.w.head;
   await removeFromVersion(git,p,a.t.id);
-  await assert.rejects(replayChange(git,p,b.w),/conflict.*old.txt/);
+  await assert.rejects(replayChange(git,p,b.t),/conflict.*old.txt/);
   assert.equal(b.w.head,old);assert.equal(await readFile(path.join(b.w.dir,'old.txt'),'utf8'),'second\n');
   assert.equal(g('status','--porcelain'),'');
 }));

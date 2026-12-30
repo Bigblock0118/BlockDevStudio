@@ -52,7 +52,7 @@ import {plan,undo} from './rollback.mjs';
 import {BEAT,QUIET,beat,boardPlace,loose,moveBoard,newId,overlaps,readBoard,readPrs,readTeam,saveCard,teamFile} from './board.mjs';
 import {createKeeper} from './keeper.mjs';
 import {draftPr,gameFile,ghApi,makeBranch,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
-import {addApproved,addChange,addToVersion,destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,dropBranch,dropCopy,EDIT_RULES,gitFor,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
+import {addApproved,addChange,addToVersion,destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,dropBranch,dropCopy,EDIT_RULES,gitFor,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryCopy} from './changes.mjs';
 import {createDispatch} from './dispatch.mjs';
 import {createGpu,unload} from './gpu.mjs';
 import {colleagueReply,colleagueRules,dropPosition,JOBS,onThisPc,setPosition,setRules,suggestTeam,teamFacts} from './team.mjs';
@@ -294,11 +294,12 @@ async function getBuilds(p,fresh=false){
 }
 // ---- What an agent asked to post on GitHub. It is posted with your GitHub sign-in, never by the agent.
 const localTest=task=>usesTestVersion(task,state.projects.find(p=>p.id===task.projectId));
+const localPostReason='GitHub posting is unavailable for local test version tasks, including comments and issues.';
 const postLevel=(task,kind)=>!localTest(task)&&canPost(task.provider,kind)?levelOf(state.settings?.agents,task.provider,kind):'never';
 const openPosts=t=>(t.posts||[]).filter(p=>p.state==='open').length;
 const sending=new Set();
 async function sendPost(task,p,person=false){
-  if(localTest(task))throw error('Local test work cannot be posted.',409);
+  if(localTest(task))throw error(localPostReason,409);
   if(sending.has(task.id))throw error('Something is being posted for this task right now.',409);
   sending.add(task.id);
   try{
@@ -834,7 +835,7 @@ async function flowTest(task){
 }
 function runTrial(task,kind,executable){
   const stop=new AbortController(),w=task.work,head=w.head,f=task.flow,mine=!!f&&['ask','test'].includes(f.state);if(mine){f.state='test';delete f.why;}trials.set(task.id,stop);let result=null;
-  void withCopy(task,async git=>{const r=await tryOut(kind,executable,workDir(task),{signal:stop.signal});if(mine&&task.status==='review')await resetCopy(git,w).catch(()=>{});if(w.head===head){w.check={...r,kind,at:now()};result=r;if(!mine)await considerAddition(git,task).catch(e=>append(task,e.message+'\n'));}}).catch(e=>{w.check={ok:false,kind,at:now(),why:'It could not run.',text:e.message};}).finally(async()=>{
+  void withCopy(task,async git=>{const r=await tryCopy(git,w,kind,executable,{signal:stop.signal});if(w.head===head){w.check={...r,kind,at:now()};result=r;if(!mine)await considerAddition(git,task).catch(e=>append(task,e.message+'\n'));}}).catch(e=>{w.check={ok:false,kind,at:now(),why:'It could not run.',text:e.message};}).finally(async()=>{
     trials.delete(task.id);
     try{if(mine&&goesOn(task)&&f.state==='test'){
       if(!result||stop.signal.aborted||result.why==='It could not start.'){stopFlow(task,stop.signal.aborted?'You stopped the tests.':'The tests could not run.');flowTell(task);}
@@ -1488,7 +1489,7 @@ const server=http.createServer(async(req,res)=>{
           await withCopy(task,git=>inTurn(w.root,async()=>{
             need('review');
             if(task.pull||moving(task)||task.status!=='review'||b.head!==w.head)throw error('Review the current change once its work has finished.',409);
-            await replayChange(git,state.projects.find(p=>p.id===task.projectId),w);
+            await replayChange(git,state.projects.find(p=>p.id===task.projectId),task);
             await save();
           }));
           return json(res,200,{ok:true});
@@ -1544,6 +1545,7 @@ const server=http.createServer(async(req,res)=>{
       const task=state.tasks.find(t=>t.id===posting[1]),p=task?.posts?.find(p=>p.id===posting[2]),b=await body(req);if(!p)throw error('That request was not found.',404);if(p.state!=='open')throw error('That was answered already.',409);
       if(b.do==='skip'){p.state='skipped';await save();return json(res,200,p);}
       if(b.do!=='post'||b.confirm!==true)throw error('Confirm first.');if(['running','cancelling','answered','waiting'].includes(task.status))throw error('The agent is not done yet.',409);
+      if(localTest(task))throw error(localPostReason,409);
       if(postLevel(task,p.kind)==='never')throw error('You switched this off for '+nameFor(task.provider)+'. Change it under Settings, Roles and permissions.',403);
       if(p.kind==='merge'&&b.head!==p.head)throw error('The pull request is different from the one that was looked over.',409);
       if(needsFiles(p.kind)&&b.head!==task.work?.head)throw error('The change is different from the one you looked at. Look at it again first.',409);
