@@ -50,25 +50,27 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - A full update from one installed version to the next through the button.
 - Making a brand new `playtest` branch from the app on the real GitHub.
 - Saving a build with the button on the page, and syncing it to a second computer.
+- Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
 - Opening Godot from the app, and making a real Meshy model.
 
 ## What agents cannot do from the app yet
 
-- Claude: run commands, or use skills, plugins, connectors, the web or subagents.
+- Codex: use the web, or ask for a yes in the middle of a task.
+- Copilot: use subagents.
 - Gemini and Copilot: change files or run commands.
 - Everyone: work at the same time as another agent, or get a picture with a message.
 
 ## Next
 
 1. Tasks for Grok Build, which includes Cursor's agent.
-2. Let an agent use add-ons that a person picked for a task, and let Claude run a project's tests.
-3. Several agents at once.
-4. Pictures in messages, and file changes for Gemini and Copilot.
-5. Make images, audio and video with connected tools, with the cost shown first.
-6. A shared task board, and handoffs from a co-developer in the building.
+2. Several agents at once.
+3. Pictures in messages, and file changes for Gemini and Copilot.
+4. Make images, audio and video with connected tools, with the cost shown first.
+5. A shared task board, and handoffs from a co-developer in the building.
 
 ## Traps
 
+- Claude Code runs a step without asking when a saved rule allows it. `abilities.mjs` adds its own ask rules on top and never loads a project's settings, because those can hold hooks.
 - One agent runs at a time, by design for now.
 - Page scripts and styles must be separate files: the content policy blocks inline ones.
 - GitHub answers 415 if a build artifact is downloaded with the header that release files need.

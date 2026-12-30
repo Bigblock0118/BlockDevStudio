@@ -66,12 +66,19 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 
 **Posting on GitHub.** An agent never gets GitHub access. It ends its answer with what it wants to post, and the app posts it with your GitHub CLI sign-in, or asks first. **Settings, Roles and permissions** has a choice for each agent and kind: never, ask me (the standard), or by itself. Kinds are its change on a branch of its own (`agents/...`), a pull request, its change merged into the shared test branch, a comment, and a new issue. Only agents that can change files have the first three. A change that touches files which run things or steer agents, holds something like a key, or is too long to check always waits for you. Mentions are switched off, and each text says which agent wrote it. Merging a pull request, pushing to the main branch, force-pushing and deleting are not possible from here.
 
-Claude tasks started here still run without plugins and connectors. They also do not load `CLAUDE.md` by themselves, so each task tells Claude to read `CLAUDE.md` and `AGENTS.md` first.
+**What Claude may do while it works.** Settings, Roles and permissions has a choice for each kind of step: never, ask me, or by itself. Ask me is the standard, except for subagents.
+- **Commands and tests**: only in a task that may change files, in its own copy. They run as you, without a sandbox. Commands that reach outside the copy, install something or are hard to undo always ask. That list catches the usual ones, not everything.
+- **The web**, **subagents**, and **your skills, plugins and connectors**. With the last one on, your own Claude Code setup loads, including its hooks. A project's own Claude Code settings never load. Each connector step asks at least once in a task.
+- A waiting step shows on the home page and in the building. Stopping the task counts as no. Permission rules you saved in Claude Code do not skip this.
+- Commands cannot use your GitHub sign-in, and GitHub connectors can only read. Posting goes through the choices above.
+- A task does not start with add-ons on if your Claude Code settings name a key or another provider.
+
+Claude tasks do not load a project's `CLAUDE.md` by themselves, so each task tells Claude to read `CLAUDE.md` and `AGENTS.md` first.
 
 ## Letting an agent change files
 Turn on **Let it change files** on the home page before you start a Claude or Codex task. It is off for every new task.
 - The agent works in its own copy (a Git worktree in the data folder). Your unsaved changes are not in that copy.
-- Claude gets file tools only, no terminal. Codex uses its `workspace-write` sandbox with network access off.
+- Claude can also run commands there, each with your yes unless you chose otherwise. Codex uses its `workspace-write` sandbox with network access off.
 - When it is done, look through each changed file. You can send it back with a note, have the other agent check it, try it, add it to your project, or throw it away.
 - **Add** merges exactly the version you looked at into your current branch on this computer. Conflicts are found before any file is touched. Nothing is pushed.
 - Trying it runs the changed code on your computer with your normal rights, outside any sandbox, so look through the changes first.

@@ -15,6 +15,7 @@ import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
 import {canPost,choices,held,may,pickUse,setControl,useArgs,useFor} from './controls.mjs';
 import {createPresence} from './presence.mjs';
 import {outsideAgents} from './outside.mjs';
+import {abilitiesFor,abilityRules} from './abilities.mjs';
 import {holdsKey,levelOf,needsFiles,parsePosts,post,postRules,POSTS} from './posting.mjs';
 import {readToolbox} from './toolbox.mjs';
 import {claudeSwitches,codexSwitches,flip} from './switches.mjs';
@@ -323,7 +324,7 @@ async function startTask(task){
   const looksAt=task.checkOf&&state.tasks.find(t=>t.id===task.checkOf);if(task.checkOf&&(!looksAt||looksAt.work?.state!=='review'))throw error('That change is no longer waiting for a look.',409);if(looksAt&&holding.has(looksAt.id))throw error('Another step on that change is still running.',409);
   if(active||task.status!==from||!state.tasks.includes(task))throw error('Task state changed; try again.',409);
   const controller=new AbortController();
-  active={id:task.id,copy:looksAt?.id||null,controller,activity:{kind:'think',detail:''},crew:new Map()};
+  active={id:task.id,copy:looksAt?.id||null,controller,activity:{kind:'think',detail:''},crew:new Map(),asks:[],agreed:new Set()};
   delete task.go;task.status='running';task.answer='';task.finishedAt=null;
   if(resume)append(task,'Continuing with your answer.\n');else{task.startedAt=now();task.log='';task.usageBefore=task.usage;}
   if(dropped)append(task,'The effort level '+dropped+' is not offered for this model, so the model’s own standard is used.\n');
@@ -336,6 +337,17 @@ async function startTask(task){
 }
 // Codex may write in its own copy only: no network, no temporary folders, no other folders from its settings.
 const CODEX_EDIT=['workspace-write','-c','sandbox_workspace_write.network_access=false','-c','sandbox_workspace_write.writable_roots=[]','-c','sandbox_workspace_write.exclude_tmpdir_env_var=true','-c','sandbox_workspace_write.exclude_slash_tmp=true'];
+// A step that waits for your yes. It is kept in memory: if the app closes, the agent stops and nothing was allowed.
+function askStep(task,step,signal){
+  if(step.again&&active?.id===task.id&&active.agreed.has(step.again))return Promise.resolve({ok:true});
+  return new Promise(resolve=>{
+    const run=active,a={id:randomUUID().slice(0,8),task:task.id,at:now(),what:step.what,text:step.text||'',note:step.note||'',always:!!step.always,again:step.again,
+      done:r=>{run.asks=run.asks.filter(x=>x!==a);append(task,(r.ok?'You allowed: ':'Not allowed: ')+step.what+'\n');resolve(r);}};
+    if(!run||run.id!==task.id||signal.aborted)return resolve({ok:false});
+    run.asks.push(a);signal.addEventListener('abort',()=>{if(run.asks.includes(a))a.done({ok:false});},{once:true});
+    tell({type:'waiting',id:task.id,title:NAMES[task.provider]+' wants to '+step.what,question:(step.text||task.title).slice(0,200)});
+  });
+}
 // Runs one turn of one agent. A chat brings its own words. A task uses the review rules.
 async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,prompt='',files=false,messages=null,notes='',edit=false}){
   const use=chat?useFor(control(task.provider)):task.ran||{}; // A task uses exactly what was checked and recorded when it started.
@@ -369,8 +381,9 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
     if((code!==0||failed)&&!controller.signal.aborted)throw Error(reason('Codex',why)||code!==0&&reason('Codex',noise)||'Codex stopped before it was done'+(code?' (code '+code+')':'')+'. The technical log may say why.');
     if(!task.answer&&!controller.signal.aborted)throw Error('Codex finished without a response. Check its sign-in and the events above.');
   } else if(task.provider==='claude'){
+    const able=chat||task.checkOf?null:abilitiesFor(state.settings?.agents,'claude',{edit});if(able&&!resume)notes=abilityRules(able,edit)+'\n\n'+notes;
     await runClaudeReview(exe,cwd,chat?prompt:resume?replyPrompt(task.ask.question,task.reply):notes+task.prompt,controller.signal,{
-      ...(chat?{intro:'',files}:{}),...(edit?{edit:EDIT_RULES}:{}),extra:[...useArgs('claude',use),...(edit?[]:dirs.map(d=>'--add-dir='+d))], // Never while it may edit: an added folder could then be changed.
+      ...(chat?{intro:'',files}:{}),...(edit?{edit:EDIT_RULES}:{}),...(able?{able,roots:edit?[]:dirs,approve:step=>askStep(task,step,controller.signal)}:{}),extra:[...useArgs('claude',use),...(edit?[]:dirs.map(d=>'--add-dir='+d))], // Never while it may edit: an added folder could then be changed.
       resume:resume?task.session:null,session:id=>{task.session=id;},
       progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u),crew:(id,change)=>setCrew(task,id,change),limit:noteClaudeLimit
@@ -525,7 +538,7 @@ async function undoStep(chat,card){
   else throw error('This step cannot be undone here.',409);
   delete card.undo;return 'Put back.';
 }
-const staticRoutes={'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
+const staticRoutes={'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/steps.js':['steps.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('X-Frame-Options','DENY');
@@ -551,7 +564,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&!route.startsWith('/api/')&&String(req.headers.accept||'').includes('text/html')){res.writeHead(404,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});return res.end(await readFile(path.join(base,'public','missing.html')));}
     if(req.method==='GET'&&route==='/api/bootstrap')return json(res,200,{token,state,active:active?.id||null});
     if(!route.startsWith('/api/')||req.headers['x-forge-token']!==token)throw error('Unauthorized',403);
-    if(req.method==='GET'&&route==='/api/state')return json(res,200,{state,active:active?.id||null,activity:active?.activity||null,crew:active?[...active.crew.values()]:[]});
+    if(req.method==='GET'&&route==='/api/state')return json(res,200,{state,active:active?.id||null,activity:active?.activity||null,crew:active?[...active.crew.values()]:[],asks:(active?.asks||[]).map(({done,...a})=>a)});
     if(req.method==='GET'&&route==='/api/limits')return json(res,200,await getLimits());
     if(req.method==='GET'&&route==='/api/presence')return json(res,200,presence.read());
     if(req.method==='GET'&&route==='/api/outside')return json(res,200,await getOutside());
@@ -767,6 +780,12 @@ const server=http.createServer(async(req,res)=>{
         }
         return json(res,200,{ok:true});
       }
+    }
+    const allowing=req.method==='POST'&&route.match(/^\/api\/tasks\/([\w-]+)\/allow$/);
+    if(allowing){
+      const b=await body(req),a=active?.id===allowing[1]?active.asks.find(a=>a.id===b.ask):null;if(!a)throw error('That step is no longer waiting.',409);oneOf(b.do,['once','task','no']);
+      if(b.do==='task'&&a.again){active.agreed.add(a.again);for(const x of active.asks.filter(x=>x!==a&&x.again===a.again))x.done({ok:true});}
+      a.done({ok:b.do!=='no',note:b.do==='no'&&typeof b.note==='string'?b.note.trim().slice(0,1000):''});return json(res,200,{ok:true});
     }
     const posting=req.method==='POST'&&route.match(/^\/api\/tasks\/([\w-]+)\/posts\/([\w-]+)$/);
     if(posting){
