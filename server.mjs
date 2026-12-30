@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import {runClaudeReview} from './claude.mjs';
 import {killTree} from './processes.mjs';
 import {claudeWindow,readCodexLimits} from './limits.mjs';
+import {readToolbox} from './toolbox.mjs';
 import {acquireLock,replaceFile} from './storage.mjs';
 import { detect, findCommand, nativeExecutable, getModels, OLLAMA, resolveCodexLaunch,findProviderExecutable,providers } from './providers.mjs';
 const exec=promisify(execFile);
@@ -94,6 +95,13 @@ function noteClaudeLimit(info){
   const w=claudeWindow(info);if(!w)return;
   limits.claude={windows:[...limits.claude.windows.filter(x=>x.id!==w.id),w],checkedAt:now(),message:''};
 }
+let toolbox=null;
+// Reading a month of sessions takes a moment, so share one scan for a minute.
+function getToolbox(){
+  const key=JSON.stringify(state.projects.map(p=>[p.name,p.path]));
+  if(!toolbox||toolbox.key!==key||Date.now()-toolbox.at>60e3){const scan={key,at:Date.now(),result:readToolbox(state.projects)};scan.result.catch(()=>{if(toolbox===scan)toolbox=null;});toolbox=scan;}
+  return toolbox.result;
+}
 async function getLimits(){
   if(!limits.codex.checkedAt||Date.now()-Date.parse(limits.codex.checkedAt)>5*60e3){
     codexCheck||=readCodexLimits().then(windows=>({windows,message:windows.length?'':'Codex reported no limits for this account.'}),e=>({windows:[],message:e.message})).then(r=>{limits.codex={...r,checkedAt:now()};codexCheck=null;});
@@ -175,7 +183,7 @@ async function executeTask(task,project,exe,controller){
   }catch(e){task.status=controller.signal.aborted?'cancelled':'failed';append(task,e.message+'\n');}
   finally{task.finishedAt=now();active=null;await save().catch(e=>console.error('Failed to save task',e));}
 }
-const staticRoutes={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
+const staticRoutes={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('X-Frame-Options','DENY');
@@ -191,6 +199,7 @@ const server=http.createServer(async(req,res)=>{
     if(!route.startsWith('/api/')||req.headers['x-forge-token']!==token)throw error('Unauthorized',403);
     if(req.method==='GET'&&route==='/api/state')return json(res,200,{state,active:active?.id||null,activity:active?.activity||null,crew:active?[...active.crew.values()]:[]});
     if(req.method==='GET'&&route==='/api/limits')return json(res,200,await getLimits());
+    if(req.method==='GET'&&route==='/api/toolbox')return json(res,200,await getToolbox());
     if(req.method==='GET'&&route==='/api/providers')return json(res,200,await detect());
     if(req.method==='GET'&&route==='/api/project-status'){const p=state.projects.find(p=>p.id===url.searchParams.get('id'));if(!p)throw error('Project not found',404);return json(res,200,await gitInfo(p.path));}
     if(req.method==='POST'&&route==='/api/projects'){

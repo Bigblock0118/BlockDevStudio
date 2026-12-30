@@ -41,6 +41,12 @@ Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is 
 
 One task runs at a time, so for now at most one main agent is working. Current activity is kept in memory only.
 
+## Toolbox page
+
+Open **Toolbox** in the sidebar, or http://127.0.0.1:4317/toolbox. It lists the plugins, skills, connectors, hooks and custom agents installed for Claude Code and Codex, for all projects or for one registered project, and counts where each was used in the last 30 days.
+
+It reads the settings folders `.claude` and `.codex` in your home folder and in registered projects, plus the sessions both tools save on this computer. Only names, counts, folders and times are kept, in memory; commands, inputs, results, addresses and conversation text are not. Codex does not record skill use, so those counts are estimates. Claude account connectors appear only after a session on this computer has loaded them.
+
 ## Not implemented yet
 
 Separate Claude/Ollama execution, Antigravity, GitHub Copilot, Cursor and Grok execution adapters; approval prompts beyond the initial task launch; Git worktree creation, PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.

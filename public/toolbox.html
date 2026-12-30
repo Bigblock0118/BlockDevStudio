@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Toolbox</title>
+<meta name="claude:search" content="An inventory of the plugins, skills, connectors, hooks and custom agents installed for AI coding agents, with where each one is available and how often each project used it. Search it, filter by type, or switch between a view by tool and a view by project.">
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="live.css"><link rel="stylesheet" href="toolbox.css"></head>
+<body><header><div><h1>Toolbox</h1><p id="summary" role="status">Looking through your add-ons.</p></div><a id="back" href="/">Back to dashboard</a></header>
+<p id="sample" hidden></p>
+<section id="controls"><input id="find" type="search" placeholder="Find an add-on or project" aria-label="Find an add-on or project">
+<div class="switch" role="group" aria-label="View"><button id="by-tool" aria-pressed="true">By tool</button><button id="by-place" aria-pressed="false">By project</button></div>
+<div class="switch" id="kinds" role="group" aria-label="Type"></div></section>
+<main id="list"></main>
+<section><p class="note" id="about"></p></section>
+<script src="toolbox.js"></script></body></html>
