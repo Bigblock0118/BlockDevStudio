@@ -18,7 +18,7 @@ function form(label,text,go){const f=el('form','say'),i=el('input'),b=el('button
 const own=(title,text,...links)=>{const o=el('div','own'),d=el('div','do');d.append(...links);o.append(el('h3','',title),el('p','lead',text),d);return o;};
 function ask(i,g){
   const lines=[g.reviews?'reviews: '+g.reviews.says+(g.reviews.total?', '+g.reviews.percent+'% good of '+number(g.reviews.total):''):'',g.players!==null?number(g.players)+' playing on '+day(g.at):'',g.price?'price: '+g.price:'',g.kinds.length?'kinds: '+g.kinds.join(', '):''].filter(Boolean).join('; ');
-  try{sessionStorage.setItem('draft',JSON.stringify({text:'Compare our game with '+i.name+' on Steam ('+i.url+').'+(lines?' Steam says: '+lines+'.':'')+(i.note?'\n\nMy note about it: '+i.note:'')+'\n\nLook at what our game does now, then tell me what we could learn from this one: what players of this kind of game expect, where ours is different, and three things worth trying, smallest first. Do not change anything.',edit:false,...(projectName(i.projectId)?{project:projectName(i.projectId)}:{})}));}catch{}location.href='/';
+  try{sessionStorage.setItem('draft',JSON.stringify({text:'Compare our game with '+i.name+' on Steam ('+i.url+').'+(lines?' Steam says: '+lines+'.':'')+(i.note?'\n\nMy note about it: '+i.note:'')+'\n\nLook at what our game does now, then tell me what we could learn from this one: what players of this kind of game expect, where ours is different, and three things worth trying, smallest first. Do not change anything.',edit:false,...(projectName(i.projectId)?{project:projectName(i.projectId)}:{})}));}catch{}goTo('/');
 }
 // The part every kept thing has: your note, its project, and taking it off the list.
 function kept(i,extra=[]){

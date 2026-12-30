@@ -126,6 +126,8 @@ $('project').onchange=()=>{needs='';store('project',$('project').value);picks();
 $('clear').onclick=async()=>{for(const t of [...failed])if(!await act(t,'dismiss'))break;};$('more').onclick=()=>{many+=20;render();};$('d-close').onclick=()=>$('detail').close();$('detail').onclose=()=>{opened='';};$('detail').onclick=e=>{if(e.target===$('detail'))$('detail').close();};
 (async()=>{
   let lost=false;const poll=async()=>{try{await load();if(lost){lost=false;say('');}}catch{lost=true;say('BlockDevStudio is not responding. Check that it is still running.');}setTimeout(poll,1500);};await poll();draft();const direct=()=>{const id=location.hash.slice(1);if(state.tasks.some(t=>t.id===id))open(id);};direct();addEventListener('hashchange',direct);
+  // Shown again on top of the building: a request may have been filled in, or a project picked, in the meantime.
+  addEventListener('panelshow',()=>{const p=saved('project');if(!$('prompt').value&&[...$('project').options].some(o=>o.value===p)){$('project').value=p;picks();}draft();});
   const every=(fn,ms)=>{const go=async()=>{try{await fn();}catch{}setTimeout(go,ms);};go();};
   every(async()=>{agents=await api('/api/task-agents');const e=$('edit').checked;picks();$('edit').checked=e;},60e3);every(status,30e3);every(async()=>{limits=await api('/api/limits');plans();},60e3);
 })();

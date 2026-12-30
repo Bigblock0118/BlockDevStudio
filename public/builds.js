@@ -107,6 +107,6 @@ $('again').onclick=async()=>{say('');$('again').disabled=true;await load(true);$
   else{let token='';api=async(url,b)=>{if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;const res=await fetch(url,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,...(b?{'Content-Type':'application/json'}:{})},body:b?JSON.stringify(b):undefined}),d=await res.json();if(!res.ok)throw Error(d.error||'That did not work.');return d;};}
   try{projects=(await api('/api/state')).state.projects;}catch{say('BlockDevStudio is not responding. Check that it is still running.');return;}
   if(!projects.length){$('again').hidden=true;$('status').textContent='Add a project in Settings first.';return;}
-  await pick(projects.find(p=>p.id===location.hash.slice(1))||projects[0]);if(new URLSearchParams(location.search).has('edit'))$('edit').click();setInterval(()=>{if(!document.hidden&&!$('pr').open&&!$('undo').open)load();},60e3);
+  await pick(projects.find(p=>p.id===location.hash.slice(1))||projects[0]);addEventListener('hashchange',()=>{const p=projects.find(p=>p.id===location.hash.slice(1));if(p&&p!==project)void pick(p);});if(new URLSearchParams(location.search).has('edit'))$('edit').click();setInterval(()=>{if(!document.hidden&&!$('pr').open&&!$('undo').open)load();},60e3);
 })();
 }
