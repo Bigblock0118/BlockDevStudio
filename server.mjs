@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { readFile, writeFile, mkdir, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { unlinkSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
@@ -44,7 +44,7 @@ import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,list as changedFiles,ope
 import {canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
 import {agentStates,findProjects,LOOKS,openTerminal,setCharacter,setLabel,setRooms} from './setup.mjs';
 import {findConnectors,freeSpace,marketPlugins,pulling,startPull,stopPull} from './finds.mjs';
-import {acquireLock,replaceFile} from './storage.mjs';
+import {acquireLock,releaseLock,replaceFile} from './storage.mjs';
 import { detect, findCommand, nativeExecutable, getModels, OLLAMA, resolveCodexLaunch,findProviderExecutable,providers } from './providers.mjs';
 const exec=promisify(execFile);
 const base=path.dirname(fileURLToPath(import.meta.url));
@@ -81,7 +81,7 @@ async function initialize() {
   await sweep(filesDir,JSON.stringify(state));
   await save();
 }
-process.on('exit',()=>{if(ownsLock){try{unlinkSync(lockFile);}catch(e){if(e.code!=='ENOENT')console.error('Could not clear instance lock:',e.message);}}});
+process.on('exit',()=>{if(ownsLock){try{releaseLock(lockFile,port);}catch(e){console.error('Could not clear instance lock:',e.message);}}});
 const now=()=>new Date().toISOString();
 function error(message,status=400){return Object.assign(new Error(message),{status});}
 function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
