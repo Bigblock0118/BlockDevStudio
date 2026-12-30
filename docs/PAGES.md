@@ -89,7 +89,7 @@ For the rest:
 - **Codex** keeps its own sandbox: commands can write only in its copy and have no internet. *By itself* is its standard for commands, and it asks you before one leaves the sandbox. With *Ask me* it asks before every command that does more than look. It cannot ask before each web search, so its web access starts as *Never*, and *Ask at the start* asks once per task.
 - **Copilot** asks before each command and each web page. Commands run as you, without a sandbox. It opens pages but has no search. Its subagents are asked about once, at the start.
 - **Gemini** works this way only in a task that may change files, with its own sandbox on. A task that only reads stays as it was, without commands, web or subagents. This has not been run with the real program yet.
-- **Grok** asks before each command. Commands run as you, without a sandbox. It cannot ask before each web search, so its web access starts as *Never*, and *Ask at the start* asks once per task. This has not been run with a real account or on Windows yet.
+- **Grok** asks before each command. Commands run as you, without a sandbox. It cannot ask before each web search, so its web access starts as *Never*, and *Ask at the start* asks once per task.
 - If steps are already allowed for good in the agent's own program, they would run without asking here. The app shows them to you before a task that changes files starts. Codex's rules also count in its read-only tasks, where they are not shown.
 - Copilot and Gemini do not change files in a project that brings its own hooks for them, because a hook can answer in your place.
 - Copilot needs its own sign-in (`copilot login`). A sign-in that comes only from the GitHub CLI does not count, since agents get no access to that.
@@ -103,6 +103,7 @@ Cursor's command line agent is now part of Grok Build. Sign in with either accou
 - By itself, Grok reads files and runs simple commands without asking. The app gives it a small hook, kept in its data folder, that makes it ask before every step. The app then allows the step, refuses it, or shows it to you. If a step was done without a question, Grok is stopped and the task fails.
 - A task that only reads gets a temporary copy of your last saved version. A task that changes files gets its own copy, like the other agents. A check of another agent's change, and a chat about a project, look at the files where they are.
 - A step that needs your yes is refused in a chat, because chats have no place to ask.
+- Connectors of your Grok account, such as GitHub, stay shut in the app.
 - It does not work in a project that has its own hooks in `.grok/hooks`.
 - Pictures and videos made with Grok in Studio follow the same limit and stop point.
 - It uses Grok's own models only. Models of other companies can be billed on top of the plan, so they are refused.

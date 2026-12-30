@@ -39,7 +39,10 @@ export function stepsOf(call,{id='',connectors=[],first=''}={}){
   const tool=call?._meta?.['x.ai/tool'];
   if(id==='grok'){ // It names its steps more exactly than the protocol does. A step passes as its own only by what the program says, never by the model's words.
     if(['plan','background_task_action'].includes(tool?.kind))return [['Own',{}]]; // Its own list, and commands it started itself.
-    if(tool?.kind==='list'||raw.variant==='ListDir')return [['Read',{file_path:place(word(raw,'target_directory')||'.')}]];
+    if(tool?.name==='search_tool')return [['Own',{}]]; // Looks up which tools there are. Using one is a step of its own.
+    if(tool?.name==='spawn_subagent')return [['Agent',{description:word(raw,'description')||title}]];
+    // This can be a pattern. One that could lead out of its folder in a way a path does not show is not read, so it is refused.
+    if(tool?.kind==='list'||raw.variant==='ListDir'){const dir=word(raw,'target_directory')||'.';return /[*?[{(!].*\.\.|[{(][^})]*[\\/~:]/.test(dir)?[]:[['Read',{file_path:place(dir)}]];}
     if(call.kind==='search'&&typeof raw.pattern==='string')return [['Read',{file_path:place(word(raw,'path')||'.')}]];
   }
   if(id==='copilot'&&call?.kind==='other'){
@@ -110,7 +113,10 @@ export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,c
   const permission=async p=>{
     const call=join(calls.get(p.toolCall?.toolCallId),p.toolCall||{}),pick=k=>(p.options||[]).find(o=>o.kind===k)?.optionId;
     if(!live||broken)return {outcome:{outcome:'cancelled'}}; // Stopping takes a moment on Windows, and no more questions may come up meanwhile.
-    const verdict=signal.aborted?{ok:false}:await decide(read(call).map(([n,i])=>n==='Own'?{yes:true}:weigh(n,i,{able,cwd,edit,roots})),approve).catch(()=>({ok:false,why:''}));
+    // Grok Build 2 asks about a search for files as if it read a folder, and leaves the pattern out. The step itself said it, so both count.
+    const was=calls.get(call.toolCallId),listing=grok&&was?.rawInput?.variant==='ListDir'&&call.rawInput?.variant==='ReadFile',found=listing?read(was):[];
+    const steps=listing?found.length?[...(call.rawInput.target_file===''?[]:read(call)),...found]:[]:read(call);
+    const verdict=signal.aborted?{ok:false}:await decide(steps.map(([n,i])=>n==='Own'?{yes:true}:weigh(n,i,{able,cwd,edit,roots})),approve).catch(()=>({ok:false,why:''}));
     if(signal.aborted)return {outcome:{outcome:'cancelled'}};
     if(verdict.why)progress('Refused: '+(titleOf(call)||'a step').replace(/\s+/g,' ').slice(0,200)+'. '+verdict.why+'\n');
     // Only ever for this one step. "Always" would be saved in the agent's own program.
@@ -129,7 +135,7 @@ export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,c
     if(resume&&!can.loadSession)throw Error('This '+name+' version cannot carry on a conversation. Update it, or start the task again.');
     if(hello._meta?.defaultAuthMethodId==='xai.api_key')throw Error('Grok Build is signed in with a key, which can cost money per use. Sign in with your Grok or Cursor account instead.');
     // A version that cannot take the hook refuses to start here, so nothing runs without your yes.
-    const place={cwd,mcpServers:[],...(grok?{_meta:{pluginDirs:[kitted.plugin],agentProfile:kitted.agent}}:{})},made=resume?await line.ask('session/load',{sessionId:resume,...place}):await line.ask('session/new',place).catch(e=>{throw grok&&e.code!==undefined&&e.code!==-32000&&!reason(name,e.message)?Error('Grok Build did not accept the way this app asks you first, so nothing was started. Update Grok Build, then try again.'):e;});me=resume||made.sessionId;
+    const place={cwd,mcpServers:[],...(grok?{_meta:{pluginDirs:[kitted.plugin]}}:{})},made=resume?await line.ask('session/load',{sessionId:resume,...place}):await line.ask('session/new',place).catch(e=>{throw grok&&e.code!==undefined&&e.code!==-32000&&!reason(name,e.message)?Error('Grok Build did not accept the way this app asks you first, so nothing was started. Update Grok Build, then try again.'):e;});me=resume||made.sessionId;
     if(!isSession(me))progress('This conversation has no name the app can keep, so it cannot be carried on later.\n');else session(me);
     const options=Array.isArray(made.configOptions)?made.configOptions:[],free=options.find(o=>o.id==='allow_all');
     if(free&&free.currentValue!=='off'&&free.currentValue!==false)await line.ask('session/set_config_option',{sessionId:me,configId:'allow_all',value:'off'});
