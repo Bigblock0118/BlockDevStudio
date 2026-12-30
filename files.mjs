@@ -17,6 +17,7 @@ const extension=n=>path.extname(n).slice(1).toLowerCase();
 export const isPicture=f=>!!PICTURES[extension(f.name)];
 // Saves one upload in a waiting place. It joins a task or chat when that is made.
 export async function receive(root,req,name){
+  await clearOld(root);
   const id=randomUUID(),dir=path.join(root,'new-'+id),clean=fileName(name);if(Number(req.headers['content-length'])>MAX_FILE)throw fail('That file is over 25 MB.',413);
   await mkdir(dir,{recursive:true});let size=0;
   try{await pipeline(req,async function*(s){for await(const c of s){size+=c.length;if(size>MAX_FILE)throw fail('That file is over 25 MB.',413);yield c;}},createWriteStream(path.join(dir,clean),{flags:'wx'}));if(!size)throw fail('That file is empty.');}
@@ -37,6 +38,8 @@ export async function shownPicture(root,owner,name){
   if(!ID.test(String(owner).replace(/^new-/,''))||fileName(name)!==name||!isPicture({name}))return null;
   const file=path.join(root,owner,name),s=await lstat(file).catch(()=>null);return s?.isFile()?{file,size:s.size,mime:PICTURES[extension(name)]}:null;
 }
+// Files that were added but never sent are cleared after a day, whenever another one comes in.
+export async function clearOld(root,before=Date.now()-24*3600e3){for(const n of await readdir(root).catch(()=>[]))if(n.startsWith('new-')&&ID.test(n.slice(4))&&(await stat(path.join(root,n)).catch(()=>null))?.mtimeMs<before)await rm(path.join(root,n),{recursive:true,force:true}).catch(()=>{});}
 // At start: anything that no task or chat still names.
 export async function sweep(root,known){for(const n of await readdir(root).catch(()=>[]))if(!known.includes(n))await rm(path.join(root,n),{recursive:true,force:true}).catch(()=>{});}
 // Pictures saved from the web often have the wrong ending, and Claude refuses one whose type does not match.

@@ -2,15 +2,21 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
 import {existsSync,readdirSync} from 'node:fs';
-import {mkdir,mkdtemp,realpath,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,realpath,rm,utimes,writeFile} from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {fileName} from '../files.mjs';
+import {clearOld,fileName} from '../files.mjs';
 
 test('an uploaded name can never leave its folder or trip Windows',()=>{
   for(const [from,to] of [['../../etc/passwd','passwd'],['C:\\x\\shot 1.PNG','shot 1.PNG'],['con.txt','file-con.txt'],['COM¹.txt','file-COM¹.txt'],['conin$.txt','file-conin$.txt'],['.env','env'],['a\u202egnp.exe','agnp.exe'],['--flag.png','flag.png'],['a`b\n.md','ab.md'],['','file'],['...','file']])assert.equal(fileName(from),to,from);
   assert.ok(fileName('x'.repeat(300)+'.png').length<100);
+});
+test('files that were added but never sent go after a day, and nothing else does',async()=>{
+  const root=await mkdtemp(path.join(os.tmpdir(),'forge-old-')),id=n=>'00000000-0000-4000-8000-00000000000'+n,old=new Date(Date.now()-25*3600e3);
+  try{for(const [n,late] of [['new-'+id(1),true],['new-'+id(2),false],[id(3),true]]){await mkdir(path.join(root,n));await writeFile(path.join(root,n,'a.txt'),'x');if(late)await utimes(path.join(root,n),old,old);}
+    await clearOld(root);assert.deepEqual(readdirSync(root).sort(),[id(3),'new-'+id(2)]);
+  }finally{await rm(root,{recursive:true,force:true});}
 });
 test('added files reach each agent in a form it can use, and go away with the task',{skip:process.platform==='win32'},async()=>{
   const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-files-'))),bin=path.join(tmp,'bin'),dir=path.join(tmp,'game'),data=path.join(tmp,'data');let child;
