@@ -12,8 +12,8 @@ export const providers = [
   { id:'copilot', name:'GitHub Copilot', command:'copilot', mode:'Read-only review adapter', description:'Use an eligible Copilot account, subject to organization CLI policy.', runnable:true,
     setup:{install:'winget install GitHub.Copilot',verify:'copilot --version',signIn:'Run copilot and enter /login if required. Use your existing GitHub account.',docs:'https://docs.github.com/en/copilot/get-started/cli-quickstart'} },
   { id:'ollama', name:'Ollama', mode:'Local chat', description:'Prompt-only chat with locally listed models; no repository tools.', runnable:true },
-  { id:'cursor', name:'Cursor Agent', command:'cursor-agent', mode:'Adapter pending', description:'Cursor subscription and available models.', runnable:false },
-  { id:'grok', name:'Grok Build', command:'grok', mode:'Adapter pending', description:'CLI detection only; mobile session sync is not implemented.', runnable:false }
+  { id:'grok', name:'Grok Build · Cursor', command:'grok', mode:'Adapter pending', description:'Cursor’s command line agent is now part of Grok Build. Uses your Grok or Cursor plan.', runnable:false,
+    setup:{install:'Use the official Windows installer from the Grok Build guide.',verify:'grok --version',signIn:'Run grok login and use your Grok or Cursor account.',docs:'https://docs.grok.com/build/overview'} }
 ];
 export function findCommand(names, env=process.env, win=process.platform==='win32') {
   const suffixes=win?['.exe','.com','.cmd','.bat']:[''];
@@ -39,8 +39,7 @@ export async function getModels() {
   const data=await res.json();
   return (data.models||[]).filter(m=>typeof m.name==='string'&&!/cloud|remote/i.test(m.name)&&!m.remote_host&&!m.remote_model).map(m=>({name:m.name,size:m.size}));
 }
-// The generic "agent" executable can belong to Grok Build or another application.
-// Do not classify an ambiguous binary as Cursor.
+// Grok Build is found only by its own name. The generic "agent" executable can belong to another application.
 export function findProviderExecutable(provider, env=process.env, win=process.platform==='win32') {
   if(!provider.command)return null;
   if(win){
@@ -48,7 +47,8 @@ export function findProviderExecutable(provider, env=process.env, win=process.pl
       claude:[env.USERPROFILE,'.local','bin','claude.exe'],
       gemini:[env.LOCALAPPDATA,'agy','bin','agy.exe'],
       copilot:[env.LOCALAPPDATA,'GitHubCopilotCLI','copilot.exe'],
-      codex:[env.LOCALAPPDATA,'Programs','OpenAI','Codex','bin','codex.exe']
+      codex:[env.LOCALAPPDATA,'Programs','OpenAI','Codex','bin','codex.exe'],
+      grok:[env.USERPROFILE,'.grok','bin','grok.exe']
     }[provider.id];
     // Prefer these fixed, per-user installation locations over shims on PATH.
     if(known?.[0]&&path.isAbsolute(known[0])){

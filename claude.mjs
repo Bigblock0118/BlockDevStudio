@@ -43,8 +43,8 @@ export async function checkClaudeSubscription(executable,cwd,env=process.env,sig
   if(!subscriptionStatus(status))throw Error('Claude did not report a first-party subscription login. No model request was started.');
 }
 
-export async function runClaudeReview(executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},crew=()=>{},limit=()=>{},session=()=>{},resume=null,intro=null,files=true,edit=null},env=process.env) {
-  const flags=edit?editArgs:files?reviewArgs:chatArgs,args=resume?resumeArgs(resume,flags):flags;
+export async function runClaudeReview(executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},crew=()=>{},limit=()=>{},session=()=>{},resume=null,intro=null,files=true,edit=null,extra=[]},env=process.env) {
+  const flags=[...(edit?editArgs:files?reviewArgs:chatArgs),...extra],args=resume?resumeArgs(resume,flags):flags;
   await checkClaudeSubscription(executable,cwd,env,signal);
   if(signal.aborted)return;
   progress('Claude reported a first-party subscription login. Starting '+(edit?'work in its own copy':intro===null?'plan-mode review':'the conversation')+'.\n');

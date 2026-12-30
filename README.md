@@ -37,7 +37,9 @@ Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local
 ## What is working
 
 - Register multiple local folders and inspect Git branch / working-tree status.
-- Detect Codex, Claude, Antigravity, GitHub Copilot, Cursor and Grok executables on PATH. Detection is not authentication verification. The generic agent executable is intentionally not treated as Cursor because Grok Build also uses that name; Cursor discovery requires cursor-agent on PATH.
+- Detect Codex, Claude, Antigravity, GitHub Copilot and Grok Build executables. Detection is not authentication verification. Cursor's command line agent is now part of Grok Build, so one card covers both; it can be installed and signed in from Settings but cannot take tasks yet. The generic agent executable is not treated as Grok Build.
+- Choose a model, an effort and a stop point for each agent, switch it off, and set its roles, permissions and projects under Settings. The server enforces them, not only the page.
+- Chat with Claude, Codex, Gemini, Copilot or a local model. In a chat Copilot gets no tools, and Gemini works in an empty folder of its own and cannot be pointed at a project.
 - Discover locally listed Ollama models at 127.0.0.1:11434; cloud/remote-looking model names are excluded. Local Ollama chat uses 32K context and does not read files or call tools.
 - Launch an explicit Codex read-only audit with no automatic approval, stream its execution-event summary, and store assistant output.
 - Launch Claude Code plan-mode reviews with a first-party subscription preflight, read-only tool allowlist, and structured result. No raw auth or stderr data is retained.
@@ -146,7 +148,7 @@ It reads the settings folders `.claude` and `.codex` in your home folder and in 
 
 ## Not implemented yet
 
-Cursor and Grok execution adapters; approval prompts beyond the initial task launch; PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
+A Grok Build (with Cursor) execution adapter; approval prompts beyond the initial task launch; PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
 
 ## Claude review limitations
 

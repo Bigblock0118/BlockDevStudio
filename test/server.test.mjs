@@ -186,18 +186,12 @@ test('Ollama discovery and stream completion via mock local endpoint', async t=>
   }finally{child.kill();await new Promise(r=>child.once('close',r));await new Promise(r=>mock.close(r));await rm(tmp,{recursive:true,force:true});}
 });
 
-test('generic agent binary is not reported as Cursor',async()=>{
+test('Grok Build is found by its own name, never by the generic agent name',async()=>{
   const dir=await mkdtemp(path.join(os.tmpdir(),'forge-provider-'));
   try{
-    const ext=process.platform==='win32'?'.exe':'';
-    const env={PATH:dir};
-    const cursor=providers.find(p=>p.id==='cursor'),grok=providers.find(p=>p.id==='grok');
-    await writeFile(path.join(dir,'agent'+ext),'mock',{mode:0o755});
-    await writeFile(path.join(dir,'grok'+ext),'mock',{mode:0o755});
-    assert.equal(findProviderExecutable(cursor,env),null);
-    assert.equal(findProviderExecutable(grok,env),path.join(dir,'grok'+ext));
-    await writeFile(path.join(dir,'cursor-agent'+ext),'mock',{mode:0o755});
-    assert.equal(findProviderExecutable(cursor,env),path.join(dir,'cursor-agent'+ext));
+    const ext=process.platform==='win32'?'.exe':'',env={PATH:dir},grok=providers.find(p=>p.id==='grok');assert.ok(!providers.some(p=>p.id==='cursor'));
+    await writeFile(path.join(dir,'agent'+ext),'mock',{mode:0o755});assert.equal(findProviderExecutable(grok,env),null);
+    await writeFile(path.join(dir,'grok'+ext),'mock',{mode:0o755});assert.equal(findProviderExecutable(grok,env),path.join(dir,'grok'+ext));
   }finally{await rm(dir,{recursive:true,force:true});}
 });
 async function freePort(){

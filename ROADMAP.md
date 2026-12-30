@@ -20,8 +20,10 @@
 - [ ] Implement separate Claude/Ollama profiles, honoring managed settings.
 - [x] Prioritize setup guidance and CLI detection for Claude Code, Codex, Antigravity and GitHub Copilot.
 - [x] Read-only tasks for Gemini (Antigravity) and GitHub Copilot through their official CLIs. Tested with stand-ins only; not yet run with real accounts on Windows.
-- [ ] Gemini and Copilot: model choice, chats, and changing files in their own copy.
-- [ ] Cursor and Grok Build integrations after the priority providers.
+- [x] Gemini and Copilot: model choice and chats. Tested with stand-ins only.
+- [ ] Gemini and Copilot: changing files in their own copy.
+- [x] Install, sign in and sign-in state for Grok Build, which now includes Cursor's agent.
+- [ ] Read-only tasks for Grok Build, with its usage and no paid use unless switched on.
 - [ ] Stream structured tool events, errors, cancellation and session resume; distinguish detection from auth.
 - [ ] Confirm cost and account route explicitly; no paid fallback.
 
@@ -50,7 +52,10 @@
 - [x] Toolbox page: installed add-ons as cards, with where each is used.
 - [x] Agents wait in the office for an answer, with answer cards and a reply box.
 - [x] Step-by-step guide for every page, and one place to find add-ons, connectors, models and game tools.
-- [ ] Control panel: model, effort, on or off and a usage limit per agent; plugins and connectors on or off; add-ons in tasks; open game tools.
+- [x] Control panel: model, effort, on or off, a stop point, roles, permissions and projects per agent.
+- [x] List of coding agents that could be added, with setup steps and plan links.
+- [ ] Studio page: view 3D models, images, audio and video, and make them with connected tools.
+- [ ] Control panel, next part: plugins and connectors on or off; add-ons in tasks; open game tools.
 - [ ] Shared vault plus a vault per project, with read access per agent; Meshy workshop through the official Meshy CLI; talk between projects.
 - [ ] Several agents at once, agents waiting for an answer, and sessions started outside BlockDevStudio.
 

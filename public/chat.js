@@ -3,7 +3,7 @@
 const Chat=(()=>{
 const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
-const names={claude:'Claude',codex:'Codex',ollama:'Local model'};
+const names={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Local model'};
 const starters={
   secretary:['What needs me right now?','What should we work on next?','Which agent has usage left?'],
   designer:['A mossy stone dungeon','A cozy bakery with a warm oven','A warehouse with dusty shelves','A stormy purple sky'],
@@ -20,6 +20,7 @@ function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
   const log=el('div','c-log'),foot=el('div','c-foot'),err=el('p','c-err');log.setAttribute('role','log');err.setAttribute('role','alert');err.hidden=true;box.classList.add('chat');box.replaceChildren(log,err,foot);
   const chat=()=>data().chats.find(c=>c.id===id),fail=t=>{err.textContent=t||'';err.hidden=!t;resized();};
   const tell=async(url,body)=>{fail('');try{return await call(url,body);}catch(e){fail(e.message||'That did not go through. Try again.');return null;}};
+  const agentsFor=()=>data().agents.filter(a=>!a.roles||a.roles.includes(role));
   const placeName=p=>p?.vault?data().vaults.find(v=>v.id===p.vault)?.name:p?.project?data().projects.find(v=>v.id===p.project)?.name:'';
   function cardBox(m,k){
     const b=el('div','c-card '+k.status),row=el('div','c-do');b.append(el('b','',k.label));if(k.design&&preview)b.append(preview(k));if(k.detail)b.append(el('p','',k.detail));
@@ -45,7 +46,7 @@ function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
   async function send(text){
     const c=chat(),area=foot.querySelector('textarea');if(!text.trim())return;for(const b of foot.querySelectorAll('button'))b.disabled=true;let ok;
     if(c)ok=await tell('/api/chats/'+id+'/say',{text});
-    else{const pick=foot.querySelector('.c-agent'),a=data().agents[Number(pick?.value)||0];if(!a){fail('No agent is connected yet. Connect one in Settings.');ok=null;}
+    else{const pick=foot.querySelector('.c-agent'),a=agentsFor()[Number(pick?.value)||0];if(!a){fail('No agent is connected yet. Connect one in Settings.');ok=null;}
       else{try{localStorage.setItem('chat-agent-'+role,a.provider+'/'+(a.model||''));}catch{}const at=foot.querySelector('.c-place'),[kind,which]=(at?at.value:place).split(':');ok=await tell('/api/chats',{role,provider:a.provider,model:a.model,text,...(which?{place:{[kind]:which}}:{})});if(ok?.id){id=ok.id;opened(id);}}}
     if(ok&&area){area.value='';drafts.delete(role+(c?id:''));}for(const b of foot.querySelectorAll('button'))b.disabled=false;key='';show();foot.querySelector('textarea')?.focus({preventScroll:true});
   }
@@ -57,7 +58,7 @@ function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
     const row=el('div','c-row');
     if(c){row.append(el('span','',(c.provider==='ollama'?c.model:names[c.provider])+(c.place?' · '+(placeName(c.place)||'removed place'):'')));if(role!=='chat')row.append(button('New conversation',()=>{id='';key=logKey='';fail('');opened('');show();},'quiet'));}
     else{
-      const l=el('label','','Agent '),s=el('select','c-agent');data().agents.forEach((a,i)=>s.append(new Option(a.name,String(i))));let last='';try{last=localStorage.getItem('chat-agent-'+role)||'';}catch{}const at=data().agents.findIndex(a=>a.provider+'/'+(a.model||'')===last);if(at>0)s.value=String(at);l.append(s);if(data().agents.length)row.append(l);else row.append(el('span','','No agent is connected yet.'));
+      const l=el('label','','Agent '),s=el('select','c-agent');const can=agentsFor();can.forEach((a,i)=>s.append(new Option(a.name,String(i))));let last='';try{last=localStorage.getItem('chat-agent-'+role)||'';}catch{}const at=can.findIndex(a=>a.provider+'/'+(a.model||'')===last);if(at>0)s.value=String(at);l.append(s);if(can.length)row.append(l);else row.append(el('span','',data().agents.length?'No agent is allowed to do this. Change it in Settings, Roles and permissions.':'No agent is connected yet.'));
       if(!['secretary','designer'].includes(role)){const p=el('label','',role==='janitor'?'Clean up ':'About '),o=el('select','c-place');o.append(new Option(role==='janitor'?'Tasks in this app':'Nothing in particular',''));for(const v of data().projects)o.append(new Option(v.name,'project:'+v.id));for(const v of data().vaults)o.append(new Option(v.name+' (vault)','vault:'+v.id));o.value=place;if(o.selectedIndex<0)o.selectedIndex=0;o.onchange=()=>place=o.value;p.append(o);row.append(p);}
     }
     foot.replaceChildren(form,row);if(had)input.focus({preventScroll:true});
