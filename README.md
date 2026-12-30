@@ -146,6 +146,10 @@ Every project that shares notes has a `Library` folder in the studio vault, and 
 
 Agents with the shared notes permission get a list of their own project's library and the one for everyone, best matches first. Claude and Copilot are given those folders to read while they cannot edit, and Codex can read them from its sandbox. A task that may change files asks for a library file in `library-files.txt`; the app checks the request, copies the file into the agent's copy of the project and shows it with the other changes for review.
 
+## Making models with Meshy
+
+The Studio page can make a 3D model from words with the official Meshy CLI (`meshy-cli`, installed from npm) and its browser sign-in. Keys and other addresses in the environment are not passed on. The price comes from the tool's own dry run, which sends nothing. Pressing the button with the price starts one model, with that price as the limit. If the start is unclear, the app says so and never sends it again. A model that was paid for but not fetched can be fetched again without a new charge. Agents cannot start one.
+
 ## Studio page
 
 Open **Studio** in the menu to look at GLB models, images, audio and video from a project or vault. It only reads files, and serves media types only. The 3D view uses three.js r188 (MIT), kept in `public/vendor` so nothing loads from the web. To rebuild it, install `three@0.188.0` and `esbuild` in an empty folder, save `three-entry.txt` there as `entry.js`, and run `npx esbuild entry.js --bundle --minify --format=esm --legal-comments=none --outfile=three.js`. Models packed with Draco or Meshopt are not supported yet.

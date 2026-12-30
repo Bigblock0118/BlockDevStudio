@@ -3,6 +3,7 @@ import {existsSync} from 'node:fs';
 import {readFile,readdir,stat} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {findMeshy,MESHY_VERSION} from './meshy.mjs';
 import {paidRoute} from './reviewers.mjs';
 import {hasAlternateRoute,subscriptionStatus} from './claude.mjs';
 import {findCommand,findProviderExecutable,getModels,nativeExecutable,providers,resolveCodexLaunch} from './providers.mjs';
@@ -47,9 +48,11 @@ export async function findProjects(registered,{home=os.homedir(),max=4000}={}){
 const installs={claude:['winget','install','--exact','--id','Anthropic.ClaudeCode'],copilot:['winget','install','--exact','--id','GitHub.Copilot'],codex:['npm.cmd','install','-g','@openai/codex'],
   // The official one-line installer, written without a pipe because cmd would read one as its own.
   grok:['powershell.exe','-NoProfile','-Command','iex','(irm','https://x.ai/cli/unified/install.ps1)']};
-const signIns={claude:['auth','login'],codex:['login'],copilot:[],gemini:[],grok:['login']};
+installs.meshy=['npm.cmd','install','-g','meshy-cli@'+MESHY_VERSION];
+const signIns={meshy:['auth','login'],claude:['auth','login'],codex:['login'],copilot:[],gemini:[],grok:['login']};
 const run=(file,args)=>new Promise(resolve=>execFile(file,args,{timeout:12000,maxBuffer:64*1024,windowsHide:true,shell:false},(e,out='',err='')=>resolve({ok:!e,out,err})));
 function launchOf(id){
+  if(id==='meshy'){const file=findMeshy();return file?{command:file,prefix:[]}:null;}
   if(id==='codex')return resolveCodexLaunch();
   const file=findProviderExecutable(providers.find(p=>p.id===id));return nativeExecutable(file)?{command:file,prefix:[]}:null;
 }

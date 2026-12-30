@@ -56,9 +56,10 @@
 - [x] List of coding agents that could be added, with setup steps and plan links.
 - [x] Studio page: view and compare 3D models, images, audio and video.
 - [x] File library in the studio vault, listed for agents and able to supply files to their changes.
-- [ ] Studio page: make models, images, audio and video with connected tools, with the cost shown first.
+- [x] Studio page: make 3D models with Meshy, with the cost shown first.
+- [ ] Studio page: make images, audio and video with connected tools, with the cost shown first.
 - [ ] Control panel, next part: plugins and connectors on or off; add-ons in tasks; open game tools.
-- [ ] Shared vault plus a vault per project, with read access per agent; Meshy workshop through the official Meshy CLI; talk between projects.
+- [ ] Shared vault plus a vault per project, with read access per agent; talk between projects.
 - [ ] Several agents at once, agents waiting for an answer, and sessions started outside BlockDevStudio.
 
 ## Milestone 4 — distribution

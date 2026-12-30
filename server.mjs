@@ -19,6 +19,7 @@ import {findVaults,listVault,readNote,sendFile,vaultFile} from './vaults.mjs';
 import {listHistory,readHistory} from './history.mjs';
 import {tidy,untidy} from './cleanup.mjs';
 import {bringFiles,libraryFor,openLibrary,readLibrary,saveToLibrary} from './library.mjs';
+import {createMeshy} from './meshy.mjs';
 import {badName,keepNote,layOut,logBuild,notesFor,shareProject} from './hub.mjs';
 import {draftPr,ghApi,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
 import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
@@ -110,6 +111,7 @@ async function sharedNotes(project,about,edit=false){
   const vault=hub();if(!vault||!project?.notes)return null;
   try{const notes=await notesFor(vault.path,project.notes,about),lib=await libraryFor(vault.path,project.notes,about,{edit});return {...notes,text:notes.text+lib.text,files:lib.count,dirs:lib.dirs};}catch{return {text:'',given:[],left:[],files:0,dirs:[],problem:true};}
 }
+let meshy=null; // Makes 3D models. Set once the saved data is read.
 // Where the file library of a project is. "everyone" is the one that every shared project may use.
 function libraryPlace(id){
   const vault=hub();if(!vault)throw error('Make the studio vault first. The library is kept inside it.',409);if(id==='everyone')return [vault.path,null];
@@ -531,6 +533,10 @@ const server=http.createServer(async(req,res)=>{
         if(b.confirm!==true)throw error('Confirm first.');const s=await buildSetup(p),pr=await openPr(s.api,s.repo,s.where,b.sha,{title:textField(b.title,200),body:textField(b.body,60000)},marks()[b.sha]?.result==='works');buildReads.delete(p.id);return json(res,201,pr);
       }
     }
+    if(req.method==='GET'&&route==='/api/meshy')return json(res,200,{...(await meshy.state()),version:process.platform==='win32'?'':'npm install -g meshy-cli',jobs:state.makes});
+    if(req.method==='POST'&&route==='/api/meshy/price')return json(res,200,await meshy.price(textField((await body(req)).prompt,800)));
+    if(req.method==='POST'&&route==='/api/meshy/make'){const b=await body(req);if(b.confirm!==true)throw error('Agree to the cost first.');const name=textField(b.name,80);await openLibrary(...libraryPlace(b.to));return json(res,201,await meshy.start({quote:b.quote,credits:b.credits,name,to:b.to}));}
+    const made=req.method==='POST'&&route.match(/^\/api\/meshy\/([\w-]+)\/(again|forget)$/);if(made){await meshy[made[2]](made[1]);return json(res,200,{ok:true});}
     const lib=route.match(/^\/api\/library\/([\w-]+)$/);
     if(lib&&req.method==='POST'){const dir=await openLibrary(...libraryPlace(lib[1]));return json(res,200,{dir,...await readLibrary(dir)});}
     if(lib&&req.method==='PUT'){const [root,project]=libraryPlace(lib[1]),q=k=>String(url.searchParams.get(k)||'').slice(0,2000);return json(res,201,await saveToLibrary(root,project,{name:q('name').slice(0,240),from:req,madeWith:q('with'),about:q('about')}));}
@@ -696,12 +702,12 @@ server.on('error',e=>{
   if(server.listening)server.close();
 });
 server.listen(port,host,async()=>{
-  try {await initialize();ready=true;}
+  try {await initialize();meshy=createMeshy({dir:path.join(dataDir,'meshy'),jobs:state.makes||=[],save,keep:(job,from)=>{const [root,project]=libraryPlace(job.to);return saveToLibrary(root,project,{name:job.name+'.glb',from,madeWith:'Meshy, for '+job.credits+' credits',about:'Asked for: '+job.prompt});}});if(state.makes.length)await meshy.resume();ready=true;}
   catch(e){console.error('BlockDevStudio could not start: '+e.message);process.exitCode=1;server.close();return;}
   desktop?.postMessage({type:'ready',theme:settings().theme});
   console.log('BlockDevStudio: '+origin+'\nKeep this terminal open. Press Ctrl+C to stop.');
   if(process.platform==='win32'&&process.argv.includes('--open')){const browser=spawn('explorer.exe',[origin],{detached:true,stdio:'ignore',windowsHide:true});browser.on('error',()=>{});browser.unref();}
 });
-function shutdown(){active?.controller.abort();for(const t of trials.values())t.abort();presence.stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();}
+function shutdown(){meshy?.stop();active?.controller.abort();for(const t of trials.values())t.abort();presence.stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();}
 for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.on(sig,shutdown);
 desktop?.on('message',e=>{if(e.data==='stop')shutdown();if(e.data?.type==='picked')picking?.(typeof e.data.path==='string'?e.data.path:'');});
