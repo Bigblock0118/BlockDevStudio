@@ -35,7 +35,7 @@ async function gitStatus(){
   const id=projectId;
   try{const s=await api('/api/project-status?id='+encodeURIComponent(id));if(id===projectId)$('git-status').textContent=s.available?s.branch+' · '+(s.dirty?s.changed+' changed entries':'clean working tree'):'Git repository not detected';}catch(e){if(id===projectId)$('git-status').textContent=e.message;}
 }
-function setAgent(){const local=$('provider').value==='ollama';$('model-field').hidden=!local;$('agent-note').textContent=local?'Local chat only. Paste any code or context you want the model to inspect. No files are read automatically.':'Codex requires a local Git repository and uses its read-only sandbox. Cloud execution may send repository context to its configured provider.';}
+function setAgent(){const local=$('provider').value==='ollama';$('model-field').hidden=!local;$('agent-note').textContent=local?'Local chat only. Paste any code or context you want the model to inspect. No files are read automatically.':$('provider').value==='claude'?'Claude uses plan mode and read tools only. Subscription status is checked before launch; no API fallback is configured. This is not an OS filesystem sandbox.':'Codex requires a local Git repository and uses its read-only sandbox. Cloud execution may send repository context to its configured provider.';}
 function render(){
   $('queued-count').textContent=state.tasks.filter(t=>t.status==='queued').length;
   $('running-count').textContent=active?1:0;
@@ -47,7 +47,7 @@ function render(){
     const item=el('article','task'+(selectedTask===task.id?' selected':''));const title=el('div','task-title');const open=el('button','',task.title);open.onclick=()=>{selectedTask=task.id;render();};title.append(open,badge(task.status));
     const meta=el('div','task-meta',label(task.provider)+(task.model?' · '+task.model:'')+' · '+(state.projects.find(p=>p.id===task.projectId)?.name||'No project'));
     const actions=el('div','task-actions');
-    if(task.status==='queued'){const run=el('button','primary','Run');run.disabled=!!active;run.onclick=async()=>{const msg=task.provider==='codex'?'Run Codex in read-only mode? Your configured provider may receive project context. This may consume your existing allowance.':'Run this local Ollama prompt?';if(!confirm(msg))return;await action(task,'run',{confirm:true});};actions.append(run);}
+    if(task.status==='queued'){const run=el('button','primary','Run');run.disabled=!!active;run.onclick=async()=>{const msg=task.provider==='codex'?'Run Codex in read-only mode? Your configured provider may receive project context. This may consume your existing allowance.':task.provider==='claude'?'Run Claude in plan mode with read tools? Claude may receive repository context. Check subscription limits and extra-usage settings; this is not an OS sandbox.':'Run this local Ollama prompt?';if(!confirm(msg))return;await action(task,'run',{confirm:true});};actions.append(run);}
     if(active===task.id){const cancel=el('button','secondary','Cancel');cancel.disabled=task.status==='cancelling';cancel.onclick=()=>action(task,'cancel');actions.append(cancel);}
     else{const del=el('button','secondary','Delete');del.onclick=()=>{if(confirm('Delete this task and its saved response?'))action(task,'delete');};actions.append(del);}
     item.append(title,meta,actions);list.append(item);

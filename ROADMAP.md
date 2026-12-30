@@ -6,7 +6,8 @@
 - [x] Explicit Codex review-only launch; local prompt-only Ollama chat.
 - [x] Mock integration tests for backend.
 - [x] Windows dashboard loaded; two local models discovered and one live assignment completed (reported by project owner).
-- [ ] Verify live Codex/other cloud provider execution.
+- [x] Owner reported that the first dashboard Codex task finished; confirm its completed status and response.
+- [ ] Verify remaining cloud provider execution.
 - [x] Dedicated private GitHub repository and baseline commit.
 - [x] Avoid misidentifying Grok agent as Cursor; guard duplicate startup and shared data directory.
 
@@ -14,7 +15,8 @@
 - [x] Resolve confirmed Windows installation locations and the official Codex npm launcher without shell execution.
 - [ ] Validate launcher discovery and execution on the owner’s Windows PC.
 - [ ] Verify Codex account/provider and Ollama locally; test with small harmless tasks.
-- [ ] Implement separate Claude subscription (personal or Team) and Claude/Ollama profiles, honoring managed settings.
+- [x] Implement experimental Claude subscription plan-mode review adapter with subscription preflight and fixed read tools.
+- [ ] Validate Claude execution on the owner’s Windows PC and implement separate Claude/Ollama profiles, honoring managed settings.
 - [x] Prioritize setup guidance and CLI detection for Claude Code, Codex, Antigravity and GitHub Copilot.
 - [ ] Antigravity (verify available Gemini model IDs) and GitHub Copilot integrations using supported official CLI flags.
 - [ ] Cursor and Grok Build integrations after the priority providers.

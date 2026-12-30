@@ -23,6 +23,7 @@ Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local
 - Detect Codex, Claude, Antigravity, GitHub Copilot, Cursor and Grok executables on PATH. Detection is not authentication verification. The generic agent executable is intentionally not treated as Cursor because Grok Build also uses that name; Cursor discovery requires cursor-agent on PATH.
 - Discover locally listed Ollama models at 127.0.0.1:11434; cloud/remote-looking model names are excluded. Local Ollama chat uses 32K context and does not read files or call tools.
 - Launch an explicit Codex read-only audit with no automatic approval, stream its execution-event summary, and store assistant output.
+- Launch Claude Code plan-mode reviews with a first-party subscription preflight, read-only tool allowlist, and structured result. No raw auth or stderr data is retained.
 - Queue, cancel, delete and persist tasks. One active task total to limit contention.
 - Host exclusively on loopback with host/origin checks and a per-process request token.
 
@@ -30,13 +31,17 @@ The launcher accepts native CLI executables or the official Codex npm JavaScript
 
 ## Not implemented yet
 
-Claude personal/Team and separate Claude/Ollama execution, Antigravity, GitHub Copilot, Cursor and Grok execution adapters; approval prompts beyond the initial task launch; Git worktree creation, PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
+Separate Claude/Ollama execution, Antigravity, GitHub Copilot, Cursor and Grok execution adapters; approval prompts beyond the initial task launch; Git worktree creation, PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
+
+## Claude review limitations
+
+The Claude adapter checks the official CLI's authentication status for a recognized first-party subscription before launching. It rejects alternate-provider and credential environment variables and does not configure paid API fallback. This does not guarantee zero additional fees if Claude extra usage is enabled in your account. Verify your subscription and extra-usage settings before the first task. It uses session-only safe mode, plan mode, Read/Glob/Grep built-in tools, strict MCP configuration and denies MCP tools. Existing managed policies can still apply; this is not an operating-system sandbox, and read tools are not independently confined to the repository. Only use trusted projects and configurations. No explicit code editing mode is enabled. The account preflight and CLI output format still require a live Windows validation. Raw auth payloads and CLI stderr are not persisted.
 
 ## Priority connections (Windows)
 
 Open **Connections → Connection setup** for installation links and version commands. The preferred order is Claude Code (existing personal subscription or future Team account), Codex (ChatGPT account), Antigravity (Gemini), then GitHub Copilot. Install only the CLI if it is not already available. Use the normal provider sign-in and preserve managed settings; do not paste account tokens into the dashboard. Copilot requires eligible account access and may require organization CLI permission.
 
-For a script-policy-friendly detection check, run `node check-providers.mjs` from this folder. This only checks command discovery and local Ollama availability, never launches cloud agents. Restart the dashboard after installing CLIs so it inherits the current PATH. A CLI found status does not mean authenticated or subscription-backed. Claude, Gemini and Copilot remain detection/setup-only until their execution adapters are tested.
+For a script-policy-friendly detection check, run `node check-providers.mjs` from this folder. This only checks command discovery and local Ollama availability, never launches cloud agents. Restart the dashboard after installing CLIs so it inherits the current PATH. A CLI found status does not mean authenticated or subscription-backed. Claude has an experimental plan-mode review adapter; Gemini and Copilot remain detection/setup-only.
 
 ## Next development steps
 

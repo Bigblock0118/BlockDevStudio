@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { detect, findCommand, nativeExecutable, getModels, OLLAMA, resolveCodexLaunch } from './providers.mjs';
+import {runClaudeReview} from './claude.mjs';
+import { detect, findCommand, nativeExecutable, getModels, OLLAMA, resolveCodexLaunch,findProviderExecutable,providers } from './providers.mjs';
 const exec=promisify(execFile);
 const base=path.dirname(fileURLToPath(import.meta.url));
 const dataDir=process.env.FORGE_DATA_DIR||path.join(base,'.forge-data');
@@ -63,11 +64,15 @@ async function startTask(task){
   if(active)throw error('One agent is already running. Wait or cancel it.',409);
   if(task.status!=='queued')throw error('Only queued tasks can run',409);
   const project=state.projects.find(p=>p.id===task.projectId);
-  if(!['codex','ollama'].includes(task.provider)) throw error('This provider is not enabled yet');
+  if(!['codex','claude','ollama'].includes(task.provider)) throw error('This provider is not enabled yet');
   let exe=null;
   if(task.provider==='codex'){
     if(!project)throw error('Choose a repository for Codex.');
     if(!(exe=resolveCodexLaunch()))throw error('Supported Codex CLI not found. Install the official native or npm CLI and check Connections.');
+    if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
+  } else if(task.provider==='claude'){
+    if(!project)throw error('Choose a repository for Claude.');
+    if(!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id==='claude'))))throw error('Native Claude CLI not found. Check Connections.');
     if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
   } else {
     const models=await getModels().catch(()=>{throw error('Ollama is not responding at localhost:11434');});
@@ -105,6 +110,10 @@ async function executeTask(task,project,exe,controller){
       const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
       if(buffer.trim())append(task,buffer+'\n');
       if(code!==0&&!controller.signal.aborted)throw Error('Codex exited with code '+code);
+    } else if(task.provider==='claude'){
+      await runClaudeReview(exe,project.path,task.prompt,controller.signal,{
+        progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);}
+      });
     } else {
       const response=await fetch(OLLAMA+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:task.model,messages:[{role:'system',content:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:task.prompt}],stream:true,options:{num_ctx:32768}}),signal:controller.signal,redirect:'error'});
       if(!response.ok)throw Error('Ollama returned '+response.status);
@@ -144,8 +153,8 @@ const server=http.createServer(async(req,res)=>{
       const p={id:randomUUID(),name,path:dir,createdAt:now()};state.projects.push(p);await save();return json(res,201,p);
     }
     if(req.method==='POST'&&route==='/api/tasks'){
-      const b=await body(req);if(!['codex','ollama'].includes(b.provider))throw error('Provider is not enabled.');
-      if(b.provider==='codex'&&!state.projects.some(p=>p.id===b.projectId))throw error('Select a project.');
+      const b=await body(req);if(!['codex','claude','ollama'].includes(b.provider))throw error('Provider is not enabled.');
+      if(['codex','claude'].includes(b.provider)&&!state.projects.some(p=>p.id===b.projectId))throw error('Select a project.');
       const task={id:randomUUID(),title:textField(b.title,120),prompt:textField(b.prompt,24000),projectId:b.projectId||null,provider:b.provider,model:b.provider==='ollama'?textField(b.model,200):null,status:'queued',createdAt:now(),log:'',answer:''};
       state.tasks.unshift(task);await save();return json(res,201,task);
     }

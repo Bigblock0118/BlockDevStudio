@@ -18,9 +18,24 @@ test('local server rejects cross-origin requests, queues and executes a mocked r
   cat >/dev/null
   printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"Mock audit completed."}}'
   `,{mode:0o755});
+  const claudeArgs=JSON.stringify(['--safe-mode','--print','--input-format','text','--output-format','stream-json','--verbose','--permission-mode','plan','--tools','Read,Glob,Grep','--disallowedTools','mcp__*','--strict-mcp-config','--no-chrome','--no-session-persistence']);
+  await writeFile(path.join(bin,'claude'),`#!${process.execPath}
+const args=process.argv.slice(2);
+if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
+  console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',subscriptionType:'pro',email:'SENSITIVE_MOCK_IDENTITY'}));
+}else if(JSON.stringify(args)===${JSON.stringify(claudeArgs)}){
+  let prompt='';process.stdin.on('data',x=>prompt+=x);process.stdin.on('end',()=>{
+    if(!prompt.includes('Review repository'))process.exit(8);
+    console.error('SENSITIVE_MOCK_STDERR');
+    console.log(JSON.stringify({type:'assistant',message:{content:[{type:'text',text:'Interim'}]}}));
+    console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:'Mock Claude review completed.'}));
+  });
+}else process.exit(9);
+`,{mode:0o755});
   const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));
   const url='http://127.0.0.1:'+port;
   const env={...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(tmp,'data'),PATH:bin+path.delimiter+process.env.PATH};
+  for(const k of Object.keys(env))if(/^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CODE_USE_BEDROCK|CLAUDE_CODE_USE_VERTEX|CLAUDE_CODE_USE_FOUNDRY)$/i.test(k))delete env[k];
   let child;
   async function launch(){
     child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env,stdio:['ignore','pipe','pipe']});
@@ -37,13 +52,20 @@ test('local server rejects cross-origin requests, queues and executes a mocked r
     const projectResponse=await request('/api/projects','POST',{name:'Test project',path:project});assert.equal(projectResponse.status,201);const p=await projectResponse.json();
     assert.equal((await request('/api/projects','POST',{name:'duplicate',path:project})).status,409);
     const git=await (await request('/api/project-status?id='+p.id)).json();assert.equal(git.available,true);
-    assert.equal((await request('/api/tasks','POST',{title:'Unavailable',prompt:'review',provider:'claude',projectId:p.id})).status,400);
+    assert.equal((await request('/api/tasks','POST',{title:'Unavailable',prompt:'review',provider:'gemini',projectId:p.id})).status,400);
     const taskResponse=await request('/api/tasks','POST',{title:'Test review',prompt:'Review repository',provider:'codex',projectId:p.id});assert.equal(taskResponse.status,201);const task=await taskResponse.json();
     assert.equal((await request('/api/tasks/'+task.id+'/run','POST',{})).status,400);
     assert.equal((await request('/api/tasks/'+task.id+'/run','POST',{confirm:true})).status,200);
     let result;
     for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,100));result=await (await request('/api/state')).json();if(result.state.tasks[0].status==='completed')break;}
     assert.equal(result.state.tasks[0].status,'completed');assert.match(result.state.tasks[0].answer,/Mock audit completed/);
+    const claudeResponse=await request('/api/tasks','POST',{title:'Claude test',prompt:'Review repository',provider:'claude',projectId:p.id});
+    assert.equal(claudeResponse.status,201);const claude=await claudeResponse.json();
+    assert.equal((await request('/api/tasks/'+claude.id+'/run','POST',{})).status,400);
+    assert.equal((await request('/api/tasks/'+claude.id+'/run','POST',{confirm:true})).status,200);
+    for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,100));result=await (await request('/api/state')).json();if(result.state.tasks[0].status==='completed')break;}
+    assert.equal(result.state.tasks[0].status,'completed');assert.equal(result.state.tasks[0].answer,'Mock Claude review completed.');
+    assert.doesNotMatch(JSON.stringify(result),/SENSITIVE_MOCK/);
     await stop();await launch();
     ({token}=await (await fetch(url+'/api/bootstrap')).json());result=await (await request('/api/state')).json();assert.equal(result.state.tasks[0].status,'completed');
   }finally{await stop();await rm(tmp,{recursive:true,force:true});}

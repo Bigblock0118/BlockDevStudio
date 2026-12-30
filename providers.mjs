@@ -3,7 +3,7 @@ import path from 'node:path';
 
 export const OLLAMA = 'http://127.0.0.1:11434';
 export const providers = [
-  { id:'claude', name:'Claude Code', command:'claude', mode:'Adapter pending', description:'Use your personal subscription or a future Team account; respect managed policies.', runnable:false,
+  { id:'claude', name:'Claude Code', command:'claude', mode:'Plan-mode review adapter', description:'Use your personal subscription or a future Team account; respect managed policies.', runnable:true,
     setup:{install:'winget install Anthropic.ClaudeCode',verify:'claude --version',signIn:'Run claude and use your existing account sign-in. Confirm the account and provider before running tasks.',docs:'https://code.claude.com/docs/en/setup'} },
   { id:'codex', name:'Codex', command:'codex', mode:'Repository review adapter', description:'Read-only CLI audit using your existing configuration.', runnable:true,
     setup:{install:'Install with npm.cmd install -g @openai/codex or the official Windows release.',verify:'codex --version',signIn:'For npm on Windows use codex.cmd instead. Run codex login if needed and choose ChatGPT sign-in. Check the configured provider before use.',docs:'https://github.com/openai/codex/releases'} },
