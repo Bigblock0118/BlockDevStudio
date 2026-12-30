@@ -35,7 +35,7 @@ Separate Claude/Ollama execution, Antigravity, GitHub Copilot, Cursor and Grok e
 
 ## Claude review limitations
 
-The Claude adapter checks the official CLI's authentication status for a recognized first-party subscription before launching. It rejects alternate-provider and credential environment variables and does not configure paid API fallback. This does not guarantee zero additional fees if Claude extra usage is enabled in your account. Verify your subscription and extra-usage settings before the first task. It uses session-only safe mode, plan mode, Read/Glob/Grep built-in tools, strict MCP configuration and denies MCP tools. Existing managed policies can still apply; this is not an operating-system sandbox, and read tools are not independently confined to the repository. Only use trusted projects and configurations. No explicit code editing mode is enabled. The account preflight and CLI output format still require a live Windows validation. Raw auth payloads and CLI stderr are not persisted.
+The Claude adapter checks the official CLI's authentication status for a recognized first-party subscription before launching. It rejects alternate-provider and credential environment variables and does not configure paid API fallback. This does not guarantee zero additional fees if Claude extra usage is enabled in your account. Verify your subscription and extra-usage settings before the first task. It uses session-only safe mode, plan mode, Read/Glob/Grep built-in tools, strict MCP configuration and denies MCP tools. Existing managed policies can still apply; this is not an operating-system sandbox, and read tools are not independently confined to the repository. Only use trusted projects and configurations. No explicit code editing mode is enabled. One short live task each with Claude Code and Codex has completed on Windows; longer reviews are not validated yet. Raw auth payloads and CLI stderr are not persisted.
 
 ## Priority connections (Windows)
 
@@ -54,7 +54,7 @@ For a script-policy-friendly detection check, run `node check-providers.mjs` fro
 
 ## Developer
 
-`npm test` runs Node's built-in test runner, including a mock Codex executable that verifies read-only flags, queue behavior, persistence and origin checks. No real AI calls are made by tests. A Windows smoke test with actual authenticated providers is still required.
+`npm test` runs Node's built-in test runner, including a mock Codex executable that verifies read-only flags, queue behavior, persistence and origin checks. No real AI calls are made by tests.
 
 To use a different port, set FORGE_PORT before startup. FORGE_DATA_DIR may override the local persistence directory. Only one instance may use a given data directory. If the port is occupied, use the existing instance or stop the unrelated application before restarting. A different port still requires a separate data directory if another instance is already running. If the app crashes or its window is closed abruptly, the next start clears the leftover instance.lock by itself once the recorded process is gone.
 

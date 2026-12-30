@@ -13,10 +13,11 @@
 
 ## Milestone 1 — verified provider profiles
 - [x] Resolve confirmed Windows installation locations and the official Codex npm launcher without shell execution.
-- [ ] Validate launcher discovery and execution on the owner’s Windows PC.
+- [x] Validate launcher discovery and execution on the owner’s Windows PC.
 - [ ] Verify Codex account/provider and Ollama locally; test with small harmless tasks.
 - [x] Implement experimental Claude subscription plan-mode review adapter with subscription preflight and fixed read tools.
-- [ ] Validate Claude execution on the owner’s Windows PC and implement separate Claude/Ollama profiles, honoring managed settings.
+- [x] Validate Claude execution on the owner’s Windows PC (one short read-only task).
+- [ ] Implement separate Claude/Ollama profiles, honoring managed settings.
 - [x] Prioritize setup guidance and CLI detection for Claude Code, Codex, Antigravity and GitHub Copilot.
 - [ ] Antigravity (verify available Gemini model IDs) and GitHub Copilot integrations using supported official CLI flags.
 - [ ] Cursor and Grok Build integrations after the priority providers.

@@ -16,6 +16,7 @@ test('local server rejects cross-origin requests, queues and executes a mocked r
   await writeFile(path.join(bin,'codex'),`#!/bin/sh
   test "$1" = "--ask-for-approval" && test "$2" = "never" && test "$3" = "exec" && test "$4" = "--sandbox" && test "$5" = "read-only" && test "$6" = "--json" && test "$7" = "-" || exit 8
   cat >/dev/null
+  printf '%s\\n' '{"type":"item.completed","item":{"type":"error","message":"Mock notice"}}'
   printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"Mock audit completed."}}'
   `,{mode:0o755});
   const claudeArgs=JSON.stringify(['--safe-mode','--print','--input-format','text','--output-format','stream-json','--verbose','--permission-mode','plan','--tools','Read,Glob,Grep','--disallowedTools','mcp__*','--strict-mcp-config','--no-chrome','--no-session-persistence']);
@@ -58,7 +59,7 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     assert.equal((await request('/api/tasks/'+task.id+'/run','POST',{confirm:true})).status,200);
     let result;
     for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,100));result=await (await request('/api/state')).json();if(result.state.tasks[0].status==='completed')break;}
-    assert.equal(result.state.tasks[0].status,'completed');assert.match(result.state.tasks[0].answer,/Mock audit completed/);
+    assert.equal(result.state.tasks[0].status,'completed');assert.match(result.state.tasks[0].answer,/Mock audit completed/);assert.match(result.state.tasks[0].log,/Codex reported: Mock notice/);
     const claudeResponse=await request('/api/tasks','POST',{title:'Claude test',prompt:'Review repository',provider:'claude',projectId:p.id});
     assert.equal(claudeResponse.status,201);const claude=await claudeResponse.json();
     assert.equal((await request('/api/tasks/'+claude.id+'/run','POST',{})).status,400);

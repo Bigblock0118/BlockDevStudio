@@ -95,6 +95,7 @@ async function executeTask(task,project,exe,controller){
         let i;while((i=buffer.indexOf('\n'))>=0){
           const line=buffer.slice(0,i);buffer=buffer.slice(i+1);
           try{const e=JSON.parse(line);if(e.type==='item.completed'&&e.item?.type==='agent_message'){task.answer=(task.answer+'\n'+e.item.text).trim().slice(-MAX_LOG);append(task,'Assistant response received.\n');}
+          else if(e.item?.type==='error')append(task,'Codex reported: '+(e.item.message||JSON.stringify(e.item))+'\n');
           else if(e.type==='item.started'||e.type==='item.completed'){append(task,e.type+' · '+(e.item?.type||'event')+'\n');}
           else if(e.type==='error'||e.type==='turn.failed'){append(task,JSON.stringify(e)+'\n');}
           else append(task,e.type+'\n');}catch{append(task,line+'\n');}
