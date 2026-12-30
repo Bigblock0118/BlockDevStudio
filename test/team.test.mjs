@@ -12,7 +12,7 @@ import {parseSteps,facts} from '../staff.mjs';
 import {blankTeam,colleagueRules,dropPosition,inHours,jobPrompt,jobState,jobWait,localWait,onThisPc,readWhen,record,setPosition,setRules,suggestTeam,teamFacts} from '../team.mjs';
 
 let n=0;const newId=()=>'pos-'+(++n),known={projects:['p','q'],agents:['claude','codex','ollama']};
-const chart=()=>suggestTeam([{provider:'claude'},{provider:'codex'},{provider:'ollama',model:'qwen3.5:9b',tools:true}],newId),of=(t,title)=>t.positions.find(p=>p.title===title);
+const chart=()=>suggestTeam([{provider:'claude'},{provider:'codex'},{provider:'ollama',model:'qwen3.5:9b',tools:true}],newId,'qwen3.5:9b'),of=(t,title)=>t.positions.find(p=>p.title===title);
 const steps=(...l)=>'Here.\n```steps\n'+JSON.stringify(l)+'\n```',state={projects:[{id:'p',name:'Game'},{id:'q',name:'Other'}],tasks:[],plans:[]};
 
 test('the chart keeps to known agents, one name each, and nobody reports in a circle',()=>{
@@ -82,6 +82,16 @@ test('posted tasks start by themselves only when that is on, and never past a li
   const z=pretend({startTask:async()=>{throw Error('No program');}});z.state.tasks=[posted('a')];await z.d.tick();assert.equal(z.state.tasks[0].hold,true,'a broken start is not repeated');
   const l=pretend();l.state.team.local.when='away';l.seen.away=false;l.state.tasks=[posted('b',{provider:'ollama',model:'m'}),posted('a',{provider:'ollama',model:'m'})];await l.d.tick();assert.equal(l.started.length,0);l.seen.away=true;await l.d.tick();assert.equal(l.started.length,1,'one local model at a time');
 });
+test('a suggested chart leaves local models out until the person has one on the chart',()=>{
+  const here=[{provider:'claude'},{provider:'ollama',model:'a:1b',tools:true},{provider:'ollama',model:'b:2b',tools:true}];
+  assert.deepEqual(suggestTeam(here,newId).positions.map(p=>p.agent),['claude','claude']);assert.equal(suggestTeam(here,newId,'b:2b').positions.at(-1).model,'b:2b');assert.ok(!suggestTeam(here,newId,'gone:1b').positions.some(p=>p.agent==='ollama'));
+  assert.deepEqual(suggestTeam(here.slice(1),newId).positions,[]);
+});
+test('a position whose agent is not on this PC says so and starts nothing',async()=>{
+  const w=pretend({missing:async a=>a==='goose'?'Goose is not installed on this PC.':''}),p=of(w.state.team,'Local helper');Object.assign(p,{agent:'goose',model:''});
+  const plan=w.d.addPlan({name:'x',jobs:[{n:'1',title:'J',projectId:'p',position:p.id,prompt:'do',edit:false,check:'',after:[],when:'now'}]},'you');w.state.tasks=[posted('t',{provider:'goose'})];await w.d.tick();
+  assert.equal(w.started.length,0);assert.match(plan.jobs[0].why,/not installed/);assert.match(w.state.tasks.find(t=>t.id==='t').wait,/not installed/);
+});
 test('free agents wait for the graphics card with their own model, and another computer does not',async()=>{
   const w=pretend();w.state.team.local.when='away';w.seen.away=false;w.state.tasks=[posted('here',{provider:'goose'}),posted('there',{provider:'ollama',model:'m@server'})];
   await w.d.tick();assert.deepEqual(w.started.map(t=>t.id),['there']);assert.match(w.state.tasks[0].wait,/away/);
@@ -127,7 +137,9 @@ console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-
     child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,HOME:tmp,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(tmp,'data'),PATH:bin},stdio:['ignore','pipe','inherit']});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
     const {token}=await (await fetch(url+'/api/bootstrap')).json(),call=async(route,b)=>{const r=await fetch(url+route,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return {code:r.status,...await r.json()};},until=async(what,ok)=>{for(let i=0;i<400;i++){const s=(await call('/api/state')).state,v=ok(s);if(v)return v;await new Promise(r=>setTimeout(r,50));}assert.fail(what);};
     const p=await call('/api/projects',{name:'Game',path:dir});assert.equal((await call('/api/chats',{role:'supervisor',provider:'codex',text:'hi'})).code,409);
-    let t=await call('/api/team',{do:'suggest'});assert.equal(t.code,200,t.error);assert.deepEqual(t.team.positions.map(x=>x.title).slice(0,2),['Supervisor','Lead programmer']);assert.equal(t.team.auto,false);
+    let t=await call('/api/team',{do:'suggest'});assert.equal(t.code,200,t.error);
+    for(const [agent,model] of [['goose',''],['ollama','not-here:1b']]){const no=await call('/api/team',{do:'position',position:{title:'Not here',agent,model}});assert.equal(no.code,409,agent);assert.match(no.error,/is not in|Settings, Agents/);}
+   assert.deepEqual(t.team.positions.map(x=>x.title).slice(0,2),['Supervisor','Lead programmer']);assert.equal(t.team.auto,false);
     const {id}=await call('/api/chats',{role:'supervisor',provider:'claude',text:'Plan the doors'}),idle=s=>{const c=s.chats.find(c=>c.id===id);return c.status==='idle'&&c.messages.at(-1).from==='agent'&&c;};let c=await until('no plan',idle);assert.equal(c.provider,'codex','the chart decides who it is');
     const m=c.messages.at(-1);assert.deepEqual(m.cards.map(k=>[k.do,k.status]),[['plan','open'],['set_position','open']]);assert.equal((await call('/api/state')).state.tasks.length,0,'nothing starts before the click');
     assert.equal((await call('/api/chats/'+id+'/card',{at:m.at,card:'1',choice:'do'})).code,200);await until('the plan did not finish',s=>s.plans?.[0]?.closed);await new Promise(r=>setTimeout(r,600));c=(await call('/api/state')).state.chats.find(c=>c.id===id);assert.ok(!c.messages.some(m=>m.from==='app'),'off means that the supervisor is not started either');

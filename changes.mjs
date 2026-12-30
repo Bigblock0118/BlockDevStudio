@@ -4,6 +4,7 @@ import {execFile,spawn} from 'node:child_process';
 import {mkdir,rm,stat} from 'node:fs/promises';
 import path from 'node:path';
 import {promisify} from 'node:util';
+import {holdsKey} from './posting.mjs';
 import {killTree} from './processes.mjs';
 const exec=promisify(execFile);
 const fail=(message,status=409)=>Object.assign(Error(message),{status});
@@ -112,6 +113,8 @@ export async function addApproved(git,project,task,check){
     const kind=await tryKind(project.path)||await tryKind(path.join(w.dir,w.inside||''));
     w.autoReason=approvalProblem(task,check,kind);
     if(w.autoReason)return false;
+    // The same files wait for a person here as before a merge or a test run by itself. Otherwise agents could change each other's rules.
+    const c=await readChanges(git,w);if(c.more>0||c.files.some(f=>f.acts||f.cut||holdsKey(f.diff))){w.autoReason='It changes a file that can run things or steer agents, holds something like a key, or is too long to check, so it waits for you.';return false;}
     if(path.relative(path.join(w.root,w.inside||''),project.path))throw fail('The project folder changed.');
     await addChange(git,w,task.title,()=>project.autoAdd===true&&!approvalProblem(task,check,kind));
     (task.autoAdds||=[]).push({task:task.id,maker:task.provider,checker:check.provider,check:check.id,head:w.head,after:w.after,at:new Date().toISOString()});

@@ -24,7 +24,7 @@ The app does not start a cloud agent when it finds an API key or another provide
 
 **Edits are off by default.** With **Let it change files** on, an agent works in a separate copy of the project's latest commit. Look through the change, have another agent check it, throw it away, or add it on this computer without pushing. Local models can instead be given every file on the PC, a separate switch that is off at first. Look through code before you run its tests or start a game, since these run with your normal computer permissions.
 
-**Add approved changes automatically** is off by default under **Settings > Projects** for each project. With it on, a change by Claude or Codex goes in by itself after the other one approves that exact version and any Node tests or Godot start check passed. Anything else keeps waiting for you. Nothing is pushed, and you can take the newest change back out.
+**Add approved changes automatically** is off by default under **Settings > Projects** for each project. With it on, a change by Claude or Codex goes in by itself after the other one approves that exact version and any Node tests or Godot start check passed. Changes to files that can run things or steer agents, and anything else, keep waiting for you. Nothing is pushed, and you can take the newest change back out.
 
 ### Planned
 

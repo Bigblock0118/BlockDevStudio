@@ -15,7 +15,7 @@ import {ownHooks,projectHooks,savedYes} from './saved.mjs';
 import {killTree} from './processes.mjs';
 import {hide,reason} from './failures.mjs';
 import {fileList,paidRoute,plainPaths,RULES,runReviewer} from './reviewers.mjs';
-import {findLocal,isLocal,localHooks,localModels,localRules,LOCALS,runAider} from './locals.mjs';
+import {chosenModel,findLocal,isLocal,localHooks,localModels,localRules,LOCALS,runAider} from './locals.mjs';
 import {ASK_RULES,isSession,parseAsk,replyPrompt} from './asks.mjs';
 import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
 import {canPost,choices as offers,held,may,PERMISSIONS,pickUse,setControl,useArgs,useFor} from './controls.mjs';
@@ -521,7 +521,10 @@ async function startTask(task){
   // Nothing below waits, so what is checked here is what starts.
   const bar=taskBar(task);if(bar)throw error(bar,409);if(project&&(project.path!==folder||!state.projects.includes(project)))throw error('This project’s folder was changed just now. Start the task again to use the new one.',409);
   let use=task.provider==='ollama'?{}:useFor(control(task.provider),task.use),dropped='';
-  if(isLocal(task.provider)&&!use.model){const first=offered[task.provider].models[0];if(!first)throw error('None of your models in Ollama can use tools, which '+nameFor(task.provider)+' needs. Download one, such as qwen3.5:9b, under Get more, Models.');use={...use,model:first.id};}
+  if(isLocal(task.provider)&&!use.model){
+    const list=offered[task.provider].models,name=nameFor(task.provider);if(!list.length)throw error('None of your models in Ollama can use tools, which '+name+' needs. Download one that can under Get more, Models.');
+    const model=chosenModel(task.provider,list,'',state.tasks);if(!model)throw error('Choose a model for '+name+' first, on its card in Settings, Agents, or for this task only.');use={...use,model};
+  }
   try{pickUse(offered[task.provider],use);}catch(e){const model={model:use.model};try{pickUse(offered[task.provider],model);}catch{throw error('The model '+use.model+' is not offered any more. Choose another in Settings or for this task.',409);}dropped=use.effort;use=use.model?model:{};}
   if(task.edit&&holding.has(task.id))throw error('Another step on this change is still running.',409);
   const looksAt=task.checkOf&&state.tasks.find(t=>t.id===task.checkOf);if(looksAt&&(running.has(looksAt.id)||['waiting','answered'].includes(looksAt.status)))throw later('That change is being worked on now.');if(task.checkOf&&(!looksAt||looksAt.work?.state!=='review'))throw error('That change is no longer waiting for a look.',409);if(looksAt&&holding.has(looksAt.id))throw error('Another step on that change is still running.',409);
@@ -850,7 +853,18 @@ async function startOrLine(task){
 }
 // ---- The team: the employment chart, the supervisor, and work that starts by itself. dispatch.mjs hands it out.
 const gpu=createGpu();
-const dispatch=createDispatch({getState:()=>state,save,running,full,startTask,holdBack,barred,getLimits,append,tellTask,tell,nameFor,sendOn,reach:()=>control('ollama').reach,
+// Whether an agent's program, or the local model, is there to do work.
+async function isHere(agent,model=''){
+  if(agent==='ollama')return model.includes('@')||(await getModels().catch(()=>[])).some(m=>m.name===model);if(isLocal(agent))return !!findLocal(agent);if(agent==='codex')return !!resolveCodexLaunch();
+  const p=providers.find(p=>p.id===agent);return !!p&&nativeExecutable(findProviderExecutable(p));
+}
+const notHere=(agent,model)=>agent==='ollama'?(model||'A local model')+' is not in Ollama on this PC, or Ollama is not running.':nameFor(agent)+' is not installed on this PC.';
+// Only an agent that is here can get a position. One that is on the chart already may stay while it is away.
+async function mustBeHere(team,p){
+  const old=team.positions.find(x=>x.id===p.id),agent=p.agent??old?.agent,model=String(p.model??(agent===old?.agent?old?.model:'')??'');if(!PERMISSIONS.task.includes(agent)||old?.agent===agent&&(agent!=='ollama'||old.model===model)||agent==='ollama'&&!model)return;
+  if(!await isHere(agent,model))throw error(notHere(agent,model)+' Add it under Settings, Agents, first.',409);
+}
+const dispatch=createDispatch({missing:async(agent,model)=>await isHere(agent,model)?'':notHere(agent,model),getState:()=>state,save,running,full,startTask,holdBack,barred,getLimits,append,tellTask,tell,nameFor,sendOn,reach:()=>control('ollama').reach,
   facts:async()=>{const l=dispatch.team().local,p=['away','either'].includes(l.when)||(state.plans||[]).some(p=>!p.closed&&p.jobs.some(j=>j.when==='away'&&j.state==='waiting'))?presence.read():{known:false};return {away:p.known?!p.active:null,gpu:l.games?await gpu.read():null};},
   // Only cards you made yourself: what others write on a shared board starts nothing here.
   boardCards:async()=>{const me=state.me?.id;if(!me)return [];const all=await Promise.all(state.projects.map(async p=>(await readBoard(boardOf(p),me,boardCopy(p))).cards.filter(c=>c.column==='later'&&!c.gone&&!c.stuck&&(c.log||[]).length>0&&c.log.every(g=>g.by===me)&&!state.tasks.some(t=>t.card===c.id)).map(c=>({...c,projectId:p.id})).slice(0,25)));return all.flat();},
@@ -872,7 +886,7 @@ async function superviseStep(card,by){
   else if(card.do==='retry_job'){dispatch.retryJob(card.plan,card.job);said='It starts again.';}
   else if(card.do==='drop_job'){dispatch.dropJob(card.plan,card.job);said='Left out.';}
   else if(card.do==='start_task'){const t=state.tasks.find(t=>t.id===card.task);if(t?.status!=='queued')throw error('That task has changed since, so nothing was done.',409);if(by==='auto'){if(t.hold)throw error('You put this task on hold.',409);said='It starts when its agent is free.';}else said=await startOrLine(t)?'Started.':'It starts when an agent is done.';}
-  else if(card.do==='set_position'){state.team=setPosition(dispatch.team(),{id:card.position,...card.change},{projects:state.projects.map(p=>p.id),agents:PERMISSIONS.task});said='The chart is changed.';}
+  else if(card.do==='set_position'){await mustBeHere(dispatch.team(),{id:card.position,...card.change});state.team=setPosition(dispatch.team(),{id:card.position,...card.change},{projects:state.projects.map(p=>p.id),agents:PERMISSIONS.task});said='The chart is changed.';}
   else throw error('That step is not allowed here.',403);
   await save();dispatch.kick(50);return said;
 }
@@ -884,7 +898,7 @@ async function teamView(){
 }
 // The agents that are ready here and what each may do: for tasks, or for conversations.
 async function agentList(tasks){
-  const [own,others]=await Promise.all([getModels().catch(()=>[]),seeMachines()]),models=[...own.map(m=>({name:m.name,label:m.name+' (on this PC)'})),...others.flatMap(o=>(o.models||[]).map(m=>({name:m.name+'@'+o.id,label:m.name+' (on '+o.name+')',machine:o.name})))],offered=await choices(),handy=new Map(await Promise.all(models.map(async m=>{const at=modelPlace(m.name,machines());return [m.name,await canUseTools(at.model,at)];}))),onOther=new Map(models.map(m=>[m.name,m.machine]));return [...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot','grok'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(tasks&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.label})),...Object.keys(LOCALS).filter(id=>offered[id].models.length&&findLocal(id)).map(id=>({provider:id,model:null,name:LOCALS[id]+' (on this PC)',free:true,web:abilityOf(state.settings?.agents,id,'web')!=='never'}))].filter(a=>tasks?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,...(a.provider==='ollama'?{tools:handy.get(a.model),reach:everyFile(a.model)?'pc':'project',...(onOther.get(a.model)?{machine:onOther.get(a.model)}:{})}:{}),edit:allowed(a.provider,'edit')&&(a.provider!=='ollama'||handy.get(a.model)),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))});
+  const [own,others]=await Promise.all([getModels().catch(()=>[]),seeMachines()]),models=[...own.map(m=>({name:m.name,label:m.name+' (on this PC)'})),...others.flatMap(o=>(o.models||[]).map(m=>({name:m.name+'@'+o.id,label:m.name+' (on '+o.name+')',machine:o.name})))],offered=await choices(),handy=new Map(await Promise.all(models.map(async m=>{const at=modelPlace(m.name,machines());return [m.name,await canUseTools(at.model,at)];}))),onOther=new Map(models.map(m=>[m.name,m.machine]));return [...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot','grok'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(tasks&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.label})),...Object.keys(LOCALS).filter(id=>offered[id].models.length&&findLocal(id)).map(id=>({provider:id,model:null,name:LOCALS[id]+' (on this PC)',free:true,web:abilityOf(state.settings?.agents,id,'web')!=='never'}))].filter(a=>tasks?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,...(a.provider==='ollama'?{tools:handy.get(a.model),reach:everyFile(a.model)?'pc':'project',...(onOther.get(a.model)?{machine:onOther.get(a.model)}:{})}:{}),edit:allowed(a.provider,'edit')&&(a.provider!=='ollama'||handy.get(a.model)),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:{...useFor(control(a.provider)),...(a.free?{model:chosenModel(a.provider,offered[a.provider].models,useFor(control(a.provider)).model,state.tasks)}:{})}});
 }
 // Makes a task from what the person filled in, or from a prompt the secretary passes on. It does not start it.
 async function makeTask(b){
@@ -1349,8 +1363,11 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&route==='/api/team'){
       const b=await body(req),team=dispatch.team(),known={projects:state.projects.map(p=>p.id),agents:PERMISSIONS.task};
       if(b.do==='suggest'){if(team.positions.length&&b.confirm!==true)throw error('Confirm first.');const models=await getModels().catch(()=>[]),local=await Promise.all(models.map(async m=>({provider:'ollama',model:m.name,tools:await canUseTools(m.name)}))),here=['claude','codex','gemini','copilot'].filter(id=>id==='codex'?resolveCodexLaunch():nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(provider=>({provider}));
-        const made=suggestTeam([...here,...local].filter(a=>allowed(a.provider,'task')),randomUUID);if(!made.positions.length)throw error('No agent is connected yet. Connect one under Settings, Agents.',409);state.team={...team,positions:made.positions,supervisor:made.supervisor};}
-      else if(b.do==='position')state.team=setPosition(team,{...b.position,newId:randomUUID()},known);
+        const ready=[...here,...local].filter(a=>allowed(a.provider,'task')),made=suggestTeam(ready,randomUUID,team.positions.find(p=>p.agent==='ollama')?.model);if(!made.positions.length)throw error(ready.length?'Only local models are ready here. Choose Add a position and pick the model yourself.':'No agent is connected yet. Connect one under Settings, Agents.',409);state.team={...team,positions:made.positions,supervisor:made.supervisor};}
+      else if(b.do==='position'){
+        await mustBeHere(team,b.position||{});
+        state.team=setPosition(team,{...b.position,newId:randomUUID()},known);
+      }
       else if(b.do==='remove')state.team=dropPosition(team,b.id);
       else if(b.do==='rules')state.team=setRules(team,b.rules||{});
       else throw error('Unknown choice');

@@ -35,10 +35,15 @@ export function findLocal(id,{env=process.env,win=process.platform==='win32',ele
 }
 
 // ---- The model. These agents need one that can ask for steps.
-const FIRST=['qwen3.5:9b'];
 export async function localModels({list=getModels,able=canUseTools}={}){
   const all=await list().catch(()=>[]),yes=await Promise.all(all.map(m=>able(m.name)));
-  return all.filter((m,i)=>yes[i]).map(m=>({id:m.name,name:m.name,about:'Runs on this PC, free.'})).sort((a,b)=>FIRST.includes(b.id)-FIRST.includes(a.id));
+  return all.filter((m,i)=>yes[i]).map(m=>({id:m.name,name:m.name,about:'Runs on this PC, free.'}));
+}
+// The app never picks among someone's models. It takes the one chosen in Settings, else the last one this agent worked with,
+// else the only one there is. With more than that, the person chooses.
+export function chosenModel(id,models,setting,tasks=[]){
+  if(setting)return setting;const has=m=>models.some(x=>x.id===m),last=tasks.filter(t=>t.provider===id&&has(t.ran?.model)).sort((a,b)=>String(b.startedAt||b.createdAt||'').localeCompare(String(a.startedAt||a.createdAt||'')))[0];
+  return last?last.ran.model:models.length===1?models[0].id:'';
 }
 // Ollama gives a program it does not know a short memory, too short for an agent's own instructions. The longer one belongs
 // to the model, so the app keeps an entry of its own that uses the same files, takes no room, and is left out of the lists.
