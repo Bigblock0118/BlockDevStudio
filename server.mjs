@@ -98,6 +98,8 @@ function noteClaudeLimit(info){
   const w=claudeWindow(info);if(!w)return;
   limits.claude={windows:[...limits.claude.windows.filter(x=>x.id!==w.id),w],checkedAt:now(),message:''};
 }
+// Only present inside the desktop app.
+const desktop=process.parentPort;
 const presence=createPresence();
 let toolbox=null;
 // Reading a month of sessions takes a moment, so share one scan for a minute.
@@ -139,6 +141,7 @@ async function startTask(task){
   if(resume)append(task,'Continuing with your answer.\n');else{task.startedAt=now();task.log='';task.usageBefore=task.usage;}
   try {await save();}
   catch(e){active=null;task.status='failed';task.finishedAt=now();append(task,'Task was not started because it could not be saved: '+e.message+'\n');throw e;}
+  desktop?.postMessage({type:'busy',busy:true});
   void executeTask(task,project,exe,controller,resume);
 }
 async function executeTask(task,project,exe,controller,resume){
@@ -197,6 +200,8 @@ async function executeTask(task,project,exe,controller,resume){
     }
   }catch(e){task.status=controller.signal.aborted?'cancelled':'failed';append(task,e.message+'\n');}
   finally{task.finishedAt=task.status==='waiting'?null:now();active=null;if(task.provider==='codex')limits.codex.checkedAt=null; // Usage changed: ask again.
+    desktop?.postMessage({type:'busy',busy:false});
+    if(task.status==='waiting')desktop?.postMessage({type:'waiting',id:task.id,title:(task.provider==='codex'?'Codex':'Claude')+' needs your answer',question:task.ask.question});
     await save().catch(e=>console.error('Failed to save task',e));void startAnswered();}
 }
 // An answer given while another agent was busy starts as soon as that one ends.
@@ -266,7 +271,10 @@ server.on('error',e=>{
 server.listen(port,host,async()=>{
   try {await initialize();ready=true;}
   catch(e){console.error('BlockDevStudio could not start: '+e.message);process.exitCode=1;server.close();return;}
+  desktop?.postMessage({type:'ready'});
   console.log('BlockDevStudio: '+origin+'\nKeep this terminal open. Press Ctrl+C to stop.');
   if(process.platform==='win32'&&process.argv.includes('--open')){const browser=spawn('explorer.exe',[origin],{detached:true,stdio:'ignore',windowsHide:true});browser.on('error',()=>{});browser.unref();}
 });
-for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.on(sig,()=>{active?.controller.abort();presence.stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();});
+function shutdown(){active?.controller.abort();presence.stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();}
+for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.on(sig,shutdown);
+desktop?.on('message',e=>{if(e.data==='stop')shutdown();});

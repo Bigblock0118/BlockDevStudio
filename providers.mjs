@@ -75,7 +75,9 @@ export function resolveCodexLaunch(env=process.env, win=process.platform==='win3
   try {
     const manifest=JSON.parse(readFileSync(path.join(pkg,'package.json'),'utf8'));
     if(manifest.name!=='@openai/codex'||!['bin/codex.js','./bin/codex.js'].includes(manifest.bin?.codex)||!statSync(entry).isFile())return null;
-    return {command:process.execPath,prefix:[entry],kind:'npm'};
+    // Inside the desktop app this program is not Node, so use the installed one.
+    const node=process.versions.electron?findCommand(['node'],env,win):process.execPath;
+    return nativeExecutable(node)?{command:node,prefix:[entry],kind:'npm'}:null;
   } catch {return null;}
 }
 export async function detect() {

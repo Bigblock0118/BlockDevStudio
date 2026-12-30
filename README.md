@@ -1,12 +1,29 @@
-# BlockDevStudio v0.1
+# BlockDevStudio v0.2
 
 **Your projects. Your agents. One studio.**
 
 Working project name by BigBlock0118. Previously called Forge; the internal FORGE_PORT/FORGE_DATA_DIR variables and .forge-data directory remain compatible with the prototype.
 
-A standalone local-first dashboard for development agents, separate from Stone and Embers. It requires Node.js 22+ and a recent browser. No npm package installation is required.
+A standalone local-first dashboard for development agents, separate from Stone and Embers. Use it as a Windows desktop app, or in a browser with Node.js 22+ and no npm packages.
 
-## Windows quick start
+## Desktop app
+
+The desktop app is the same hub in its own window. It starts the local server itself and stops it, with any running agent, when you close it. The first start offers to copy your projects and tasks from an older BlockDevStudio folder; the old copy is not changed. Its data is then kept in `%APPDATA%\BlockDevStudio\data`.
+
+When an agent needs your answer while you are elsewhere, Windows shows a notification that opens its question.
+
+To build the installer on Windows:
+
+```
+npm ci
+npm run dist
+```
+
+It lands in `dist`. It is not code-signed, so Windows SmartScreen warns the first time you run it. `npm run desktop` opens the app without installing it and uses the same `.forge-data` folder as the browser version, so run one of them at a time.
+
+The window shows only BlockDevStudio's own pages. Other https links open in your normal browser, pages have no access to Electron or Node, and all permission requests are refused. The npm version of Codex still needs Node.js installed.
+
+## Windows quick start (browser version)
 
 1. Extract the ZIP to a folder you control (for example, `C:\Dev\BlockDevStudio`).
 2. Install Node.js 22+ from https://nodejs.org/ if it is not already installed. Install Git if using repository reviews.

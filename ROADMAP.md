@@ -43,7 +43,9 @@
 - [ ] Several agents at once, agents waiting for an answer, and sessions started outside BlockDevStudio.
 
 ## Milestone 4 — distribution
-- [ ] Standalone Windows installer, updates and first-run onboarding.
+- [x] Desktop app with a Windows installer and import of older data.
+- [ ] Validate the installer on the owner’s Windows PC.
+- [ ] Code signing, automatic updates and first-run onboarding.
 - [ ] Accessibility and cross-platform UI verification.
 - [ ] Trademark/domain clearance before public launch.
 - [ ] Optional secure remote access only after threat modeling and authentication.
