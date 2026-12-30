@@ -5,7 +5,7 @@ const say=t=>{$('notice').textContent=t||'';$('notice').hidden=!t;},size=n=>n>=1
 const button=(text,fn)=>{const b=el('button','',text);b.type='button';b.onclick=()=>fn(b);return b;};
 const tick=(text,on,fn)=>{const l=el('label'),i=el('input');i.type='checkbox';i.checked=on;i.onchange=()=>fn(i.checked);l.append(i,text);return l;};
 const pick=(name,list,value,fn)=>{const s=el('select');s.setAttribute('aria-label',name);s.append(...list.map(([v,t])=>new Option(t,v)));s.value=value;s.onchange=()=>fn(s.value);return s;};
-let token='',kind='model',items=[],shown=PAGE,from='',current=null,kept=null,turn=0;
+let token='',kind='model',asked='',items=[],shown=PAGE,from='',current=null,kept=null,turn=0;
 async function api(url){if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;const r=await fetch(url,{headers:{'X-Forge-Token':token}}),d=await r.json();if(!r.ok)throw Error(d.error||'That did not work.');return d;}
 const fileUrl=i=>'/studio-files/'+i.from+'?path='+encodeURIComponent(i.path);
 const clock=s=>!Number.isFinite(s)?'':s<10?s.toFixed(2)+' s':Math.floor(s/60)+':'+String((s%60).toFixed(1)).padStart(4,'0');
@@ -83,10 +83,10 @@ function render(){
 }
 async function load(id){
   from=id;const mine=++turn;items=[];$('list').replaceChildren();$('count').textContent='Looking through the files.';try{sessionStorage.setItem('studio',id);}catch{}
-  try{const d=await api('/api/studio/items?from='+encodeURIComponent(id));if(mine!==turn)return;items=d.items.map(i=>({...i,from:id}));if(d.more)say('This folder is very large, so only part of it is shown.');if(!items.some(i=>i.kind===kind))kind=kinds.find(([k])=>items.some(i=>i.kind===k))?.[0]||kind;shown=PAGE;render();}catch(e){if(mine===turn){$('count').textContent='';say(e.message);}}
+  try{const d=await api('/api/studio/items?from='+encodeURIComponent(id));if(mine!==turn)return;items=d.items.map(i=>({...i,from:id}));if(d.more)say('This folder is very large, so only part of it is shown.');if(!asked&&!items.some(i=>i.kind===kind))kind=kinds.find(([k])=>items.some(i=>i.kind===k))?.[0]||kind;shown=PAGE;render();}catch(e){if(mine===turn){$('count').textContent='';say(e.message);}}
 }
-let typing;$('find').oninput=()=>{clearTimeout(typing);typing=setTimeout(()=>{shown=PAGE;render();},150);};$('more').onclick=()=>{shown+=PAGE;render();};$('from').onchange=()=>load($('from').value);
+let typing;$('find').oninput=()=>{clearTimeout(typing);typing=setTimeout(()=>{shown=PAGE;render();},150);};$('more').onclick=()=>{shown+=PAGE;render();};$('from').onchange=()=>{asked='';load($('from').value);};
 try{
   const s=(await api('/api/state')).state,group=(name,list,kind)=>{const g=el('optgroup');g.label=name;g.append(...list.map(x=>new Option(x.name,kind+'/'+x.id)));return list.length?[g]:[];};$('from').append(...group('Projects',s.projects,'project'),...group('Vaults',s.vaults||[],'vault'));
-  let last='';try{last=sessionStorage.getItem('studio')||'';}catch{}const want=decodeURIComponent(location.hash.slice(1))||last;if([...$('from').options].some(o=>o.value===want))$('from').value=want;if($('from').value)load($('from').value);else render();
+  let last='';try{last=sessionStorage.getItem('studio')||'';}catch{}const ask=new URLSearchParams(location.hash.slice(1)),want=ask.get('from')||last;if(kinds.some(k=>k[0]===ask.get('kind')))kind=asked=ask.get('kind');if([...$('from').options].some(o=>o.value===want))$('from').value=want;if($('from').value)load($('from').value);else render();
 }catch{say('BlockDevStudio is not responding. Check that it is still running.');}
