@@ -25,7 +25,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Search (Ctrl+K, every page) | Tasks, chats, notes by their words, and files by name, in every project and vault |
 | Settings | Projects, notifications, agents, roles, permissions, looks, labels, updates |
 
-Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama models. All but the local models may change files, each in a separate copy that a person looks through first.
+Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama models. All may change files, each in a separate copy that a person looks through first. Local models with tool support can instead be given every file on the PC, a switch in Settings, Agents, that is off at first. They then change real files at once, and the task can put those back.
 
 ## Decisions that hold
 
@@ -57,6 +57,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 ## Not tested yet
 
 - A full update from one installed version to the next through the button.
+- Local models working with files, with a real model. `local.mjs` is tested with a stand-in for Ollama.
 - Gemini and Copilot looking at a picture you added, with a real account.
 - Making a brand new `playtest` branch from the app on the real GitHub.
 - Taking an update out or going back on the real GitHub, and playtest reports synced between two computers.

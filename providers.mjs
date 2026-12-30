@@ -11,7 +11,7 @@ export const providers = [
     setup:{install:'Install the Windows CLI using the official Antigravity CLI setup guide.',verify:'agy --version',signIn:'Run agy and follow its sign-in prompts. Confirm model availability before enabling a dashboard profile.',docs:'https://antigravity.google/docs/getting-started/?app=antigravity&tab=cli'} },
   { id:'copilot', name:'GitHub Copilot', command:'copilot', mode:'Reads, or changes files in its own copy', description:'Use an eligible Copilot account, subject to organization CLI policy.', runnable:true,
     setup:{install:'winget install GitHub.Copilot',verify:'copilot --version',signIn:'Run copilot and enter /login if required. Use your existing GitHub account.',docs:'https://docs.github.com/en/copilot/get-started/cli-quickstart'} },
-  { id:'ollama', name:'Ollama', mode:'Local chat', description:'Prompt-only chat with locally listed models; no repository tools.', runnable:true },
+  { id:'ollama', name:'Ollama', mode:'Runs on this PC', description:'Models with tools read projects and change files, as far as you allow.', runnable:true },
   { id:'grok', name:'Grok Build · Cursor', command:'grok', mode:'Adapter pending', description:'Cursor’s command line agent is now part of Grok Build. Uses your Grok or Cursor plan.', runnable:false,
     setup:{install:'Use the official Windows installer from the Grok Build guide.',verify:'grok --version',signIn:'Run grok login and use your Grok or Cursor account.',docs:'https://docs.grok.com/build/overview'} }
 ];

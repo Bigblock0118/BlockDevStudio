@@ -1,7 +1,7 @@
 {
 const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
-const runs={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Local model'},maker={claude:'Anthropic',codex:'OpenAI',gemini:'Google',copilot:'GitHub'},canEdit=id=>!!agents?.find(a=>a.provider===id)?.edit,names={...runs,cursor:'Cursor',grok:'Grok'},openWork=t=>['open','review'].includes(t.work?.state),OPEN=['running','cancelling','answered'];
+const runs={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Local model'},maker={claude:'Anthropic',codex:'OpenAI',gemini:'Google',copilot:'GitHub'},agentNow=id=>agents?.find(a=>a.provider===id&&(!a.model||a.model===$('agent').value.split('|').slice(1).join('|'))),canEdit=id=>!!agentNow(id)?.edit,names={...runs,cursor:'Cursor',grok:'Grok'},openWork=t=>['open','review'].includes(t.work?.state),OPEN=['running','cancelling','answered'];
 let token='',state={projects:[],tasks:[],chats:[]},running={},asks=[],agents=null,limits=null,was='',opened='',shown='',many=6,failed=[],git=new Map();
 const say=t=>{$('notice').textContent=t||'';$('notice').hidden=!t;if(t)$('notice').scrollIntoView({block:'nearest'});};
 async function api(url,b){if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;const res=await fetch(url,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,...(b?{'Content-Type':'application/json'}:{})},body:b?JSON.stringify(b):undefined});if(res.status===403)token='';const d=await res.json();if(!res.ok)throw Error(d.error||'That did not work.');return d;}
@@ -61,14 +61,17 @@ const saved=k=>{try{return localStorage.getItem(k)||'';}catch{return '';}},store
 function picks(){
   keep($('project'),[...(needs?[['','Choose a project']]:[]),...state.projects.map(p=>[p.id,p.name])],saved('project'));if(needs)$('project').value='';if(!state.projects.length)$('project').replaceChildren(new Option('No projects yet',''));
   if(agents)keep($('agent'),agents.map(a=>[a.provider+'|'+(a.model||''),a.name]),saved('agent'));
-  const [who]=$('agent').value.split('|'),p=state.projects.find(p=>p.id===$('project').value),local=who==='ollama',none=agents&&!agents.length,out=!!p&&!!agents?.find(a=>a.provider===who)?.keepOut?.includes(p.id),blocked=!!none||!!needs||out||!local&&!p;
-  tune(who);$('edit-row').hidden=!canEdit(who)||!!none;const edits=$('edit').checked&&canEdit(who);handing(who,p,edits);
+  const [who]=$('agent').value.split('|'),p=state.projects.find(p=>p.id===$('project').value),local=who==='ollama',none=agents&&!agents.length,out=!!p&&!!agents?.find(a=>a.provider===who)?.keepOut?.includes(p.id),blocked=!!none||!!needs||out||!local&&!p||local&&$('edit').checked&&canEdit(who)&&!p&&agentNow(who)?.reach!=='pc';
+  tune(who);$('edit-row').hidden=!canEdit(who)||!!none;$('edit-row').querySelector('span').textContent=local&&agentNow(who)?.reach==='pc'?'Let it change files. It changes your real files at once, without a copy.':'Let it change files, in its own copy of the project. You look at the changes before anything is added.';const edits=$('edit').checked&&canEdit(who);handing(who,p,edits&&!(local&&agentNow(who)?.reach==='pc'));
   const n=$('agent-note');n.replaceChildren();
   if(none)n.append('No agent is ready here. ',link('Connect one or switch one on','/settings#agents',''));
   else if(needs)n.append('This task is for '+needs+'. ',link('Add its folder as a project first','/settings#projects',''),', or choose the project it should go to.');
   else if(out)n.append(names[who]+' is kept out of '+p.name+'. Pick another agent, or ',link('change its permissions','/settings#roles',''),'.');
   else if(!local&&!p)n.append('Agents need a project. ',link('Add one','/settings#projects',''));
-  else if(local)n.textContent='Runs on this PC and sees only what you write here'+(p?.notes?' and '+p.name+'’s shared notes':'')+'.';
+  else if(local){
+    const a=agentNow(who),pc=a?.reach==='pc',also=p?.notes?' and '+p.name+'’s shared notes':'';
+    n.textContent=!a?.tools?'Runs on this PC and sees only what you write here'+also+'. This model cannot open files.':edits?pc?'Runs on this PC and changes your real files at once, wherever you ask. You can put them back from the task afterwards, except what its commands change.':'Runs on this PC, reads '+(p?.name||'the project')+also+' and works in a separate copy. You look at the change first.':pc?'Runs on this PC and can read any file on it'+(p?', starting in '+p.name:'')+'. It cannot change files.':p?'Runs on this PC and reads '+p.name+also+'. Nothing leaves this PC. It cannot change files.':'Runs on this PC and sees only what you write here.';
+  }
   else if(who)n.textContent=names[who]+' reads the project'+(p?.notes?' and its shared notes':'')+(edits?', works in a separate copy, and cannot push or merge.'+(git.get(p?.id)?.dirty?' Your unsaved changes are not in that copy.':''):' and reports back. It cannot change files.')+' Start sends what it reads to '+maker[who]+' and uses your plan.'+(who==='gemini'&&!edits&&git.get(p?.id)?.dirty?' It reads your last saved version, without your unsaved changes.':'');
   const f=flowNow();if(f&&!blocked)n.append(' The check sends the change to '+maker[f.check]+' and uses that plan too, once for each version.'+(f.tests==='auto'?' Its tests run the changed code on this PC before you have looked at it, except when it changes files that can run things.':''));
   if(forCard&&p?.id===forCard.project)n.append(' This is for a card on your board, which moves along when the agent starts.');
@@ -96,7 +99,7 @@ const remove=t=>{if(confirm('Delete “'+t.title+'” and its answer?'))return a
 function open(id){opened=id;shown='';detail();if(!$('detail').open)$('detail').showModal();$('detail').scrollTop=0;}
 function detail(){
   const t=state.tasks.find(t=>t.id===opened);if(!opened)return;if(!t){$('detail').close();return;}
-  const checks=state.tasks.filter(c=>c.checkOf===t.id),step=stepOf(t),key=JSON.stringify([step?.id,t.flow,t.work,t.posts,checks.map(c=>[c.status,c.answer]),t.status,t.answer,t.kept,t.log?.length,t.go,!!running[t.id]]);if(key===shown)return;shown=key;
+  const checks=state.tasks.filter(c=>c.checkOf===t.id),step=stepOf(t),key=JSON.stringify([step?.id,t.flow,t.work,t.posts,t.changed,checks.map(c=>[c.status,c.answer]),t.status,t.answer,t.kept,t.log?.length,t.go,!!running[t.id]]);if(key===shown)return;shown=key;
   $('d-title').textContent=t.title;$('d-about').textContent=names[t.provider]+(t.model||t.ran?' ('+(t.model||[t.ran.model,t.ran.effort&&t.ran.effort+' effort'].filter(Boolean).join(', '))+')':'')+' · '+about(t);
   const box=$('d-body'),md=x=>Markdown(x,{embed:(b,w,a)=>b.append(a||w),link:(b,w,x)=>{if(/^https:/i.test(w)){const a=el('a','',x);a.href=w;a.target='_blank';a.rel='noopener noreferrer';b.append(a);}else b.append(x);}}),fold=(name,text)=>{const d=el('details');d.append(el('summary','',name),el('pre','plain',text));return d;};
   const openNow=[...box.querySelectorAll('details[open] summary')].map(s=>s.textContent);box.replaceChildren();
@@ -105,6 +108,10 @@ function detail(){
   if(t.ask&&!t.ask.by)box.append(el('h3','','It asks'),el('p','',t.ask.question));const answer=t.ask&&!t.ask.by?t.ask.context:t.answer;
   if(answer)box.append(el('h3','',t.ask&&!t.ask.by?'What it found so far':'Answer'),md(answer));else if(t.status==='failed')box.append(el('h3','','What happened'),el('pre','plain',(t.log||'No details.').trim().slice(-3000)));
   if(t.work&&t.status!=='waiting'&&!OPEN.includes(t.status))box.append(Changes.show(t,{api,load,say,checks,names,open,md,project:projectOf(t),confirm:x=>confirm(x)}));
+  if(t.changed?.length&&!OPEN.includes(t.status)){
+    const now=t.changed.filter(x=>!x.back);box.append(el('h3','','Files it changed'));const list=el('ul');for(const x of t.changed)list.append(el('li','',x.path+(x.back?' (put back)':x.kept?'':' (new)')));box.append(list);
+    if(now.length&&t.status!=='waiting')box.append(button('Put them back as they were',async()=>{if(!confirm('Put back '+now.length+(now.length===1?' file':' files')+' as before this task? New files it made are deleted. Files changed since are left alone.'))return;say('');try{const r=await api('/api/tasks/'+t.id+'/putback',{confirm:true});if(r.left.length)alert('Changed since, so left alone:\n'+r.left.join('\n'));}catch(e){say(e.message);}await load();}));
+  }
   if(t.posts?.length&&t.status!=='waiting'&&!OPEN.includes(t.status))box.append(Posts.show(t,{api,load,names,confirm:x=>confirm(x)}));
   if(t.notes)box.append(fold('Shared notes it was given ('+t.notes.given.length+')',(t.notes.given.join('\n')||'None')+(t.notes.left?'\n'+t.notes.left+' more did not fit':'')));
   const asked=fold('What you asked for',t.prompt);if(t.files?.length)asked.append(Attach.show(t.id,t.files));box.append(asked);if(t.log&&t.status!=='failed')box.append(fold('Technical log',t.log));for(const d of box.querySelectorAll('details'))d.open=openNow.includes(d.firstChild.textContent);

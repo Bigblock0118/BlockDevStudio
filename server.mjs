@@ -8,6 +8,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {READ_RULES,runClaudeReview} from './claude.mjs';
 import {runLive} from './acp.mjs';
+import {canUseTools,DIRECT_RULES,dropTalk,keeper,keepTalk,LOCAL_RULES,putBack,readTalk,runLocal} from './local.mjs';
 import {codexAbilityArgs,runCodex} from './codex.mjs';
 import {ownHooks,projectHooks,savedYes} from './saved.mjs';
 import {killTree} from './processes.mjs';
@@ -52,6 +53,7 @@ const exec=promisify(execFile);
 const base=path.dirname(fileURLToPath(import.meta.url));
 const dataDir=process.env.FORGE_DATA_DIR||path.join(base,'.forge-data');
 const filesDir=path.join(dataDir,'files');
+const talksDir=path.join(dataDir,'local-talks'),undoDir=path.join(dataDir,'local-undo'); // What local models said, and files as they were before one changed them.
 const dataFile=path.join(dataDir,'state.json');
 const lockFile=path.join(dataDir,'instance.lock');
 const port=Number(process.env.FORGE_PORT||4317);
@@ -128,7 +130,7 @@ function barred(id,what,projectId){
   if(!allowed(id,what))return who+' is not allowed to '+WHAT[what]+'. Change it under Settings, Roles and permissions.';
   return projectId&&!allowed(id,what,projectId)?who+' is kept out of '+(state.projects.find(p=>p.id===projectId)?.name||'that project')+'. Change it under Settings, Roles and permissions.':'';
 }
-const taskBar=t=>barred(t.provider,t.checkOf?'check':'task',t.projectId)||(t.edit?barred(t.provider,'edit',t.projectId):'');
+const taskBar=t=>barred(t.provider,t.checkOf?'check':'task',t.projectId)||(t.edit||t.direct?barred(t.provider,'edit',t.projectId):'');
 const offText=id=>(NAMES[id]||'Your local models')+(id==='ollama'?' are':' is')+' switched off. Switch '+(id==='ollama'?'them':'it')+' on under Settings, Agents.';
 // Says why no new work may start, or nothing. Work that is already running is never cut off by this.
 async function holdBack(id){
@@ -422,6 +424,10 @@ async function startTask(task){
   } else {
     const models=await getModels().catch(()=>{throw error('Ollama is not responding at localhost:11434');});
     if(!models.some(m=>m.name===task.model))throw error('Choose a locally listed model.');
+    // Whether it works in a copy or straight on your files follows the setting at the start, and stays so for this task.
+    const pc=control('ollama').reach==='pc';if((task.edit||task.direct)&&!openWork(task)&&!resume){delete task.edit;delete task.direct;task[pc?'direct':'edit']=true;}
+    if(task.direct&&!pc)throw error('Local models may no longer use every file on this PC. Start a new task, or change that in Settings, Agents.',409);
+    if(task.edit&&(!project||!(await gitInfo(project.path)).available))throw error('To change files, a local model needs a project that is in Git. It works in a copy of it.');
   }
   const wait=await holdBack(task.provider);if(wait)throw error(wait,409);const offered=await choices();
   const checks=task.checkOf&&state.tasks.find(t=>t.id===task.checkOf),newer=checks?.work?.state==='review'&&checks.work.head!==task.checked?{head:checks.work.head,prompt:await checkPrompt(checks)}:null; // It waited in line while its author went on.
@@ -486,9 +492,9 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
   const pictures=(added?.pictures||[]).map(p=>p.name?path.join(filesDir,task.id,p.name):p),reply=resume&&!chat?extra+carryOn(task):'';
   const use=chat?useFor(control(task.provider)):task.ran||{}; // A task uses exactly what was checked and recorded when it started.
   // A plain chat and a check of another agent's change stay as they were: they only read.
-  let able=chat||task.checkOf?null:await agreed(task,abilitiesFor(state.settings?.agents,task.provider,{edit}),controller.signal);if(controller.signal.aborted)return;
+  let able=chat||task.checkOf?null:await agreed(task,abilitiesFor(state.settings?.agents,task.provider,{edit:edit||!!task.direct}),controller.signal);if(controller.signal.aborted)return;
   if(edit&&task.provider!=='claude')able||={};
-  if(able&&!resume)notes=abilityRules(able,edit,task.provider)+'\n\n'+notes;
+  if(able&&!resume&&task.provider!=='ollama')notes=abilityRules(able,edit,task.provider)+'\n\n'+notes;
   const live={able,use,pictures,resume:resume?task.session:null,session:id=>{task.session=id;},progress:m=>append(task,m),approve:step=>askStep(task,step,controller.signal),usage:u=>{if(u.total)task.usage=task.usageBefore;addUsage(task,u);}};
   if(task.provider==='codex'&&edit){
     await savedCard(task,'codex',cwd,controller.signal);
@@ -542,16 +548,17 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>{if(u.total)task.usage=task.usageBefore;addUsage(task,u);}
     });
   } else {
-    setActivity(task,'write','a response');
-    const response=await fetch(OLLAMA+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:task.model,messages:chat?messages.map((m,i)=>i===messages.length-1?{...m,content:extra+m.content,...(added?.pictures.length?{images:added.pictures.map(p=>p.data)}:{})}:m):[{role:'system',content:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:extra+notes+task.prompt,...(added?.pictures.length?{images:added.pictures.map(p=>p.data)}:{})}],stream:true,options:{num_ctx:32768}}),signal:controller.signal,redirect:'error'});
-    if(!response.ok)throw Error('Ollama returned '+response.status);
-    let buffer='',done=false;const decoder=new TextDecoder();
-    for await(const chunk of response.body){
-      buffer+=decoder.decode(chunk,{stream:true});
-      let i;while((i=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,i).trim();buffer=buffer.slice(i+1);if(!line)continue;const event=JSON.parse(line);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);if(event.done){done=true;append(task,'Model completed.\n');addUsage(task,{input:event.prompt_eval_count,output:event.eval_count});}}
-    }
-    buffer+=decoder.decode();if(buffer.trim()){const event=JSON.parse(buffer);if(event.error)throw Error(event.error);task.answer=(task.answer+(event.message?.content||'')).slice(-MAX_LOG);if(event.done){done=true;addUsage(task,{input:event.prompt_eval_count,output:event.eval_count});}}
-    if(!done)throw Error('The local model stopped in the middle of its answer. Check that Ollama is still running, then try again.');if(!task.answer.trim())throw Error('The local model gave an empty answer. Try again, or choose another model.');
+    const pc=control('ollama').reach==='pc'&&(!chat||task.role==='chat'),direct=!chat&&!!task.direct,root=chat?files?cwd:pc?os.homedir():null:cwd||(pc?os.homedir():null),tools=!!root&&await canUseTools(task.model);
+    if(!tools&&(edit||direct||chat&&files))throw Error(task.model+' cannot open files, because it has no support for tools. Choose another model under Get more, Models.');
+    const pics=added?.pictures.length?{images:added.pictures.map(p=>p.data)}:{},words=(edit||direct)&&able?abilityRules(able,true,'ollama')+'\n\n':'';
+    if(tools&&!resume&&!chat)append(task,direct?'It may use every file on this PC, starting in '+root+'.\n':pc&&!edit?'It may read every file on this PC, starting in '+root+'.\n':'It works in the project’s folder.\n');
+    let talk;if(chat)talk=messages.map((m,i)=>i===messages.length-1?{...m,content:(tools?LOCAL_RULES+' You can read files here but not change them. For a change, suggest a task on the home page.\n\n':'')+extra+m.content,...pics}:m);
+    else if(resume){talk=await readTalk(talksDir,task.session);talk.push({role:'user',content:reply,...pics});}
+    else talk=[{role:'system',content:tools?LOCAL_RULES+'\n\n'+(edit?EDIT_RULES:direct?DIRECT_RULES:RULES)+'\n\n'+words+ASK_RULES:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:extra+notes+task.prompt,...pics}];
+    const keep=direct?keeper(path.join(undoDir,task.id),task.changed||=[]):null;
+    await runLocal({model:task.model,messages:talk,cwd:tools?root:null,edit:edit||direct,able:able||{},all:pc&&!edit,closed:pc&&!edit?[dataDir]:[],...(keep?{before:async f=>{await keep.before(f);await save();},after:keep.after}:{}),approve:step=>askStep(task,step,controller.signal),signal:controller.signal,godot:await godotProgram(),
+      progress:m=>append(task,m),answer:m=>{task.answer=m.slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u)});
+    if(tools&&!chat&&!controller.signal.aborted){const id=isSession(task.session)?task.session:randomUUID();await keepTalk(talksDir,id,talk);task.session=id;}
   }
 }
 // Files you added go along with your words: those of a new task, of your answer, or of the last chat message.
@@ -593,7 +600,7 @@ async function executeTask(task,project,exe,controller,resume){
     else{
       if(resume)(task.talk||=[]).push({question:task.ask.question,answer:task.reply,at:now(),...(task.replyFiles?.length?{files:task.replyFiles}:{}),...(task.ask.by?{by:task.ask.by}:{})});
       delete task.reply;delete task.replyFiles;delete task.ask;
-      const ask=task.provider!=='ollama'&&isSession(task.session)?parseAsk(task.answer):null;
+      const ask=isSession(task.session)?parseAsk(task.answer):null;
       if(ask){task.ask={...ask,at:now()};ended='waiting';append(task,'Waiting for your answer.\n');}else ended='completed';
     }
   }catch(e){ended=controller.signal.aborted?'cancelled':'failed';append(task,e.message+'\n');}
@@ -967,12 +974,12 @@ const server=http.createServer(async(req,res)=>{
       if(req.method==='POST'&&vaultRoute[2]==='remove'){if(state.hub===v.id)delete state.hub;state.vaults=state.vaults.filter(x=>x!==v);await save();return json(res,200,{ok:true});} // The folder stays.
     }
     if(req.method==='GET'&&['/api/chat-agents','/api/task-agents'].includes(route)){
-      const models=await getModels().catch(()=>[]),offered=await choices();return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(route==='/api/task-agents'&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.name+' (on this PC)'}))].filter(a=>route==='/api/task-agents'?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,edit:allowed(a.provider,'edit'),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))}));
+      const models=await getModels().catch(()=>[]),offered=await choices(),handy=new Map(await Promise.all(models.map(async m=>[m.name,await canUseTools(m.name)])));return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(route==='/api/task-agents'&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.name+' (on this PC)'}))].filter(a=>route==='/api/task-agents'?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,...(a.provider==='ollama'?{tools:handy.get(a.model),reach:control('ollama').reach||'project'}:{}),edit:allowed(a.provider,'edit')&&(a.provider!=='ollama'||handy.get(a.model)),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))}));
     }
     if(req.method==='POST'&&route==='/api/chats'){
       const b=await body(req),role=oneOf(b.role,ROLES),provider=oneOf(b.provider,['claude','codex','gemini','copilot','ollama']),text=textField(b.text,24000);let place=null;
       if(b.place?.vault){if(!state.vaults?.some(v=>v.id===b.place.vault))throw error('Vault not found',404);place={vault:b.place.vault};}else if(b.place?.project){if(!state.projects.some(p=>p.id===b.place.project))throw error('Project not found',404);place={project:b.place.project};}
-      if(['secretary','designer'].includes(role))place=null;const bar=barred(provider,role,place?.project);if(bar)throw error(bar,403);if(place&&provider==='gemini')throw error(GEMINI_PLACE);if(place&&provider==='ollama')throw error('Local models cannot look at files. Choose Claude or Codex.');
+      if(['secretary','designer'].includes(role))place=null;const bar=barred(provider,role,place?.project);if(bar)throw error(bar,403);if(place&&provider==='gemini')throw error(GEMINI_PLACE);
       const chat={id:randomUUID(),role,title:text.replace(/\s+/g,' ').slice(0,60),provider,model:provider==='ollama'?textField(b.model,200):null,place,session:null,status:'idle',error:'',createdAt:now(),messages:[]};
       const files=await claim(filesDir,b.files,chat.id);say(chat,'you',text,files.length?{files}:{});(state.chats||=[]).unshift(chat);await sendChat(chat);return json(res,201,{id:chat.id});
     }
@@ -1056,8 +1063,8 @@ const server=http.createServer(async(req,res)=>{
       if(b.provider!=='ollama'&&!state.projects.some(p=>p.id===b.projectId))throw error('Select a project.');
       const task={id:randomUUID(),title:textField(b.title,120),prompt:textField(b.prompt,24000),projectId:b.projectId||null,provider:b.provider,model:b.provider==='ollama'?textField(b.model,200):null,status:'queued',createdAt:now(),log:'',answer:'',...(b.edit===true?{edit:true}:{})};
       if(b.use&&b.provider!=='ollama'){const {model='',effort=''}=b.use,own=pickUse((await choices())[b.provider],{model:model||control(b.provider).model,effort});if(!model)delete own.model;if(own.model||own.effort)task.use=own;}
-      if(task.edit&&!PERMISSIONS.edit.includes(task.provider))throw error('A local model cannot change files. Choose another agent.');
-      if(b.flow){if(!task.edit)throw error('Only a task that may change files can be handed on.');task.flow=readFlow(b.flow);const no=barred(task.flow.check,'check',task.projectId);if(no)throw error(no,403);}
+      if(task.edit&&!PERMISSIONS.edit.includes(task.provider))throw error('That agent cannot change files.');if(task.edit&&task.provider==='ollama'){if(control('ollama').reach==='pc'){delete task.edit;task.direct=true;}else if(!task.projectId)throw error('Select a project.');}
+      if(b.flow){if(!task.edit)throw error('Only a task that may change files in a copy can be handed on.');task.flow=readFlow(b.flow);const no=barred(task.flow.check,'check',task.projectId);if(no)throw error(no,403);}
       if(b.card!==undefined){const p=boardProject(b.projectId);if(!(await readBoard(boardOf(p),state.me?.id,boardCopy(p))).cards.some(c=>c.id===b.card))throw error('That card is no longer on the board.',404);task.card=b.card;}
       const bar=taskBar(task);if(bar)throw error(bar,403);const files=await claim(filesDir,b.files,task.id);if(files.length)task.files=files;state.tasks.unshift(task);await save();return json(res,201,task);
     }
@@ -1111,6 +1118,11 @@ const server=http.createServer(async(req,res)=>{
       if(b.do==='task'&&a.again){run.agreed.add(a.again);for(const x of run.asks.filter(x=>x!==a&&x.again===a.again))x.done({ok:true});}
       a.done({ok:b.do!=='no',note:b.do==='no'&&typeof b.note==='string'?b.note.trim().slice(0,1000):''});return json(res,200,{ok:true});
     }
+    const back=req.method==='POST'&&route.match(/^\/api\/tasks\/([\w-]+)\/putback$/);
+    if(back){
+      const task=state.tasks.find(t=>t.id===back[1]),b=await body(req);if(!task?.changed?.some(x=>!x.back))throw error('There is nothing to put back.',404);if(b.confirm!==true)throw error('Confirm first.');if(running.has(task.id)||inUse(task.id))throw error('Stop the task first.',409);
+      const r=await putBack(path.join(undoDir,task.id),task.changed);await save();return json(res,200,r);
+    }
     const posting=req.method==='POST'&&route.match(/^\/api\/tasks\/([\w-]+)\/posts\/([\w-]+)$/);
     if(posting){
       const task=state.tasks.find(t=>t.id===posting[1]),p=task?.posts?.find(p=>p.id===posting[2]),b=await body(req);if(!p)throw error('That request was not found.',404);if(p.state!=='open')throw error('That was answered already.',409);
@@ -1157,7 +1169,7 @@ const server=http.createServer(async(req,res)=>{
         else{if(!running.has(id))throw error('Task is not running',409);task.status='cancelling';running.get(id).controller.abort();await save();}
         if(mendFlows())await save();
       }
-      if(action==='delete'){if(running.has(id))throw error('Cancel the active task first.',409);if(task.work?.state==='open')await settle(task);if(openWork(task))throw error('Add this change to your project or throw it away first.',409);if(task.work?.state==='added')await dropBranch(await copyGit(),task.work);state.tasks=state.tasks.filter(t=>t.id!==id);mendFlows();await save();await forget(filesDir,id);}
+      if(action==='delete'){if(running.has(id))throw error('Cancel the active task first.',409);if(task.work?.state==='open')await settle(task);if(openWork(task))throw error('Add this change to your project or throw it away first.',409);if(task.work?.state==='added')await dropBranch(await copyGit(),task.work);state.tasks=state.tasks.filter(t=>t.id!==id);mendFlows();await save();await forget(filesDir,id);if(task.provider==='ollama'){await dropTalk(talksDir,task.session);await rm(path.join(undoDir,id),{recursive:true,force:true}).catch(()=>{});}}
       return json(res,200,{ok:true});
     }
     throw error('Not found',404);

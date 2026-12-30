@@ -7,7 +7,7 @@ export const LEVELS=Object.freeze(['never','ask','auto']);
 // Codex keeps its commands in a sandbox, so they run by themselves there and it asks to leave it. It reads through commands too, so they are never all off.
 // It cannot ask before each search either, so its web access starts switched off.
 const FIRST={commands:'ask',web:'ask',helpers:'auto',addons:'ask'},FIRST_OF={codex:{commands:'auto',web:'never'}},LEVELS_OF={codex:{commands:['ask','auto']}};
-const HAVE=Object.freeze({claude:Object.keys(ABILITIES),codex:['commands','web','helpers'],gemini:['commands','web','helpers'],copilot:['commands','web','helpers']});
+const HAVE=Object.freeze({claude:Object.keys(ABILITIES),codex:['commands','web','helpers'],gemini:['commands','web','helpers'],copilot:['commands','web','helpers'],ollama:['commands']});
 export const canDo=id=>HAVE[id]||[];
 export const firstLevel=(id,what)=>FIRST_OF[id]?.[what]||FIRST[what];
 export const levelsOf=(id,what)=>canDo(id).includes(what)?LEVELS_OF[id]?.[what]||LEVELS:[];
