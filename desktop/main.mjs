@@ -1,5 +1,5 @@
 // The desktop window around the local server. The page gets no Electron access.
-import {app,BrowserWindow,Menu,Notification,dialog,session,shell,utilityProcess} from 'electron';
+import {app,BrowserWindow,nativeTheme,Menu,Notification,dialog,session,shell,utilityProcess} from 'electron';
 import {mkdirSync} from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -11,6 +11,7 @@ const dataDir=process.env.FORGE_DATA_DIR||(app.isPackaged?path.join(app.getPath(
 let win=null,server=null,origin='',busy=false,closing=false,stderr='';
 
 const free=port=>new Promise(resolve=>{const s=net.createServer();s.once('error',()=>resolve(0));s.listen(port,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p));});});
+const paint=()=>nativeTheme.shouldUseDarkColors?'#101214':'#eef0f3'; // Matches theme.css, so the window does not flash.
 const go=route=>{if(win&&origin)win.loadURL(origin+route);};
 const show=()=>{if(!win)return;if(win.isMinimized())win.restore();win.show();win.focus();};
 
@@ -19,6 +20,7 @@ function startServer(port){
     server=utilityProcess.fork(path.join(root,'server.mjs'),[],{env:{...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:dataDir},cwd:app.getPath('home'),stdio:['ignore','ignore','pipe'],serviceName:'BlockDevStudio server'});
     server.stderr.on('data',s=>{stderr=(stderr+s).slice(-2000);});
     server.on('message',m=>{
+      if(['ready','theme'].includes(m?.type)&&['system','light','dark'].includes(m.theme)){nativeTheme.themeSource=m.theme;win?.setBackgroundColor(paint());}
       if(m?.type==='ready')resolve();
       if(m?.type==='busy')busy=m.busy===true;
       if(m?.type==='waiting')tell(m);
@@ -46,7 +48,7 @@ function menu(){
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'File',submenu:[{label:'Open data folder',click:()=>shell.openPath(dataDir)},{type:'separator'},{role:'quit'}]},
     {label:'Edit',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},
-    {label:'Go',submenu:[{label:'Dashboard',accelerator:'CmdOrCtrl+1',click:()=>go('/')},{label:'Live agents',accelerator:'CmdOrCtrl+2',click:()=>go('/live')},{label:'Toolbox',accelerator:'CmdOrCtrl+3',click:()=>go('/toolbox')},{label:'Chat room',accelerator:'CmdOrCtrl+4',click:()=>go('/chats')},{label:'Vaults',accelerator:'CmdOrCtrl+5',click:()=>go('/vault')},{label:'Set up',accelerator:'CmdOrCtrl+6',click:()=>go('/setup')}]},
+    {label:'Go',submenu:[{label:'Dashboard',accelerator:'CmdOrCtrl+1',click:()=>go('/')},{label:'Live agents',accelerator:'CmdOrCtrl+2',click:()=>go('/live')},{label:'Toolbox',accelerator:'CmdOrCtrl+3',click:()=>go('/toolbox')},{label:'Chat room',accelerator:'CmdOrCtrl+4',click:()=>go('/chats')},{label:'Vaults',accelerator:'CmdOrCtrl+5',click:()=>go('/vault')},{label:'Settings',accelerator:'CmdOrCtrl+6',click:()=>go('/settings')}]},
     {label:'View',submenu:[{role:'reload'},{type:'separator'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'},...(app.isPackaged?[]:[{role:'toggleDevTools'}])]}
   ]));
 }
@@ -66,7 +68,7 @@ async function start(){
   menu();session.defaultSession.setPermissionRequestHandler((_,__,done)=>done(false));session.defaultSession.setPermissionCheckHandler(()=>false);
   await firstStart();mkdirSync(dataDir,{recursive:true});
   const port=await free(4317)||await free(0);await startServer(port);origin='http://127.0.0.1:'+port;
-  win=new BrowserWindow({width:1440,height:940,minWidth:420,minHeight:500,show:false,backgroundColor:'#101214',title:'BlockDevStudio',icon:path.join(root,'desktop','icon.png'),webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false}});
+  win=new BrowserWindow({width:1440,height:940,minWidth:420,minHeight:500,show:false,backgroundColor:paint(),title:'BlockDevStudio',icon:path.join(root,'desktop','icon.png'),webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false}});
   win.once('ready-to-show',()=>win.show());win.on('focus',()=>win.flashFrame(false));
   win.on('close',e=>{
     if(closing||!busy)return;

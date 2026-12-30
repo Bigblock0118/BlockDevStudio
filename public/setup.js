@@ -1,11 +1,11 @@
 {
 const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
-let state={projects:[],look:{}},found=null,setup=null,api,was='',waitingFor='';
+let state={projects:[],look:{},vaults:[],hub:''},found=null,setup=null,api,was='',waitingFor='';
 const say=text=>{$('notice').textContent=text||'';$('notice').hidden=!text;if(text)$('notice').scrollIntoView({block:'nearest'});};
 const go=async(...a)=>{say('');try{const r=await api(...a);await load();return r;}catch(e){say(e.message);}};
 let designs=null,full={chats:[],active:null,activity:null},chatAgents=[];
-async function load(){const data=await api('/api/state');full={chats:data.state.chats||[],active:data.active,activity:data.activity};designs?.show();state={projects:data.state.projects,look:data.state.look||{},tasks:data.state.tasks};const now=JSON.stringify([state.projects,state.look]);if(now!==was){was=now;Office.setDesigns(state.look.own);projects();look();characters();gitCheck();}}
+async function load(){const data=await api('/api/state');full={chats:data.state.chats||[],active:data.active,activity:data.activity};designs?.show();state={projects:data.state.projects,look:data.state.look||{},vaults:data.state.vaults||[],hub:data.state.hub||'',tasks:data.state.tasks};const now=JSON.stringify([state.projects,state.look,state.hub]);if(now!==was){was=now;Office.setDesigns(state.look.own);projects();look();characters();sharing();gitCheck();}}
 const baseName=p=>p.split(/[\\/]/).filter(Boolean).pop()||p;
 // Draws part of a real building: a project's wing, or the office.
 function shot(floors,lookNow,crop){
@@ -56,7 +56,7 @@ const why={
   signin:()=>'A terminal opens with the official sign-in. Finish it there and this card updates by itself.',
   missing:a=>a.id==='ollama'?'Install Ollama and start it to use free models on your own PC.':'A terminal opens and runs the official installer. This card updates when it is done.',
   other:a=>a.id==='codex'?'Codex is signed in with an API key, which is billed per use. Sign in with ChatGPT to use your plan.':'Claude is set up with a key or another provider. BlockDevStudio only runs it on your subscription.',
-  found:()=>'BlockDevStudio cannot give it tasks yet.',empty:()=>'Download a model in Ollama, for example with: ollama pull qwen3',ready:a=>a.id==='ollama'?a.models.length+(a.models.length===1?' model':' models')+' on this PC. It answers from what you paste.':'Uses your own subscription, read-only.'};
+  found:()=>'BlockDevStudio cannot give it tasks yet.',empty:()=>'Download a model in Ollama, for example with: ollama pull qwen3',ready:a=>a.id==='ollama'?a.models.length+(a.models.length===1?' model':' models')+' on this PC. It answers from what you paste.':'Uses your own subscription. It only reads your project, unless you let a task change files in its own copy.'};
 function agents(){
   const list=setup.agents,rank=a=>a.runs?0:1;
   $('agent-list').replaceChildren(...[...list].sort((a,b)=>rank(a)-rank(b)).map(a=>{
@@ -96,6 +96,27 @@ function characters(){
   }else out.push(...swatches('color','Color',['#e08a5b','#d9e2e8','#6ea2ff','#b48cf2','#f2ead8','#8d97a3','#e2607e','#69c7a0','#ffd76b','#5fd0d8']),...drawings('hat','Head',Office.agentHats,(c,id)=>Office.robotSample(c,who,{color:state.look.people?.agents?.[who]?.color,hat:id})));
   out.push(button('Back to the original look',()=>change({reset:true}),'plain'));box.replaceChildren(...out);if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus({preventScroll:true});
 }
+// ---- One part of Settings at a time, kept in the address so other pages can link to it.
+const parts=[['general','General'],['projects','Projects'],['agents','Agents'],['notes','Shared notes'],['tests','Tests and builds'],['look','Building style'],['characters','Characters'],['history','Bring in chats'],['about','About and your data']];
+function part(){const want=location.hash.slice(1),now=parts.some(p=>p[0]===want)?want:'general';for(const [id] of parts)$(id).hidden=id!==now;$('parts').replaceChildren(...parts.map(([id,name])=>{const a=el('a','',name);a.href='#'+id;if(id===now)a.setAttribute('aria-current','true');return a;}));const on=$('parts').querySelector('[aria-current]');$('parts').scrollLeft=on.offsetLeft-$('parts').clientWidth/2+on.offsetWidth/2;document.title=parts.find(p=>p[0]===now)[1]+' · Settings';if(now==='look')look();}
+addEventListener('hashchange',()=>{part();scrollTo(0,0);});
+let prefs=null;
+async function general(){
+  prefs=await api('/api/settings');$('s-next').checked=prefs.next;$('s-notify').checked=prefs.notify;$('s-notify').disabled=!prefs.desktop;if(!prefs.desktop)$('s-notify-note').textContent='Only the desktop app can send notifications. You are using BlockDevStudio in a browser.';themes();
+  $('godot-now').textContent=prefs.godot?'Using '+prefs.godot:prefs.godotFound?'Found on this computer. You only need to fill this in to use a different one.':'Not found yet. Paste where the program is.';
+  $('facts').replaceChildren(...[['Version',prefs.version],['Your data is in',prefs.dataDir],['Running as',prefs.desktop?'Desktop app':'Browser version']].flatMap(([a,b])=>[el('dt','',a),el('dd','',b)]));
+}
+function themes(){$('themes').replaceChildren(...[['system','Match this computer'],['light','Light'],['dark','Dark']].map(([id,name])=>{const b=button(name,async()=>{prefs.theme=id;themes();try{if(window.SetupSample){if(id==='system')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=id;}else await setTheme(id);}catch(e){say(e.message);}});b.setAttribute('aria-pressed',String(prefs.theme===id));return b;}));}
+addEventListener('themechange',()=>{if(prefs){prefs.theme=document.documentElement.dataset.theme||'system';themes();}});
+const choose=async b=>{say('');try{Object.assign(prefs,await api('/api/settings',b));}catch(e){say(e.message);await general();}};
+$('s-next').onchange=()=>choose({next:$('s-next').checked});$('s-notify').onchange=()=>choose({notify:$('s-notify').checked});
+$('godot-form').onsubmit=async e=>{e.preventDefault();say('');try{await api('/api/godot',{path:$('godot').value.trim()});$('godot').value='';await general();}catch(x){say(x.message);}};
+function sharing(){
+  const v=state.vaults.find(v=>v.id===state.hub),a=el('a','btn',v?'Open the studio vault':'Make or choose the studio vault');a.href='/vault'+(v?'#'+v.id:'');$('hub-now').replaceChildren(el('p','',v?v.name+', in '+v.path:'You have no studio vault yet, so agents get no shared notes.'),a);
+  $('note-list').replaceChildren(...(v?state.projects:[]).map(p=>{const l=el('label','set'),w=el('div'),i=el('input');i.type='checkbox';i.checked=!!p.notes;i.onchange=async()=>{await go('/api/projects/'+p.id+'/share',{on:i.checked});sharing();};w.append(el('b','',p.name),el('small','',p.notes?'Its notes are in Projects/'+p.notes:'Agents on this project get no shared notes'));l.append(w,i);return l;}));
+  $('build-list').replaceChildren(...state.projects.map(p=>{const r=el('div','set'),w=el('div'),a=el('a','btn','Change');w.append(el('b','',p.name),el('small','','Updates collect in '+(p.builds?.branch||'playtest')+' and go to '+(p.builds?.main||'main')+'. '+(p.builds?.need?p.builds.need.length+(p.builds.need.length===1?' check is':' checks are')+' required.':'Every check that runs on '+(p.builds?.main||'main')+' is required.')));a.href='/builds?edit#'+p.id;r.append(w,a);return r;}));
+  if(!state.projects.length)$('build-list').replaceChildren(el('p','note','Add a project first.'));
+}
 $('filter').oninput=hits;
 $('by-path').onsubmit=async e=>{e.preventDefault();const p=$('path').value.trim().replace(/^"|"$/g,'');if(p){await addProject(p);if($('notice').hidden)$('path').value='';}};
 $('pick').onclick=async()=>{$('pick').disabled=true;const r=await go('/api/projects/pick',{});$('pick').disabled=false;if(r?.path)await addProject(r.path);};
@@ -104,10 +125,11 @@ $('pick').onclick=async()=>{$('pick').disabled=true;const r=await go('/api/proje
   else{let token='';api=async(url,body)=>{
     if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;
     const res=await fetch(url,{method:body?'POST':'GET',headers:{'X-Forge-Token':token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined}),data=await res.json();if(!res.ok)throw Error(data.error||'That did not work.');return data;};}
+  part();general().catch(()=>{});
   try{await load();}catch{say('BlockDevStudio is not responding. Check that it is still running.');}
   api('/api/chat-agents').then(a=>{chatAgents=a;designs?.show();}).catch(()=>{});
   designs=Chat.create($('design-chat'),{call:async(url,b)=>{const r=await api(url,b);await load();return r;},preview:k=>Office.designPreview(k),data:()=>({...full,projects:state.projects,vaults:[],agents:chatAgents})});designs.open('designer',Chat.latest(full.chats,'designer'));
   const follow=async()=>{if(full.chats.some(c=>c.role==='designer'&&['running','queued'].includes(c.status)))try{await load();}catch{}setTimeout(follow,1000);};follow();
-  find();history_();const again=async()=>{await check();setTimeout(again,document.hidden?20000:5000);};again();if(location.hash)document.querySelector(location.hash)?.scrollIntoView();
+  find();history_();const again=async()=>{await check();setTimeout(again,document.hidden?20000:5000);};again();
 })();
 }

@@ -45,7 +45,7 @@ function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
   async function send(text){
     const c=chat(),area=foot.querySelector('textarea');if(!text.trim())return;for(const b of foot.querySelectorAll('button'))b.disabled=true;let ok;
     if(c)ok=await tell('/api/chats/'+id+'/say',{text});
-    else{const pick=foot.querySelector('.c-agent'),a=data().agents[Number(pick?.value)||0];if(!a){fail('No agent is connected yet. Connect one on the Set up page.');ok=null;}
+    else{const pick=foot.querySelector('.c-agent'),a=data().agents[Number(pick?.value)||0];if(!a){fail('No agent is connected yet. Connect one in Settings.');ok=null;}
       else{try{localStorage.setItem('chat-agent-'+role,a.provider+'/'+(a.model||''));}catch{}const at=foot.querySelector('.c-place'),[kind,which]=(at?at.value:place).split(':');ok=await tell('/api/chats',{role,provider:a.provider,model:a.model,text,...(which?{place:{[kind]:which}}:{})});if(ok?.id){id=ok.id;opened(id);}}}
     if(ok&&area){area.value='';drafts.delete(role+(c?id:''));}for(const b of foot.querySelectorAll('button'))b.disabled=false;key='';show();foot.querySelector('textarea')?.focus({preventScroll:true});
   }

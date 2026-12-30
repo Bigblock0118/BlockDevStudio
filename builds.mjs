@@ -43,15 +43,17 @@ async function compare(api,repo,main,head){
   return {commits,behind:info?.behind_by||0,more:commits.length<(info?.total_commits||0)};
 }
 const openPrs=async(api,repo,main)=>(await api('repos/'+repo+'/pulls?state=open&base='+encodeURIComponent(main)+'&per_page=100')).filter(p=>p.head?.ref?.startsWith(PR_PREFIX)&&p.head.repo?.full_name?.toLowerCase()===repo.toLowerCase()).map(p=>({number:p.number,title:p.title,url:p.html_url,sha:p.head.sha}));
-export async function readBuilds(api,repo,{branch,main}){
+// A build passes only when every expected check ran. Without a choice in Settings, that is each check that normally runs on the main version.
+export const expected=runs=>[...new Set(runs.filter(r=>r.event==='push'&&r.name&&!['skipped','neutral'].includes(r.conclusion)).map(r=>String(r.name).slice(0,80)))].sort();
+export async function readBuilds(api,repo,{branch,main,need=null}){
   const [tip,mainRuns,prs]=await Promise.all([api('repos/'+repo+'/branches/'+branch).catch(e=>{if(e.code===404)return null;throw e;}),api('repos/'+repo+'/actions/runs?branch='+encodeURIComponent(main)+'&per_page=30'),openPrs(api,repo,main)]);
   const runsOn=mainRuns.workflow_runs||[],latest=runsOn[0]?.head_sha,now=latest?{sha:latest,title:String(runsOn[0].display_title||'').slice(0,200),at:runsOn[0].created_at,state:checkState(runsOn.filter(r=>r.head_sha===latest)),runs:runsOn.filter(r=>r.head_sha===latest).map(runView)}:null;
-  const base={repo,branch,main,exists:!!tip,now,pr:prs[0]||null,builds:[],updates:[],behind:0,checkedAt:new Date().toISOString()};if(!tip)return base;
+  const usual=expected(runsOn),needs=need||usual,base={repo,branch,main,needs,usual:[...new Set([...usual,...needs])],exists:!!tip,now,pr:prs[0]||null,builds:[],updates:[],behind:0,checkedAt:new Date().toISOString()};if(!tip)return base;
   const head=tip.commit.sha,[{commits,behind,more},ran]=await Promise.all([compare(api,repo,main,head),api('repos/'+repo+'/actions/runs?branch='+encodeURIComponent(branch)+'&per_page=100')]);
   const updates=updatesOf(commits,head),runs=(ran.workflow_runs||[]).filter(r=>r.event!=='pull_request');
   // A build is a version of the branch that GitHub tested, or its newest version.
   const starts=updates.map((u,i)=>i).filter(i=>i===0||runs.some(r=>r.head_sha===updates[i].sha));
-  const builds=starts.map((i,k)=>{const mine=runs.filter(r=>r.head_sha===updates[i].sha);return {sha:updates[i].sha,at:updates[i].at,state:checkState(mine),runs:mine.map(runView),news:updates.slice(i,starts[k+1]??updates.length),total:updates.slice(i).filter(u=>u.kind==='update').length};});
+  const builds=starts.map((i,k)=>{const mine=runs.filter(r=>r.head_sha===updates[i].sha);const state=checkState(mine),missing=needs.filter(n=>!mine.some(r=>String(r.name).slice(0,80)===n&&!['skipped','neutral'].includes(r.conclusion)));return {sha:updates[i].sha,at:updates[i].at,state:state==='passed'&&missing.length?'partial':state,missing:state==='none'?[]:missing,runs:mine.map(runView),news:updates.slice(i,starts[k+1]??updates.length),total:updates.slice(i).filter(u=>u.kind==='update').length};});
   await Promise.all(builds.filter(b=>b.state==='passed').slice(0,3).map(async b=>{
     const kept=await Promise.all(b.runs.filter(r=>r.conclusion==='success').map(r=>api('repos/'+repo+'/actions/runs/'+r.id+'/artifacts?per_page=30').then(a=>(a.artifacts||[]).filter(x=>!x.expired).map(x=>({name:x.name,size:x.size_in_bytes,url:r.url})),()=>[])));b.files=kept.flat().sort((x,y)=>y.size-x.size);
   }));
@@ -63,10 +65,11 @@ export function draftPr(build,updates,now=new Date()){
     body:'## What and why\n\nEverything in test build `'+build.sha.slice(0,9)+'`, played and marked as working.\n\n'+list.map(u=>'- '+clean(u.title)+' ('+clean(u.by)+', `'+u.sha.slice(0,7)+'`)').join('\n')+'\n\n## How it was tested\n\n'+build.runs.filter(r=>r.conclusion==='success').map(r=>'- '+clean(r.name)+': passed').join('\n')+'\n\nUse a merge commit, so the test branch and the main branch stay in step.\n'};
 }
 // Freezes the tested version on its own branch, so updates that arrive later stay out, then opens one pull request.
-export async function openPr(api,repo,{branch,main},sha,{title,body},played,now=new Date()){
+export async function openPr(api,repo,{branch,main,need},sha,{title,body},played,now=new Date()){
   if(!SHA.test(sha))throw fail('That build was not found.',404);
-  const seen=await readBuilds(api,repo,{branch,main}),build=seen.builds.find(b=>b.sha===sha);
+  const seen=await readBuilds(api,repo,{branch,main,need}),build=seen.builds.find(b=>b.sha===sha);
   if(!build)throw fail('That build is no longer waiting. It may already be on '+main+'.');
+  if(build.state==='partial')throw fail('Not every check ran for this build. Missing: '+build.missing.join(', ')+'.');
   if(build.state!=='passed')throw fail('The tests for this build have not all passed.');
   if(!played)throw fail('Mark this build as played and working first.');
   if(!build.total)throw fail('This build has no updates that '+main+' does not have.');

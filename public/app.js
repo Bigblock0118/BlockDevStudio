@@ -28,7 +28,7 @@ function render(){
   const fill=(id,list)=>{const box=$(id).querySelector('.cards'),at=document.activeElement?.closest('.cards')===box?[...box.querySelectorAll('button,a')].indexOf(document.activeElement):-1;$(id).hidden=!list.length;box.replaceChildren(...list);if(at>=0)box.querySelectorAll('button,a')[at]?.focus();};
   fill('needs',needs.map(t=>t.status==='review'?card(t,button('Look at changes',()=>open(t.id),'go')):t.status==='waiting'?card(t,link('Answer','/live#'+t.id,'btn go')):card(t,...(runs[t.provider]?[button('Try again',()=>act(t,'retry',{confirm:true}),'go')]:[]),button('Dismiss',()=>act(t,'dismiss')))));
   failed=needs.filter(t=>t.status==='failed');$('clear').hidden=failed.length<3;
-  fill('now',[...busy.sort((a,b)=>(b.id===active)-(a.id===active)).map(t=>card(t,button(t.go&&t.status==='queued'?'Not now':'Stop',()=>act(t,'cancel')))),...chats.map(c=>{const x=el('article','task');x.append(face(c.provider),link(c.title,['secretary','janitor'].includes(c.role)?'/live#'+c.role:c.role==='designer'?'/setup':'/chats#'+c.id,'name'),el('small','',c.status==='running'?'Answering your chat':'Your chat waits for its turn'));return x;})]);
+  fill('now',[...busy.sort((a,b)=>(b.id===active)-(a.id===active)).map(t=>card(t,button(t.go&&t.status==='queued'?'Not now':'Stop',()=>act(t,'cancel')))),...chats.map(c=>{const x=el('article','task');x.append(face(c.provider),link(c.title,['secretary','janitor'].includes(c.role)?'/live#'+c.role:c.role==='designer'?'/settings#look':'/chats#'+c.id,'name'),el('small','',c.status==='running'?'Answering your chat':'Your chat waits for its turn'));return x;})]);
   fill('saved',saved.map(t=>card(t,button('Start',()=>act(t,'run',{confirm:true}),'go'),button('Delete',()=>remove(t)))));
   fill('done',done.slice(0,many).map(t=>card(t,button('Open',()=>open(t.id)))));$('done').hidden=false;$('more').hidden=done.length<=many;if(!done.length)$('done').querySelector('.cards').append(el('p','empty','Finished work shows up here, with each agent’s answer.'));
   document.title=(needs.length?'('+needs.length+') ':'')+'BlockDevStudio';
@@ -44,8 +44,8 @@ function picks(){
   const [who]=$('agent').value.split('|'),p=state.projects.find(p=>p.id===$('project').value),local=who==='ollama',none=agents&&!agents.length,blocked=!!none||!local&&!p;
   $('edit-row').hidden=local||!!none;const edits=$('edit').checked&&!local;
   const n=$('agent-note');n.replaceChildren();
-  if(none)n.append('No agent was found on this computer. ',link('Connect one','/setup#agents',''));
-  else if(!local&&!p)n.append('Agents need a project. ',link('Add one','/setup',''));
+  if(none)n.append('No agent was found on this computer. ',link('Connect one','/settings#agents',''));
+  else if(!local&&!p)n.append('Agents need a project. ',link('Add one','/settings#projects',''));
   else if(local)n.textContent='Runs on this PC and sees only what you write here'+(p?.notes?' and '+p.name+'’s shared notes':'')+'.';
   else if(who)n.textContent=names[who]+' reads the project'+(p?.notes?' and its shared notes':'')+(edits?', works in a separate copy, and cannot push or merge.'+(git.get(p?.id)?.dirty?' Your unsaved changes are not in that copy.':''):' and reports back. It cannot change files.')+' Start sends what it reads to '+(who==='codex'?'OpenAI':'Anthropic')+' and uses your plan.';
   for(const b of $('buttons').children)b.disabled=blocked||!agents;

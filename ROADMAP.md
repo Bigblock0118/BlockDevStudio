@@ -25,8 +25,8 @@
 - [ ] Confirm cost and account route explicitly; no paid fallback.
 
 ## Milestone 2 — safe repository editing
-- [ ] Isolated Git worktrees per editing task.
-- [ ] Permission prompts and review-only versus editing modes.
+- [x] Isolated Git worktrees per editing task. Not yet tried with real agents on Windows.
+- [x] Review-only by default, with a separate choice to allow changes for one task.
 - [ ] Conflict detection based on task scopes, branches and active PRs.
 - [ ] Test execution and diff inspection, explicit push/merge controls.
 

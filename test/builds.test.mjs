@@ -5,7 +5,7 @@ import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {checkState,draftPr,goodBranch,openPr,readBuilds,repoOf,updatesOf} from '../builds.mjs';
+import {expected,checkState,draftPr,goodBranch,openPr,readBuilds,repoOf,updatesOf} from '../builds.mjs';
 import {keepNote,layOut,notesFor,shareProject} from '../hub.mjs';
 const id=n=>String(n).padStart(40,'0'),who={block:{login:'block'},kyle:{login:'kyle'}};
 const commit=(n,message,parents,by='block')=>({sha:id(n),commit:{message,author:{name:by,date:'2026-12-29T01:00:00Z'},committer:{date:'2026-12-29T0'+(n%10)+':00:00Z'}},author:who[by],parents:parents.map(p=>({sha:id(p)}))});
@@ -41,6 +41,13 @@ test('builds list what is new, and a missing branch is not an error',async()=>{
   assert.deepEqual(seen.builds.map(b=>[b.sha.slice(-2),b.state,b.news.length,b.total]),[['16','running',1,3],['15','passed',2,2],['12','passed',1,1]]);assert.equal(seen.builds[1].files[0].name,'game-windows');assert.equal(seen.builds[1].files.length,2);assert.equal(seen.behind,1);
   const none=await readBuilds(fake({missing:true}).api,'o/r',where);assert.equal(none.exists,false);assert.equal(none.now.state,'passed');
   const d=draftPr(seen.builds[1],seen.updates);assert.match(d.title,/2 updates$/);assert.ok(!d.body.includes('Newest thing')&&!d.body.includes('@everyone')&&!d.body.includes('<b>'));
+});
+test('a build that skipped an expected check is not shown as passed and cannot go into a pull request',async()=>{
+  const f=fake();const api=async(route,send)=>route.includes('runs?branch=main')?{workflow_runs:[run(9,2,'success'),run(8,2,'success',2),{...run(7,2,'success',3),name:'Old PR check',event:'pull_request'}]}:f.api(route,send);
+  assert.deepEqual(expected([run(1,1,'skipped')]),[]);const seen=await readBuilds(api,'o/r',where);assert.deepEqual(seen.needs,['Smoke test','Windows export']);
+  const short=seen.builds.find(b=>b.state==='partial');assert.ok(short);assert.ok(short.missing.length);assert.ok(!seen.builds.some(b=>b.state==='passed'&&b.missing.length));
+  await assert.rejects(openPr(api,'o/r',where,short.sha,{title:'T',body:'B'},true),/Not every check ran.*Windows export|Not every check ran.*Smoke test/);assert.deepEqual(f.sent,[]);
+  const chosen=await readBuilds(api,'o/r',{...where,need:['Smoke test']});assert.ok(chosen.builds.some(b=>b.state==='passed'));
 });
 test('one pull request opens only for a passed, played build, from a frozen branch',async()=>{
   const words={title:'T',body:'B'},go=(o,sha,played=true)=>{const f=fake(o);return openPr(f.api,'o/r',where,id(sha),words,played,new Date('2026-12-30T00:00:00Z')).then(r=>({r,sent:f.sent}),e=>({e,sent:f.sent}));};

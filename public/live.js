@@ -155,7 +155,7 @@ press('by-provider','by-project',()=>group='provider');press('by-project','by-pr
 // Name tags move with their people, and one is lifted when two would cover each other.
 function spread(){
   const box=$('stage'),w=box.clientWidth,h=box.clientHeight,put=[];
-  for(const [id,tag] of tags){const at=building.at(id);if(!at)continue;const text=tag.textContent;if(tag.sizeOf!==text){tag.sizeOf=text;tag.wide=tag.offsetWidth;}
+  for(const [id,tag] of [...tags].sort((a,b)=>!!STAFF[b[0]]-!!STAFF[a[0]])){const at=building.at(id);if(!at)continue;const text=tag.textContent;if(tag.sizeOf!==text){tag.sizeOf=text;tag.wide=tag.offsetWidth;}
     const x=at.left*w/100;let y=at.top*h/100;if(!tag.classList.contains('sub')){if(put.some(o=>Math.abs(o.x-x)<(o.w+tag.wide)/2+3&&Math.abs(o.y-y)<21))y-=22;put.push({x,y,w:tag.wide});}
     tag.style.left=at.left+'%';tag.style.top=y+'px';}
 }

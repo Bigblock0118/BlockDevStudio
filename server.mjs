@@ -35,6 +35,7 @@ const token=randomBytes(32).toString('hex');
 // Pictures and videos cannot send the request token, so they use a separate cookie that opens vault files only.
 const mediaToken=randomBytes(32).toString('hex');
 const MAX_LOG=180000;
+const version=JSON.parse(await readFile(path.join(base,'package.json'),'utf8')).version;
 let state={projects:[],tasks:[]}, active=null, writeQueue=Promise.resolve(), ready=false, ownsLock=false;
 function save(){
   const snapshot=JSON.stringify(state,null,2);
@@ -74,6 +75,9 @@ async function gitInfo(dir){
     return {available:true,root:root.trim(),branch:branch.trim()||'(detached HEAD)',dirty:!!changes.trim(),changed:changes.trim().split('\n').filter(Boolean).length};
   }catch{return {available:false,branch:null,dirty:null};}
 }
+// ---- Choices from the Settings page.
+const settings=()=>({theme:['light','dark'].includes(state.settings?.theme)?state.settings.theme:'system',notify:state.settings?.notify!==false,next:state.settings?.next!==false});
+function tell(message){if(settings().notify)desktop?.postMessage(message);}
 // ---- The studio vault and the shared test builds.
 const hub=()=>state.vaults?.find(v=>v.id===state.hub)||null;
 // Notes for an agent: the Everyone folder plus this project's own folder. Solo projects get none.
@@ -87,7 +91,7 @@ async function buildSetup(p){
   let remote='';if(nativeExecutable(git))try{remote=(await exec(git,['-C',p.path,'remote','get-url','origin'],{timeout:4000,windowsHide:true})).stdout;}catch{}
   const repo=repoOf(remote);if(!repo)throw error('This project is not connected to a repository on GitHub.',409);
   if(!nativeExecutable(gh))throw error('The GitHub CLI was not found. Install it from cli.github.com, sign in with gh auth login, then restart BlockDevStudio.',409);
-  return {repo,api:ghApi(gh),where:{branch:p.builds?.branch||'playtest',main:p.builds?.main||'main'}};
+  return {repo,api:ghApi(gh),where:{branch:p.builds?.branch||'playtest',main:p.builds?.main||'main',need:p.builds?.need||null}};
 }
 // Pages ask often, so one answer is shared for a short while.
 async function getBuilds(p,fresh=false){
@@ -185,11 +189,11 @@ async function startTask(task){
   let exe=null;
   if(task.provider==='codex'){
     if(!project)throw error('Choose a repository for Codex.');
-    if(!(exe=resolveCodexLaunch()))throw error('Supported Codex CLI not found. Install the official native or npm CLI and check Connections.');
+    if(!(exe=resolveCodexLaunch()))throw error('Codex was not found. Check it in Settings.');
     if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
   } else if(task.provider==='claude'){
     if(!project)throw error('Choose a repository for Claude.');
-    if(!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id==='claude'))))throw error('Native Claude CLI not found. Check Connections.');
+    if(!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id==='claude'))))throw error('Claude was not found. Check it in Settings.');
     if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
   } else {
     const models=await getModels().catch(()=>{throw error('Ollama is not responding at localhost:11434');});
@@ -288,8 +292,8 @@ async function executeTask(task,project,exe,controller,resume){
     }catch(e){append(task,'The changes could not be read: '+e.message+'\n');if(ended==='completed')ended='failed';}
     task.status=ended;task.finishedAt=ended==='waiting'?null:now();active=null;if(task.provider==='codex')limits.codex.checkedAt=null; // Usage changed: ask again.
     desktop?.postMessage({type:'busy',busy:false});
-    if(task.status==='review')desktop?.postMessage({type:'waiting',id:task.id,title:(task.provider==='codex'?'Codex':'Claude')+' has a change for you to look at',question:task.title});
-    if(task.status==='waiting')desktop?.postMessage({type:'waiting',id:task.id,title:(task.provider==='codex'?'Codex':'Claude')+' needs your answer',question:task.ask.question});
+    if(task.status==='review')tell({type:'waiting',id:task.id,title:(task.provider==='codex'?'Codex':'Claude')+' has a change for you to look at',question:task.title});
+    if(task.status==='waiting')tell({type:'waiting',id:task.id,title:(task.provider==='codex'?'Codex':'Claude')+' needs your answer',question:task.ask.question});
     await save().catch(e=>console.error('Failed to save task',e));void startAnswered();}
 }
 // An answer given while another agent was busy starts as soon as that one ends.
@@ -301,9 +305,10 @@ async function startAnswered(){
 // A task the person started while another agent was busy. It keeps its place in line.
 async function startNext(){
   const task=state.tasks.filter(t=>t.status==='queued'&&t.go).sort((a,b)=>a.go-b.go)[0];if(!task||active)return;
+  if(!settings().next){for(const t of state.tasks)delete t.go;await save().catch(()=>{});return;}
   try{await startTask(task);}catch(e){if(task.status==='queued'&&!active){delete task.go;task.status='failed';task.finishedAt=now();append(task,'Could not start: '+e.message+'\n');await save().catch(()=>{});return startNext();}}
 }
-async function startOrLine(task){if(active){task.go=Date.now();await save();return false;}await startTask(task);return true;}
+async function startOrLine(task){if(active){if(!settings().next)throw error('An agent is working. This task is saved, and you can start it when that one is done.',409);task.go=Date.now();await save();return false;}await startTask(task);return true;}
 // ---- Conversations: the secretary, the janitor and plain chats.
 const placeOf=chat=>chat.place?(chat.place.vault?state.vaults?.find(v=>v.id===chat.place.vault):state.projects.find(p=>p.id===chat.place.project)):null;
 const say=(chat,from,text,more={})=>{chat.messages.push({from,text,at:now(),...more});chat.messages=chat.messages.slice(-300);chat.updatedAt=now();};
@@ -316,8 +321,8 @@ async function startChat(chat){
       await save();let exe=null,cwd=path.join(dataDir,'chat-room');const place=placeOf(chat),where=place&&place.name+(chat.place.vault?' (a notes vault)':' (a project folder)');
       if(chat.place&&!place)throw Error('That project or vault is no longer listed.');
       if(place)cwd=place.path;else await mkdir(cwd,{recursive:true}); // An empty folder, so plain chats see no project.
-      if(chat.provider==='codex'&&!(exe=resolveCodexLaunch()))throw Error('Codex was not found. Check it on the Set up page.');
-      if(chat.provider==='claude'&&!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id==='claude'))))throw Error('Claude was not found. Check it on the Set up page.');
+      if(chat.provider==='codex'&&!(exe=resolveCodexLaunch()))throw Error('Codex was not found. Check it in Settings.');
+      if(chat.provider==='claude'&&!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id==='claude'))))throw Error('Claude was not found. Check it in Settings.');
       const shared=chat.role==='chat'&&chat.place?.project&&!chat.session?await sharedNotes(place,chat.title+' '+chat.messages.at(-1).text):null;if(shared?.given.length)say(chat,'note','Given '+shared.given.length+(shared.given.length===1?' note':' notes')+' from the studio vault: '+shared.given.slice(0,12).join(', ')+(shared.given.length>12?' and more':'')+'.');
       const prompt=chatPrompt(chat,shared?.text||facts(chat.role,state,chat.role==='secretary'?await getLimits():null),where),said=chat.messages.filter(m=>m.from!=='note');
       const messages=chat.provider==='ollama'?[...said.slice(0,-1).slice(-30).map(m=>({role:m.from==='you'?'user':'assistant',content:m.text})),{role:'user',content:chatPrompt({...chat,session:'local'},facts(chat.role,state,null),where)}]:null;
@@ -362,7 +367,7 @@ async function undoStep(chat,card){
   else throw error('This step cannot be undone here.',409);
   delete card.undo;return 'Put back.';
 }
-const staticRoutes={'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
+const staticRoutes={'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('X-Frame-Options','DENY');
@@ -373,7 +378,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.headers.origin&&req.headers.origin!==origin)throw error('Invalid origin',403);
     if(!ready)throw error('BlockDevStudio is starting. Try again shortly.',503);
     const url=new URL(req.url,origin), route=url.pathname;
-    if(req.method==='GET'&&staticRoutes[route]){if(route==='/vault')res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/vault-files; HttpOnly; SameSite=Strict');const [name,mime]=staticRoutes[route];res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store'});return res.end(await readFile(path.join(base,'public',name)));}
+    if(req.method==='GET'&&staticRoutes[route]){if(route==='/vault')res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/vault-files; HttpOnly; SameSite=Strict');const [name,mime]=staticRoutes[route];res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store'});const file=await readFile(path.join(base,'public',name));return res.end(name.endsWith('.html')&&settings().theme!=='system'?String(file).replace('<html lang="en">','<html lang="en" data-theme="'+settings().theme+'">'):file);}
     const media=req.method==='GET'&&route.match(/^\/vault-files\/([\w-]+)$/);
     if(media){
       if(!String(req.headers.cookie||'').split(/;\s*/).includes('forge_media='+mediaToken)||req.headers['sec-fetch-site']==='cross-site')throw error('Unauthorized',403);
@@ -388,6 +393,11 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&route==='/api/setup')return json(res,200,{agents:await getAgents(),desktop:!!desktop,terminal:process.platform==='win32'});
     if(req.method==='GET'&&route==='/api/projects/find')return json(res,200,await findProjects(state.projects.map(p=>p.path)));
     if(req.method==='POST'&&route==='/api/projects/pick')return json(res,200,{path:await pickFolder()});
+    if(req.method==='GET'&&route==='/api/settings'){const found=findCommand(['godot','godot4']);return json(res,200,{...settings(),godot:state.godot||'',godotFound:!!(state.godot||found),dataDir,version,desktop:!!desktop});}
+    if(req.method==='POST'&&route==='/api/settings'){
+      const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);for(const k of ['notify','next'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}
+      state.settings=next;await save();desktop?.postMessage({type:'theme',theme:settings().theme});return json(res,200,settings());
+    }
     if(req.method==='POST'&&route==='/api/look'){
       const b=await body(req);state.look={...state.look,...(b.sky!==undefined?{sky:oneOf(b.sky,looksNow('skies'))}:{}),...(b.office!==undefined?{office:oneOf(b.office,looksNow('styles'))}:{})};await save();return json(res,200,state.look);
     }
@@ -427,7 +437,7 @@ const server=http.createServer(async(req,res)=>{
       if(req.method==='GET'&&!built[2]){const seen=await getBuilds(p,url.searchParams.has('fresh'));return json(res,200,{...seen,builds:seen.builds.map(b=>({...b,played:marks()[b.sha]||null,...(b.state==='passed'&&b.total?{draft:draftPr(b,seen.updates)}:{})}))});}
       if(req.method==='POST'&&built[2]){
         const b=await body(req);
-        if(built[2]==='setup'){if(!goodBranch(b.branch)||!goodBranch(b.main)||b.branch===b.main)throw error('Use two different branch names.');p.builds={branch:b.branch,main:b.main};buildReads.delete(p.id);await save();return json(res,200,{ok:true});}
+        if(built[2]==='setup'){if(!goodBranch(b.branch)||!goodBranch(b.main)||b.branch===b.main)throw error('Use two different branch names.');const need=b.need===undefined?p.builds?.need:Array.isArray(b.need)&&b.need.length<=30&&b.need.every(n=>typeof n==='string'&&n.trim()&&n.length<=80)?b.need.map(n=>n.trim()):null;if(need===null)throw error('Those checks could not be read.');p.builds={branch:b.branch,main:b.main,...(need?{need}:{})};buildReads.delete(p.id);await save();return json(res,200,{ok:true});}
         const seen=await getBuilds(p),build=seen.builds.find(x=>x.sha===b.sha);if(!build)throw error('That build is no longer waiting.',404);
         if(built[2]==='played'){
           const result=oneOf(b.result,['works','problem','clear']),note=typeof b.note==='string'?b.note.trim().slice(0,2000):'';if(result==='problem'&&!note)throw error('Say what went wrong.');
@@ -588,7 +598,7 @@ server.on('error',e=>{
 server.listen(port,host,async()=>{
   try {await initialize();ready=true;}
   catch(e){console.error('BlockDevStudio could not start: '+e.message);process.exitCode=1;server.close();return;}
-  desktop?.postMessage({type:'ready'});
+  desktop?.postMessage({type:'ready',theme:settings().theme});
   console.log('BlockDevStudio: '+origin+'\nKeep this terminal open. Press Ctrl+C to stop.');
   if(process.platform==='win32'&&process.argv.includes('--open')){const browser=spawn('explorer.exe',[origin],{detached:true,stdio:'ignore',windowsHide:true});browser.on('error',()=>{});browser.unref();}
 });

@@ -30,7 +30,7 @@ The window shows only BlockDevStudio's own pages. Other https links open in your
 3. Ensure Ollama is running and has at least one downloaded local model if you want local chat. For Codex, install the native or official npm Codex CLI, authenticate with your normal account and check the configured provider/account before launching a task.
 4. Double-click `Start BlockDevStudio.cmd` or run `npm start` from the extracted folder.
 5. Visit http://127.0.0.1:4317 if your browser did not open.
-6. Open Set up to add a project. On the home page, describe a task and click Start.
+6. Open Settings to add a project. On the home page, describe a task and click Start.
 
 Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local `.forge-data/state.json` file. Treat that file as potentially sensitive: it can contain prompts, code excerpts and agent responses. Do not commit or upload it.
 
@@ -57,9 +57,11 @@ Turn on **Let it change files** on the home page before you start a Claude or Co
 - **Add** merges exactly the version you looked at into your current branch on this computer. Conflicts are found before any file is touched. Nothing is pushed.
 - Trying it runs the changed code on your computer with your normal rights, outside any sandbox, so look through the changes first.
 
-## Set up page
+## Settings
 
-Open **Set up** in the sidebar, or http://127.0.0.1:4317/setup.
+Open **Settings** in the menu, or http://127.0.0.1:4317/settings. It has one part each for general choices, projects, agents, shared notes, tests and builds, building style, characters, bringing in chats, and your data.
+
+Every page has a light and a dark mode. It follows your computer until you choose one, in Settings or with the button in the menu. All colors live in `public/theme.css`.
 
 - **New project**: give a name and a place. It makes the folder with a README and starts Git, without a commit.
 - **Projects**: pick a folder (desktop app), paste a path, or add one of the projects found on this computer: Git folders, and Godot, Unity, Unreal and GameMaker folders that are not in Git yet. Agents need Git, so those get a **Start using Git** button, which changes no files. It looks next to the folders Claude Code and Codex already use and in common places such as Documents. Several copies of one repository are grouped, newest first. Removing a project never touches its folder.
@@ -119,7 +121,7 @@ It reads the settings folders `.claude` and `.codex` in your home folder and in 
 
 ## Not implemented yet
 
-Separate Claude/Ollama execution, Antigravity, GitHub Copilot, Cursor and Grok execution adapters; approval prompts beyond the initial task launch; Git worktree creation, PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
+Separate Claude/Ollama execution, Antigravity, GitHub Copilot, Cursor and Grok execution adapters; approval prompts beyond the initial task launch; PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
 
 ## Claude review limitations
 
@@ -135,7 +137,7 @@ For a script-policy-friendly detection check, run `node check-providers.mjs` fro
 
 1. Verify provider binaries, flags, login and entitlement on the actual Windows PC. Keep separate Claude personal or Team and local profiles; honor existing account policies.
 2. Implement and test structured stream adapters for each provider, with explicit provider and account controls.
-3. Add isolated worktrees and a proper approval flow before allowing code edits.
+3. Try changes by agents with real Claude and Codex on Windows, and check for overlapping tasks.
 4. Integrate GitHub read-only task/PR discovery, followed by explicitly approved changes.
 5. Add Obsidian read scopes and per-provider data sharing permission.
 6. Add a Windows installer and optionally authenticated remote access (never expose this prototype directly to the network).

@@ -106,6 +106,10 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     assert.equal(await edit('update',{name:'Renamed',style:'cabin',layout:'files-top-flip'}),200);assert.equal(await edit('update',{style:'<b>'}),400);assert.equal(await edit('move',{by:-1}),200);
     assert.equal((await request('/api/look','POST',{sky:'day',office:'castle'})).status,200);assert.equal((await request('/api/look','POST',{sky:'x'})).status,400);
     result=await (await request('/api/state')).json();assert.deepEqual([result.state.projects[0].name,result.state.projects[0].style,result.state.look],['Renamed','cabin',{sky:'day',office:'castle'}]);
+    // Settings are checked, saved, and put into every page so it opens in the chosen colors.
+    assert.doesNotMatch(await (await fetch(url+'/vault')).text(),/data-theme/);assert.equal((await request('/api/settings','POST',{theme:'dark',notify:false})).status,200);
+    for(const page of ['/','/live','/chats','/vault','/builds','/toolbox','/settings','/setup']){const html=await (await fetch(url+page)).text();assert.match(html,/<html lang="en" data-theme="dark">/);assert.match(html,/theme\.css/);}
+    assert.equal((await request('/api/settings','POST',{theme:'"><script>'})).status,400);assert.equal((await request('/api/settings','POST',{next:'yes'})).status,400);const prefs=await (await request('/api/settings')).json();assert.deepEqual([prefs.theme,prefs.notify,prefs.next,prefs.desktop],['dark',false,true,false]);await request('/api/settings','POST',{theme:'system'});
     assert.equal((await request('/api/projects/pick','POST',{})).status,501);assert.equal((await request('/api/agents/claude/install','POST',{})).status,400);
     // Both agents ask, wait, and carry on with the answer. An answer given while another agent works is queued.
     const make=async(provider,prompt)=>{const t=await (await request('/api/tasks','POST',{title:provider,prompt,provider,projectId:p.id})).json();assert.equal((await request('/api/tasks/'+t.id+'/run','POST',{confirm:true})).status,200);return t.id;};
