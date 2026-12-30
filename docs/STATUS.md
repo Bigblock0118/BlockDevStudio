@@ -13,6 +13,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Page | What it does |
 | --- | --- |
 | Home | Give an agent a task, answer its questions, look through its changes, see usage left |
+| Board | Cards for you, your team and your agents, who is online, and a warning when work overlaps. Shared through the studio vault |
 | Building | Everyone at work, as pixel characters in rooms per project. Includes Claude Code, Codex and Copilot running outside the app |
 | Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
 | Test builds | Builds from the shared `playtest` branch: checks, play, save to a synced folder, one pull request when a build works |
@@ -32,6 +33,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Every project linked to GitHub gets a `playtest` branch.
 - Playable builds are shared through a synced folder with a section per game.
 - The janitor only cleans up and organizes. It gets no other abilities.
+- The task board and online status are plain files in the studio vault, so they are free to share. Each computer writes only its own file, so two people never cause a sync conflict. A project that is not shared keeps its board on this computer.
 - Every page has light and dark mode and clear settings, and every feature has short steps in the Guide.
 - Files that agents or tools make are saved in the organized library, where other agents can find them.
 - A person chooses per agent what may be posted on GitHub: never, ask first, or by itself. Merging and the main branch stay with people.
@@ -51,6 +53,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Making a brand new `playtest` branch from the app on the real GitHub.
 - Saving a build with the button on the page, and syncing it to a second computer.
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
+- The board between two real computers through Syncthing, and its pull request check on the real GitHub. Two copies sharing one folder on one computer work.
 - Opening Godot from the app, and making a real Meshy model.
 
 ## What agents cannot do from the app yet
@@ -64,7 +67,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 1. Tasks for Grok Build, which includes Cursor's agent.
 2. File changes for Gemini and Copilot.
 3. Make images, audio and video with connected tools, with the cost shown first.
-4. A shared task board, and handoffs from a co-developer in the building.
+4. Handoffs from a co-developer in the building.
 
 ## Traps
 
