@@ -48,6 +48,7 @@ test('a worktree or another copy of the same repository belongs to the project',
   await put('copy/.git/config',0,'[remote "origin"]\n\turl = git@github.com:me/game.git\n');await put('other/.git/config',0,url.replace('Game','Else'));await put('copy/src/x',0,'x');
   const projects=[{id:'p',path:path.join(dir,'main')}],at=async d=>projectFor(path.join(dir,d),projects);
   assert.deepEqual(await at('main/src'),{id:'p',copy:false});assert.deepEqual(await at('tree'),{id:'p',copy:true});assert.deepEqual(await at('copy/src'),{id:'p',copy:true});assert.equal(await at('other'),null);assert.equal(await at('main-old'),null);
+  const named=[{id:'n',name:'My Game',path:path.join(dir,'main')}];assert.deepEqual(await projectFor(path.join(dir,'trees','My Game vault','x'),named),{id:'n',copy:true});assert.equal(await projectFor(path.join(dir,'My Gamepad'),named),null);
 }));
 
 test('Copilot sessions are found, and a long last entry does not hide the step',()=>home(async(dir,put)=>{
@@ -55,6 +56,12 @@ test('Copilot sessions are found, and a long last entry does not hide the step',
   await put(at+'/events.jsonl',1,{type:'assistant.turn_start',data:{}},{type:'tool.execution_start',data:{toolName:'powershell',arguments:{command:'SECRET'}}});
   await put(claude(2),1,tool('Edit',{file_path:'/x/a.gd'},{cwd:dir}),{type:'api-request-blob',body:'x'.repeat(400000)});
   const list=await outsideAgents({home:dir,projects:[{id:'p',path:dir}],now});assert.deepEqual(list.map(a=>[a.provider,a.projectId,a.status,a.kind,a.branch]).sort(),[['claude','p','running','write',''],['copilot','p','running','run','dev']]);assert.equal(JSON.stringify(list).includes('SECRET'),false);
+}));
+
+test('Copilot between two turns still counts as working, and a detached copy has no branch name',()=>home(async(dir,put)=>{
+  const at=n=>'.copilot/session-state/'+id(n);for(const [n,age] of [[1,.1],[2,1]]){await put(at(n)+'/workspace.yaml',1,'cwd: '+dir+'\nbranch: HEAD\n');await put(at(n)+'/events.jsonl',age,{type:'assistant.turn_end',data:{}});}
+  for(let i=0;i<2;i++)assert.deepEqual((await outsideAgents({home:dir,now})).map(a=>[a.id.slice(-1),a.status,a.branch]),[['1','running',''],['2','idle','']]);
+  assert.equal((await outsideAgents({home:dir,now:now+30e3}))[0].status,'idle');
 }));
 
 test('a stopped Codex turn counts as finished',()=>{

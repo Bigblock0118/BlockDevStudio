@@ -136,9 +136,11 @@ export async function repoOf(dir){
 export async function projectFor(cwd,projects){
   if(!cwd)return null;
   const hit=projects.filter(p=>inside(cwd,p.path)).sort((a,b)=>b.path.length-a.path.length)[0];if(hit)return {id:hit.id,copy:false};
-  const repo=await repoOf(cwd);if(!repo)return null;
-  for(const p of projects){const r=await repoOf(p.path);if(r&&(r.git===repo.git||r.remote&&r.remote===repo.remote))return {id:p.id,copy:true};}
-  return null;
+  const repo=await repoOf(cwd);
+  if(repo)for(const p of projects){const r=await repoOf(p.path);if(r&&(r.git===repo.git||r.remote&&r.remote===repo.remote))return {id:p.id,copy:true};}
+  // Last, a folder named after the project, such as a worktree of "My Game vault".
+  const names=cwd.split(/[\\/]/).map(s=>s.toLowerCase()),named=projects.filter(p=>p.name?.length>3&&names.some(n=>n===p.name.toLowerCase()||n.startsWith(p.name.toLowerCase()+' '))).sort((a,b)=>b.name.length-a.name.length)[0];
+  return named?{id:named.id,copy:true}:null;
 }
 
 // skip(session) leaves out what BlockDevStudio started itself, which the page already shows.
@@ -146,18 +148,19 @@ export async function outsideAgents({home=os.homedir(),projects=[],skip=()=>fals
   const all=await recent(home,now-IDLE),mains=[],kids=[];
   for(const f of all.slice(0,150)){
     const h=f.provider==='codex'?await codexHead(f):f.provider==='copilot'?await copilotHead(f):null;if(h?.helper){if(h.parent)kids.push({f,h});continue;}
-    const r=await read(f),cwd=r.cwd||h?.cwd||'';if(!r.step||!cwd||skip({provider:f.provider,id:f.id,cwd,exec:!!h?.exec,started:h?.started}))continue;
+    const r={...await read(f)},cwd=r.cwd||h?.cwd||'';if(!r.step||!cwd||skip({provider:f.provider,id:f.id,cwd,exec:!!h?.exec,started:h?.started}))continue;
     mains.push({f,h,r,cwd});if(mains.length>=MOST)break;
   }
   const out=[];
   for(const {f,h,r,cwd} of mains){
+    if(f.provider==='copilot'&&r.step.kind==='end'&&now-f.at<20e3)r.step={kind:'think'}; // It ends several turns within one task.
     const quiet=now-f.at>WORKING,status=r.step.kind==='ask'?'waiting':r.step.kind==='end'?'idle':quiet?'quiet':'running',place=await projectFor(cwd,projects),crew=[];
     if(status==='running'){
       for(const k of f.provider==='claude'?(await helpers(f,now-2*MIN)).map(k=>({f:k,name:'Subagent'})):kids.filter(k=>k.h.parent===f.id&&now-k.f.at<2*MIN).slice(0,6).map(k=>({f:k.f,name:k.h.name||'Subagent'}))){
         const s=(await read(k.f)).step;if(s)crew.push({id:k.f.id,name:k.name,kind:s.kind==='end'||s.kind==='ask'?'talk':s.kind,detail:s.detail||'',state:s.kind==='end'?'reporting':'working'});
       }
     }
-    out.push({id:f.provider+'-'+f.id,provider:f.provider,projectId:place?.id||null,copy:!!place?.copy,folder:cwd,branch:(r.branch||h?.branch||'').slice(0,120),status,kind:['ask','end'].includes(r.step.kind)?'think':r.step.kind,detail:r.step.detail||'',at:new Date(f.at).toISOString(),crew});
+    out.push({id:f.provider+'-'+f.id,provider:f.provider,projectId:place?.id||null,copy:!!place?.copy,folder:cwd,branch:(r.branch||h?.branch||'').replace(/^HEAD$/,'').slice(0,120),status,kind:['ask','end'].includes(r.step.kind)?'think':r.step.kind,detail:r.step.detail||'',at:new Date(f.at).toISOString(),crew});
   }
   for(const m of [heads,states])if(m.size>500)m.clear();
   return out;

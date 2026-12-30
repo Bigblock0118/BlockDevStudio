@@ -225,7 +225,7 @@ function getOutside(){
   if(!settings().outside)return Promise.resolve([]);
   if(!others||others.done&&Date.now()-others.at>5000){
     const scan={at:Date.now(),done:false},work=path.resolve(dataDir)+path.sep;others=scan;
-    scan.result=outsideAgents({projects:state.projects.map(p=>({id:p.id,path:p.path})),skip:s=>{for(const t of [...state.tasks,...(state.chats||[])])if(t.session)mine.add(t.session);return mine.has(s.id)||(path.resolve(s.cwd)+path.sep).startsWith(work);}}).catch(()=>[]).finally(()=>{scan.done=true;scan.at=Date.now();});
+    scan.result=outsideAgents({projects:state.projects.map(p=>({id:p.id,name:p.name,path:p.path})),skip:s=>{for(const t of [...state.tasks,...(state.chats||[])])if(t.session)mine.add(t.session);return mine.has(s.id)||(path.resolve(s.cwd)+path.sep).startsWith(work);}}).catch(()=>[]).finally(()=>{scan.done=true;scan.at=Date.now();});
   }
   return others.result;
 }
