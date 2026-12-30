@@ -1,26 +1,42 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn,execFileSync} from 'node:child_process';
-import {mkdtemp,rm,writeFile,mkdir} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile,mkdir,readFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
-import {findCommand,nativeExecutable} from '../providers.mjs';
+import {findCommand,nativeExecutable,findProviderExecutable,providers,resolveCodexLaunch} from '../providers.mjs';
 test('provider executable detection',()=>{assert.ok(findCommand(['node']));assert.equal(findCommand(['definitely-not-installed-forge-test']),null);assert.equal(nativeExecutable('example.cmd'),false);assert.equal(nativeExecutable('example.exe'),true);});
-test('local server rejects cross-origin requests, queues and executes a mocked read-only Codex task, persists tasks',async()=>{
+test('local server rejects cross-origin requests, queues and executes a mocked read-only Codex task, persists tasks',async t=>{
   const tmp=await mkdtemp(path.join(os.tmpdir(),'forge-test-'));
   const bin=path.join(tmp,'bin'),project=path.join(tmp,'repo');await mkdir(bin);await mkdir(project);
   execFileSync('git',['init','-q',project]);
   // Tests use a mock CLI, never real AI accounts.
-  if(process.platform==='win32'){await rm(tmp,{recursive:true,force:true});return;}
+  if(process.platform==='win32'){await rm(tmp,{recursive:true,force:true});t.skip('POSIX mock executable; Windows integration is covered by separate adapter tests.');return;}
   await writeFile(path.join(bin,'codex'),`#!/bin/sh
   test "$1" = "--ask-for-approval" && test "$2" = "never" && test "$3" = "exec" && test "$4" = "--sandbox" && test "$5" = "read-only" && test "$6" = "--json" && test "$7" = "-" || exit 8
   cat >/dev/null
+  printf '%s\\n' '{"type":"item.completed","item":{"type":"error","message":"Mock notice"}}'
   printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"Mock audit completed."}}'
   `,{mode:0o755});
+  const claudeArgs=JSON.stringify(['--safe-mode','--print','--input-format','text','--output-format','stream-json','--verbose','--permission-mode','plan','--tools','Read,Glob,Grep','--disallowedTools','mcp__*','--strict-mcp-config','--no-chrome','--no-session-persistence']);
+  await writeFile(path.join(bin,'claude'),`#!${process.execPath}
+const args=process.argv.slice(2);
+if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
+  console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',subscriptionType:'pro',email:'SENSITIVE_MOCK_IDENTITY'}));
+}else if(JSON.stringify(args)===${JSON.stringify(claudeArgs)}){
+  let prompt='';process.stdin.on('data',x=>prompt+=x);process.stdin.on('end',()=>{
+    if(!prompt.includes('Review repository'))process.exit(8);
+    console.error('SENSITIVE_MOCK_STDERR');
+    console.log(JSON.stringify({type:'assistant',message:{content:[{type:'text',text:'Interim'}]}}));
+    console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:'Mock Claude review completed.'}));
+  });
+}else process.exit(9);
+`,{mode:0o755});
   const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));
   const url='http://127.0.0.1:'+port;
   const env={...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(tmp,'data'),PATH:bin+path.delimiter+process.env.PATH};
+  for(const k of Object.keys(env))if(/^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CODE_USE_BEDROCK|CLAUDE_CODE_USE_VERTEX|CLAUDE_CODE_USE_FOUNDRY)$/i.test(k))delete env[k];
   let child;
   async function launch(){
     child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env,stdio:['ignore','pipe','pipe']});
@@ -37,13 +53,20 @@ test('local server rejects cross-origin requests, queues and executes a mocked r
     const projectResponse=await request('/api/projects','POST',{name:'Test project',path:project});assert.equal(projectResponse.status,201);const p=await projectResponse.json();
     assert.equal((await request('/api/projects','POST',{name:'duplicate',path:project})).status,409);
     const git=await (await request('/api/project-status?id='+p.id)).json();assert.equal(git.available,true);
-    assert.equal((await request('/api/tasks','POST',{title:'Unavailable',prompt:'review',provider:'claude',projectId:p.id})).status,400);
+    assert.equal((await request('/api/tasks','POST',{title:'Unavailable',prompt:'review',provider:'gemini',projectId:p.id})).status,400);
     const taskResponse=await request('/api/tasks','POST',{title:'Test review',prompt:'Review repository',provider:'codex',projectId:p.id});assert.equal(taskResponse.status,201);const task=await taskResponse.json();
     assert.equal((await request('/api/tasks/'+task.id+'/run','POST',{})).status,400);
     assert.equal((await request('/api/tasks/'+task.id+'/run','POST',{confirm:true})).status,200);
     let result;
     for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,100));result=await (await request('/api/state')).json();if(result.state.tasks[0].status==='completed')break;}
-    assert.equal(result.state.tasks[0].status,'completed');assert.match(result.state.tasks[0].answer,/Mock audit completed/);
+    assert.equal(result.state.tasks[0].status,'completed');assert.match(result.state.tasks[0].answer,/Mock audit completed/);assert.match(result.state.tasks[0].log,/Codex reported: Mock notice/);
+    const claudeResponse=await request('/api/tasks','POST',{title:'Claude test',prompt:'Review repository',provider:'claude',projectId:p.id});
+    assert.equal(claudeResponse.status,201);const claude=await claudeResponse.json();
+    assert.equal((await request('/api/tasks/'+claude.id+'/run','POST',{})).status,400);
+    assert.equal((await request('/api/tasks/'+claude.id+'/run','POST',{confirm:true})).status,200);
+    for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,100));result=await (await request('/api/state')).json();if(result.state.tasks[0].status==='completed')break;}
+    assert.equal(result.state.tasks[0].status,'completed');assert.equal(result.state.tasks[0].answer,'Mock Claude review completed.');
+    assert.doesNotMatch(JSON.stringify(result),/SENSITIVE_MOCK/);
     await stop();await launch();
     ({token}=await (await fetch(url+'/api/bootstrap')).json());result=await (await request('/api/state')).json();assert.equal(result.state.tasks[0].status,'completed');
   }finally{await stop();await rm(tmp,{recursive:true,force:true});}
@@ -68,10 +91,106 @@ test('Ollama discovery and stream completion via mock local endpoint', async t=>
     const req=(route,method='GET',body)=>fetch(url+route,{method,headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
     const providers=await (await req('/api/providers')).json();
     assert.deepEqual(providers.find(p=>p.id==='ollama').models.map(m=>m.name),['mock:9b']);
+    assert.equal(providers.find(p=>p.id==='ollama').ready,true);
+    for(const id of ['codex','claude','gemini','copilot']){
+      const provider=providers.find(p=>p.id===id);
+      assert.equal(provider.ready,false);
+      assert.equal(provider.authentication,'unverified');
+    }
+    for(const id of ['gemini','copilot']){
+      assert.equal((await req('/api/tasks','POST',{title:'Not enabled',prompt:'Review',provider:id})).status,400);
+    }
     const task=await (await req('/api/tasks','POST',{title:'Mock Ollama',prompt:'Hello',provider:'ollama',model:'mock:9b'})).json();
     assert.equal((await req('/api/tasks/'+task.id+'/run','POST',{confirm:true})).status,200);
     let result;
     for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,100));result=await (await req('/api/state')).json();if(result.state.tasks[0].status==='completed')break;}
     assert.equal(result.state.tasks[0].answer,'Mock local response');assert.equal(result.state.tasks[0].status,'completed');
   }finally{child.kill();await new Promise(r=>child.once('close',r));await new Promise(r=>mock.close(r));await rm(tmp,{recursive:true,force:true});}
+});
+
+test('generic agent binary is not reported as Cursor',async()=>{
+  const dir=await mkdtemp(path.join(os.tmpdir(),'forge-provider-'));
+  try{
+    const ext=process.platform==='win32'?'.exe':'';
+    const env={PATH:dir};
+    const cursor=providers.find(p=>p.id==='cursor'),grok=providers.find(p=>p.id==='grok');
+    await writeFile(path.join(dir,'agent'+ext),'mock',{mode:0o755});
+    await writeFile(path.join(dir,'grok'+ext),'mock',{mode:0o755});
+    assert.equal(findProviderExecutable(cursor,env),null);
+    assert.equal(findProviderExecutable(grok,env),path.join(dir,'grok'+ext));
+    await writeFile(path.join(dir,'cursor-agent'+ext),'mock',{mode:0o755});
+    assert.equal(findProviderExecutable(cursor,env),path.join(dir,'cursor-agent'+ext));
+  }finally{await rm(dir,{recursive:true,force:true});}
+});
+async function freePort(){
+  const server=net.createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;await new Promise(r=>server.close(r));return port;
+}
+test('duplicate startup cannot rewrite the first instance state',async()=>{
+  const tmp=await mkdtemp(path.join(os.tmpdir(),'forge-instance-'));
+  const port=await freePort();let otherPort=await freePort();while(otherPort===port)otherPort=await freePort();
+  const env={...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:tmp};
+  const first=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env,stdio:['ignore','pipe','pipe']});
+  try{
+    await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Startup timeout')),5000);first.stdout.once('data',()=>{clearTimeout(timer);resolve();});first.once('error',reject);});
+    const statePath=path.join(tmp,'state.json'),before=await readFile(statePath,'utf8');
+    for(const [target,expected] of [[port,/already in use/],[otherPort,/already locked/]]){
+      const duplicate=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...env,FORGE_PORT:String(target)},stdio:['ignore','pipe','pipe']});
+      let errors='';duplicate.stderr.setEncoding('utf8');duplicate.stderr.on('data',x=>errors+=x);
+      const exit=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{duplicate.kill();reject(Error('Duplicate process did not exit'));},5000);duplicate.once('error',reject);duplicate.once('close',code=>{clearTimeout(timer);resolve(code);});});
+      assert.equal(exit,1);assert.match(errors,expected);assert.equal(await readFile(statePath,'utf8'),before);
+    }
+  }finally{first.kill();await new Promise(r=>first.once('close',r));await rm(tmp,{recursive:true,force:true});}
+});
+
+test('priority provider setup instructions and Copilot discovery',async()=>{
+  assert.deepEqual(providers.slice(0,4).map(p=>p.id),['claude','codex','gemini','copilot']);
+  for(const p of providers.slice(0,4)){
+    assert.ok(p.setup.verify.endsWith('--version'));
+    assert.match(p.setup.docs,/^https:\/\//);
+  }
+  const copilot=providers.find(p=>p.id==='copilot');
+  assert.equal(copilot.runnable,false);
+  const dir=await mkdtemp(path.join(os.tmpdir(),'forge-copilot-'));
+  try{
+    const file=path.join(dir,'copilot'+(process.platform==='win32'?'.exe':''));
+    await writeFile(file,'mock',{mode:0o755});
+    assert.equal(findProviderExecutable(copilot,{PATH:dir}),file);
+  }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('Windows fixed locations work without PATH and prefer standalone Copilot',async()=>{
+  const tmp=await mkdtemp(path.join(os.tmpdir(),'forge-win-paths-'));
+  try{
+    const env={USERPROFILE:path.join(tmp,'profile'),LOCALAPPDATA:path.join(tmp,'local'),PATH:path.join(tmp,'shim')};
+    const fixtures={
+      claude:path.join(env.USERPROFILE,'.local','bin','claude.exe'),
+      gemini:path.join(env.LOCALAPPDATA,'agy','bin','agy.exe'),
+      copilot:path.join(env.LOCALAPPDATA,'GitHubCopilotCLI','copilot.exe')
+    };
+    for(const file of [...Object.values(fixtures),path.join(env.PATH,'copilot.exe')]){
+      await mkdir(path.dirname(file),{recursive:true});
+      await writeFile(file,'mock',{mode:0o755});
+    }
+    for(const [id,file] of Object.entries(fixtures)){
+      assert.equal(findProviderExecutable(providers.find(p=>p.id===id),env,true),file);
+    }
+  }finally{await rm(tmp,{recursive:true,force:true});}
+});
+
+test('Windows npm Codex resolves only the fixed official JS entrypoint; never the cmd shim',async()=>{
+  const tmp=await mkdtemp(path.join(os.tmpdir(),'forge-npm-codex-'));
+  try{
+    const env={APPDATA:tmp,PATH:''};
+    const npm=path.join(tmp,'npm'),pkg=path.join(npm,'node_modules','@openai','codex'),entry=path.join(pkg,'bin','codex.js');
+    await mkdir(path.dirname(entry),{recursive:true});
+    await writeFile(path.join(npm,'codex.cmd'),'do not execute',{mode:0o755});
+    assert.equal(resolveCodexLaunch(env,true),null);
+    await writeFile(entry,'console.log(JSON.stringify(process.argv.slice(2)));');
+    await writeFile(path.join(pkg,'package.json'),JSON.stringify({name:'@openai/codex',bin:{codex:'bin/codex.js'}}));
+    const launch=resolveCodexLaunch(env,true);
+    assert.deepEqual(launch,{command:process.execPath,prefix:[entry],kind:'npm'});
+    assert.deepEqual(JSON.parse(execFileSync(launch.command,[...launch.prefix,'exec','--sandbox','read-only'],{encoding:'utf8',shell:false})),['exec','--sandbox','read-only']);
+    await writeFile(path.join(pkg,'package.json'),JSON.stringify({name:'@openai/codex',bin:{codex:'other.js'}}));
+    assert.equal(resolveCodexLaunch(env,true),null);
+  }finally{await rm(tmp,{recursive:true,force:true});}
 });

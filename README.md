@@ -10,7 +10,7 @@ A standalone local-first dashboard for development agents, separate from Stone a
 
 1. Extract the ZIP to a folder you control (for example, `C:\Dev\BlockDevStudio`).
 2. Install Node.js 22+ from https://nodejs.org/ if it is not already installed. Install Git if using repository reviews.
-3. Ensure Ollama is running and has at least one downloaded local model if you want local chat. For Codex, install the native Codex CLI, authenticate with your normal account and check the configured provider/account before launching a task.
+3. Ensure Ollama is running and has at least one downloaded local model if you want local chat. For Codex, install the native or official npm Codex CLI, authenticate with your normal account and check the configured provider/account before launching a task.
 4. Double-click `Start BlockDevStudio.cmd` or run `npm start` from the extracted folder.
 5. Visit http://127.0.0.1:4317 if your browser did not open.
 6. Register a local project using its full directory path. Add an assignment, then explicitly click Run.
@@ -20,21 +20,32 @@ Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local
 ## What is working
 
 - Register multiple local folders and inspect Git branch / working-tree status.
-- Detect Codex, Claude, Antigravity, Cursor and Grok executables on PATH. Detection is not authentication verification.
+- Detect Codex, Claude, Antigravity, GitHub Copilot, Cursor and Grok executables on PATH. Detection is not authentication verification. The generic agent executable is intentionally not treated as Cursor because Grok Build also uses that name; Cursor discovery requires cursor-agent on PATH.
 - Discover locally listed Ollama models at 127.0.0.1:11434; cloud/remote-looking model names are excluded. Local Ollama chat uses 32K context and does not read files or call tools.
 - Launch an explicit Codex read-only audit with no automatic approval, stream its execution-event summary, and store assistant output.
+- Launch Claude Code plan-mode reviews with a first-party subscription preflight, read-only tool allowlist, and structured result. No raw auth or stderr data is retained.
 - Queue, cancel, delete and persist tasks. One active task total to limit contention.
 - Host exclusively on loopback with host/origin checks and a per-process request token.
 
-The launcher accepts native CLI executables; Windows .cmd/.bat wrappers are detected but deliberately not launched. A native executable on PATH is needed. This release uses your actual existing Codex configuration, does **not** change it, and does not infer or enforce subscription billing versus API billing. Verify routing and account settings before every first run. Read-only is the requested Codex sandbox; verify its support on your platform. Existing Codex configuration and tools can have additional capabilities, so review those settings before using it on sensitive projects. Never enter secrets into prompts.
+The launcher accepts native CLI executables or the official Codex npm JavaScript entrypoint, invoked through the current Node executable with a fixed argument array. Windows .cmd/.bat wrappers are never executed. Automatic Windows discovery checks the confirmed Claude, Antigravity and standalone Copilot locations plus the standard Codex installation and npm directories before or alongside PATH. It does not change PATH or sign-in settings. This release uses your actual existing Codex configuration, does **not** change it, and does not infer or enforce subscription billing versus API billing. Verify routing and account settings before every first run. Read-only is the requested Codex sandbox; verify its support on your platform. Existing Codex configuration and tools can have additional capabilities, so review those settings before using it on sensitive projects. Never enter secrets into prompts.
 
 ## Not implemented yet
 
-Claude Team and separate Claude/Ollama execution, Antigravity, Cursor and Grok execution adapters; approval prompts beyond the initial task launch; Git worktree creation, PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
+Separate Claude/Ollama execution, Antigravity, GitHub Copilot, Cursor and Grok execution adapters; approval prompts beyond the initial task launch; Git worktree creation, PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
+
+## Claude review limitations
+
+The Claude adapter checks the official CLI's authentication status for a recognized first-party subscription before launching. It rejects alternate-provider and credential environment variables and does not configure paid API fallback. This does not guarantee zero additional fees if Claude extra usage is enabled in your account. Verify your subscription and extra-usage settings before the first task. It uses session-only safe mode, plan mode, Read/Glob/Grep built-in tools, strict MCP configuration and denies MCP tools. Existing managed policies can still apply; this is not an operating-system sandbox, and read tools are not independently confined to the repository. Only use trusted projects and configurations. No explicit code editing mode is enabled. One short live task each with Claude Code and Codex has completed on Windows; longer reviews are not validated yet. Raw auth payloads and CLI stderr are not persisted.
+
+## Priority connections (Windows)
+
+Open **Connections → Connection setup** for installation links and version commands. The preferred order is Claude Code (existing personal subscription or future Team account), Codex (ChatGPT account), Antigravity (Gemini), then GitHub Copilot. Install only the CLI if it is not already available. Use the normal provider sign-in and preserve managed settings; do not paste account tokens into the dashboard. Copilot requires eligible account access and may require organization CLI permission.
+
+For a script-policy-friendly detection check, run `node check-providers.mjs` from this folder. This only checks command discovery and local Ollama availability, never launches cloud agents. Restart the dashboard after installing CLIs so it inherits the current PATH. A CLI found status does not mean authenticated or subscription-backed. Claude has an experimental plan-mode review adapter; Gemini and Copilot remain detection/setup-only.
 
 ## Next development steps
 
-1. Verify provider binaries, flags, login and entitlement on the actual Windows PC. Keep separate Claude Team/local profiles and team restrictions.
+1. Verify provider binaries, flags, login and entitlement on the actual Windows PC. Keep separate Claude personal or Team and local profiles; honor existing account policies.
 2. Implement and test structured stream adapters for each provider, with explicit provider and account controls.
 3. Add isolated worktrees and a proper approval flow before allowing code edits.
 4. Integrate GitHub read-only task/PR discovery, followed by explicitly approved changes.
@@ -43,11 +54,11 @@ Claude Team and separate Claude/Ollama execution, Antigravity, Cursor and Grok e
 
 ## Developer
 
-`npm test` runs Node's built-in test runner, including a mock Codex executable that verifies read-only flags, queue behavior, persistence and origin checks. No real AI calls are made by tests. A Windows smoke test with actual authenticated providers is still required.
+`npm test` runs Node's built-in test runner, including a mock Codex executable that verifies read-only flags, queue behavior, persistence and origin checks. No real AI calls are made by tests.
 
-To use a different port, set FORGE_PORT before startup. FORGE_DATA_DIR may override the local persistence directory. Only one instance should use a given data directory.
+To use a different port, set FORGE_PORT before startup. FORGE_DATA_DIR may override the local persistence directory. Only one instance may use a given data directory. If the port is occupied, use the existing instance or stop the unrelated application before restarting. A different port still requires a separate data directory if another instance is already running. If the app crashes or its window is closed abruptly, the next start clears the leftover instance.lock by itself once the recorded process is gone.
 
 ## Provider diagnostics and development repository
-From PowerShell in this folder, run `& '.\Check Providers.ps1'` if local script execution is permitted. The script only checks command discovery and queries the local Ollama model list; it does not read credentials or execute agent tasks. If scripts are restricted, use `Get-Command node,git,codex,claude,agy,agent,cursor-agent,grok,ollama -ErrorAction SilentlyContinue` directly instead. Do not change your organization's script policy.
+From PowerShell in this folder, run `& '.\Check Providers.ps1'` if local script execution is permitted. The script only checks command discovery and queries the local Ollama model list; it does not read credentials or execute agent tasks. If scripts are restricted, use `Get-Command node,git,codex,claude,agy,copilot,agent,cursor-agent,grok,ollama -ErrorAction SilentlyContinue` directly instead. Do not change your organization's script policy.
 
 Create a new private GitHub repository under your own account, not inside Stone and Embers. Review the source and .gitignore before making an initial commit. AGENTS.md and ROADMAP.md describe the development workflow.

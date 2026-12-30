@@ -5,14 +5,22 @@
 - [x] Detect provider executables and local Ollama models.
 - [x] Explicit Codex review-only launch; local prompt-only Ollama chat.
 - [x] Mock integration tests for backend.
-- [ ] Actual Windows UI and provider smoke test.
-- [ ] Create dedicated private GitHub repository and baseline commit.
+- [x] Windows dashboard loaded; two local models discovered and one live assignment completed (reported by project owner).
+- [x] Owner reported that the first dashboard Codex task finished; confirm its completed status and response.
+- [ ] Verify remaining cloud provider execution.
+- [x] Dedicated private GitHub repository and baseline commit.
+- [x] Avoid misidentifying Grok agent as Cursor; guard duplicate startup and shared data directory.
 
 ## Milestone 1 — verified provider profiles
-- [ ] Detect native Windows binaries and supported trusted launcher wrappers.
+- [x] Resolve confirmed Windows installation locations and the official Codex npm launcher without shell execution.
+- [x] Validate launcher discovery and execution on the owner’s Windows PC.
 - [ ] Verify Codex account/provider and Ollama locally; test with small harmless tasks.
-- [ ] Implement separate Claude Team and Claude/Ollama profiles, honoring managed settings.
-- [ ] Antigravity (Gemini Carbon), Cursor, then Grok Build integrations using supported official CLI flags.
+- [x] Implement experimental Claude subscription plan-mode review adapter with subscription preflight and fixed read tools.
+- [x] Validate Claude execution on the owner’s Windows PC (one short read-only task).
+- [ ] Implement separate Claude/Ollama profiles, honoring managed settings.
+- [x] Prioritize setup guidance and CLI detection for Claude Code, Codex, Antigravity and GitHub Copilot.
+- [ ] Antigravity (verify available Gemini model IDs) and GitHub Copilot integrations using supported official CLI flags.
+- [ ] Cursor and Grok Build integrations after the priority providers.
 - [ ] Stream structured tool events, errors, cancellation and session resume; distinguish detection from auth.
 - [ ] Confirm cost and account route explicitly; no paid fallback.
 

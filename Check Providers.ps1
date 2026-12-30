@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Continue'
 Write-Host 'BlockDevStudio provider check'
 Write-Host 'This checks command discovery only; it does not verify account access.'
-$commands = @('node','git','codex','claude','agy','agent','cursor-agent','grok','ollama')
+$commands = @('node','git','codex','claude','agy','copilot','agent','cursor-agent','grok','ollama')
 foreach ($name in $commands) {
     $command = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($null -eq $command) {

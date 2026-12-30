@@ -1,31 +1,41 @@
 import http from 'node:http';
-import { readFile, writeFile, mkdir, rename, realpath, stat } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { unlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { detect, findCommand, nativeExecutable, getModels, OLLAMA } from './providers.mjs';
+import {runClaudeReview} from './claude.mjs';
+import {killTree} from './processes.mjs';
+import {acquireLock,replaceFile} from './storage.mjs';
+import { detect, findCommand, nativeExecutable, getModels, OLLAMA, resolveCodexLaunch,findProviderExecutable,providers } from './providers.mjs';
 const exec=promisify(execFile);
 const base=path.dirname(fileURLToPath(import.meta.url));
 const dataDir=process.env.FORGE_DATA_DIR||path.join(base,'.forge-data');
 const dataFile=path.join(dataDir,'state.json');
+const lockFile=path.join(dataDir,'instance.lock');
 const port=Number(process.env.FORGE_PORT||4317);
 if(!Number.isInteger(port)||port<1024||port>65535)throw Error('FORGE_PORT must be an integer from 1024 to 65535');
 const host='127.0.0.1';
 const origin='http://'+host+':'+port;
 const token=randomBytes(32).toString('hex');
 const MAX_LOG=180000;
-let state={projects:[],tasks:[]}, active=null, writeQueue=Promise.resolve();
-await mkdir(dataDir,{recursive:true});
-try {state=JSON.parse(await readFile(dataFile,'utf8'));} catch(e){if(e.code!=='ENOENT') throw e;}
-for(const task of state.tasks) if(['running','cancelling'].includes(task.status)){task.status='interrupted';task.finishedAt=new Date().toISOString();}
+let state={projects:[],tasks:[]}, active=null, writeQueue=Promise.resolve(), ready=false, ownsLock=false;
 function save(){
   const snapshot=JSON.stringify(state,null,2);
-  writeQueue=writeQueue.catch(()=>{}).then(async()=>{const tmp=dataFile+'.tmp';await writeFile(tmp,snapshot,{mode:0o600});await rename(tmp,dataFile);});
+  writeQueue=writeQueue.catch(()=>{}).then(async()=>{const tmp=dataFile+'.tmp';await writeFile(tmp,snapshot,{mode:0o600});await replaceFile(tmp,dataFile);});
   return writeQueue;
 }
-await save();
+async function initialize() {
+  await mkdir(dataDir,{recursive:true});
+  await acquireLock(lockFile,port);
+  ownsLock=true;
+  try {state=JSON.parse(await readFile(dataFile,'utf8'));} catch(e){if(e.code!=='ENOENT')throw e;}
+  for(const task of state.tasks) if(['running','cancelling'].includes(task.status)){task.status='interrupted';task.finishedAt=new Date().toISOString();}
+  await save();
+}
+process.on('exit',()=>{if(ownsLock){try{unlinkSync(lockFile);}catch(e){if(e.code!=='ENOENT')console.error('Could not clear instance lock:',e.message);}}});
 const now=()=>new Date().toISOString();
 function error(message,status=400){return Object.assign(new Error(message),{status});}
 function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
@@ -50,11 +60,15 @@ async function startTask(task){
   if(active)throw error('One agent is already running. Wait or cancel it.',409);
   if(task.status!=='queued')throw error('Only queued tasks can run',409);
   const project=state.projects.find(p=>p.id===task.projectId);
-  if(!['codex','ollama'].includes(task.provider)) throw error('This provider is not enabled yet');
+  if(!['codex','claude','ollama'].includes(task.provider)) throw error('This provider is not enabled yet');
   let exe=null;
   if(task.provider==='codex'){
     if(!project)throw error('Choose a repository for Codex.');
-    if(!nativeExecutable(exe=findCommand(['codex'])))throw error('Native Codex CLI not found. Install it or open BlockDevStudio from a terminal where it is on PATH.');
+    if(!(exe=resolveCodexLaunch()))throw error('Supported Codex CLI not found. Install the official native or npm CLI and check Connections.');
+    if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
+  } else if(task.provider==='claude'){
+    if(!project)throw error('Choose a repository for Claude.');
+    if(!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id==='claude'))))throw error('Native Claude CLI not found. Check Connections.');
     if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
   } else {
     const models=await getModels().catch(()=>{throw error('Ollama is not responding at localhost:11434');});
@@ -62,17 +76,17 @@ async function startTask(task){
   }
   if(active||task.status!=='queued'||!state.tasks.includes(task))throw error('Task state changed; try again.',409);
   const controller=new AbortController();
-  active={id:task.id,controller,child:null};
+  active={id:task.id,controller};
   task.status='running';task.startedAt=now();task.log='';task.answer='';task.finishedAt=null;
-  await save();
+  try {await save();}
+  catch(e){active=null;task.status='failed';task.finishedAt=now();append(task,'Task was not started because it could not be saved: '+e.message+'\n');throw e;}
   void executeTask(task,project,exe,controller);
 }
 async function executeTask(task,project,exe,controller){
   try {
     if(task.provider==='codex'){
       const instruction='Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.\n\n'+task.prompt;
-      const child=spawn(exe,['--ask-for-approval','never','exec','--sandbox','read-only','--json','-'],{cwd:project.path,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
-      active.child=child;
+      const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox','read-only','--json','-'],{cwd:project.path,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
       child.stdin.on('error',()=>{});child.stdin.end(instruction);
       let buffer='';
       child.stdout.setEncoding('utf8');
@@ -81,17 +95,23 @@ async function executeTask(task,project,exe,controller){
         let i;while((i=buffer.indexOf('\n'))>=0){
           const line=buffer.slice(0,i);buffer=buffer.slice(i+1);
           try{const e=JSON.parse(line);if(e.type==='item.completed'&&e.item?.type==='agent_message'){task.answer=(task.answer+'\n'+e.item.text).trim().slice(-MAX_LOG);append(task,'Assistant response received.\n');}
+          else if(e.item?.type==='error')append(task,'Codex reported: '+(e.item.message||JSON.stringify(e.item))+'\n');
           else if(e.type==='item.started'||e.type==='item.completed'){append(task,e.type+' · '+(e.item?.type||'event')+'\n');}
           else if(e.type==='error'||e.type==='turn.failed'){append(task,JSON.stringify(e)+'\n');}
           else append(task,e.type+'\n');}catch{append(task,line+'\n');}
         }
       });
       child.stderr.setEncoding('utf8');child.stderr.on('data',s=>append(task,s));
-      controller.signal.addEventListener('abort',()=>child.kill(),{once:true});
-      if(controller.signal.aborted)child.kill();
+      controller.signal.addEventListener('abort',()=>killTree(child),{once:true});
+      if(controller.signal.aborted)killTree(child);
       const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
       if(buffer.trim())append(task,buffer+'\n');
       if(code!==0&&!controller.signal.aborted)throw Error('Codex exited with code '+code);
+      if(!task.answer&&!controller.signal.aborted)throw Error('Codex finished without a response. Check its sign-in and the events above.');
+    } else if(task.provider==='claude'){
+      await runClaudeReview(exe,project.path,task.prompt,controller.signal,{
+        progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);}
+      });
     } else {
       const response=await fetch(OLLAMA+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:task.model,messages:[{role:'system',content:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:task.prompt}],stream:true,options:{num_ctx:32768}}),signal:controller.signal,redirect:'error'});
       if(!response.ok)throw Error('Ollama returned '+response.status);
@@ -115,6 +135,7 @@ const server=http.createServer(async(req,res)=>{
   try{
     if(req.headers.host!==host+':'+port)throw error('Invalid host',403);
     if(req.headers.origin&&req.headers.origin!==origin)throw error('Invalid origin',403);
+    if(!ready)throw error('BlockDevStudio is starting. Try again shortly.',503);
     const url=new URL(req.url,origin), route=url.pathname;
     if(req.method==='GET'&&staticRoutes[route]){const [name,mime]=staticRoutes[route];res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store'});return res.end(await readFile(path.join(base,'public',name)));}
     if(req.method==='GET'&&route==='/api/bootstrap')return json(res,200,{token,state,active:active?.id||null});
@@ -130,8 +151,8 @@ const server=http.createServer(async(req,res)=>{
       const p={id:randomUUID(),name,path:dir,createdAt:now()};state.projects.push(p);await save();return json(res,201,p);
     }
     if(req.method==='POST'&&route==='/api/tasks'){
-      const b=await body(req);if(!['codex','ollama'].includes(b.provider))throw error('Provider is not enabled.');
-      if(b.provider==='codex'&&!state.projects.some(p=>p.id===b.projectId))throw error('Select a project.');
+      const b=await body(req);if(!['codex','claude','ollama'].includes(b.provider))throw error('Provider is not enabled.');
+      if(['codex','claude'].includes(b.provider)&&!state.projects.some(p=>p.id===b.projectId))throw error('Select a project.');
       const task={id:randomUUID(),title:textField(b.title,120),prompt:textField(b.prompt,24000),projectId:b.projectId||null,provider:b.provider,model:b.provider==='ollama'?textField(b.model,200):null,status:'queued',createdAt:now(),log:'',answer:''};
       state.tasks.unshift(task);await save();return json(res,201,task);
     }
@@ -145,5 +166,16 @@ const server=http.createServer(async(req,res)=>{
     throw error('Not found',404);
   }catch(e){json(res,e.status||500,{error:e.status?e.message:'Internal error: '+e.message});}
 });
-server.listen(port,host,()=>{console.log('BlockDevStudio: '+origin+'\nKeep this terminal open. Press Ctrl+C to stop.');if(process.platform==='win32'&&process.argv.includes('--open')){const browser=spawn('explorer.exe',[origin],{detached:true,stdio:'ignore',windowsHide:true});browser.on('error',()=>{});browser.unref();}});
-for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{active?.controller.abort();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();});
+server.on('error',e=>{
+  if(e.code==='EADDRINUSE')console.error('Port '+port+' is already in use. If BlockDevStudio is open, use '+origin+' instead. Otherwise close the application using that port or set FORGE_PORT to a free port.');
+  else console.error('Server error:',e.message);
+  process.exitCode=1;
+  if(server.listening)server.close();
+});
+server.listen(port,host,async()=>{
+  try {await initialize();ready=true;}
+  catch(e){console.error('BlockDevStudio could not start: '+e.message);process.exitCode=1;server.close();return;}
+  console.log('BlockDevStudio: '+origin+'\nKeep this terminal open. Press Ctrl+C to stop.');
+  if(process.platform==='win32'&&process.argv.includes('--open')){const browser=spawn('explorer.exe',[origin],{detached:true,stdio:'ignore',windowsHide:true});browser.on('error',()=>{});browser.unref();}
+});
+for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.on(sig,()=>{active?.controller.abort();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();});
