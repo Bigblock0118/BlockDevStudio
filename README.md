@@ -4,6 +4,8 @@
 
 Working project name by BigBlock0118. Previously called Forge; the internal FORGE_PORT/FORGE_DATA_DIR variables and .forge-data directory remain compatible with the prototype.
 
+New here, or an agent starting work? Read [where it stands](docs/STATUS.md) first.
+
 A standalone local-first dashboard for development agents, separate from Stone and Embers. Use it as a Windows desktop app, or in a browser with Node.js 22+ and no npm packages.
 
 ## Desktop app
@@ -62,7 +64,7 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 - **Connectors**: searches the public MCP registry when you press Search, and sends only your words. Anyone can list a connector there, so check the maker. A line to paste appears only when the address is plain and needs no key.
 - **Models**: downloads a model into Ollama on this computer after you confirm. Cloud models are refused.
 
-Claude tasks started here still run without plugins and connectors.
+Claude tasks started here still run without plugins and connectors. They also do not load `CLAUDE.md` by themselves, so each task tells Claude to read `CLAUDE.md` and `AGENTS.md` first.
 
 ## Letting an agent change files
 Turn on **Let it change files** on the home page before you start a Claude or Codex task. It is off for every new task.
@@ -112,6 +114,8 @@ Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is 
 
 **How questions work**: Codex and Claude are told to end with one question when only you can decide something. The task then stops, so it uses nothing while it waits, and your answer resumes the same conversation with the same read-only limits. If another agent is busy, your answer is sent when it ends. After a restart, questions are still there but nothing resumes until you answer. Resuming needs the conversation saved by the CLI, so Claude tasks started here now appear in Claude Code's own history on this computer, as Codex tasks already did. Ollama tasks cannot ask.
 
+**Agents outside the app**: Claude Code, Codex and Copilot sessions that you run in their own windows show up with a dashed name tag. The page looks at the session files these tools save in your home folder, at most every five seconds and only while it is open. It takes the folder, branch, time, kind of step and the name of a file being opened, never words or commands, and keeps this in memory. A session belongs to a project when its folder is inside the project, a worktree of it, another copy of the same GitHub repository, or in a folder named after the project; the rest are listed under **Other folders**. Ten quiet minutes send an agent to the break room and an hour removes it. A permission question inside those programs is not written to the files, so it looks like work. They can be watched here, not controlled. Turn it off in **Settings, General**.
+
 **Your character** sits at the desk while you use the computer. On Windows, a small PowerShell process reads how many seconds have passed since the last keyboard or mouse input, only while the page is open. It does not read keys, windows or apps. Under five minutes counts as here. Elsewhere, or if that is blocked, only activity on the page counts.
 
 **Out of usage**: when Codex or Claude reports a used-up limit, the page shows a red banner with the time it is back, its last failed task's agent turns gray in the break room, and the dashboard connection says "Out of usage". Claude reports limits only during a task, so the app learns this only from a task run here.
@@ -142,7 +146,9 @@ Notes in a folder named `Reference` are for people, and ones in `Archive` are ou
 ## Test builds page
 Watches a shared test branch (`playtest` unless changed) of a project hosted on GitHub. It lists each tested version, its updates and who added them, its check results and its download. Mark a build as working or as having a problem; the mark is also added to `Test builds.md` in the studio vault. Reading uses the official GitHub CLI (`gh`) with its own sign-in.
 
-For a build that passed its checks and was marked as working, **Open one pull request** shows the text first. After you confirm, it creates a `test-build/...` branch at exactly that version and opens one pull request. Nothing is merged. It does not create the test branch, add updates to it, or take updates out.
+For a build that passed its checks and was marked as working, **Open one pull request** shows the text first. After you confirm, it creates a `test-build/...` branch at exactly that version and opens one pull request. Nothing is merged. It does not add updates to the test branch or take updates out.
+
+**Making the branch.** Adding a project from GitHub also makes `playtest` from the newest main version, unless you untick that in **Settings, Projects**. **Make the test branch** on this page does it for a project you already have. An existing branch is never changed. The project's GitHub checks must run on `playtest` too, or its builds show as not tested.
 
 **Test builds folder.** Choose a folder, and **Save to Test builds** downloads a passed build, compares it with GitHub's checksum and unpacks it into a section for that game, in a folder named by date and version. A Stone and Embers build takes about 1.4 GB unpacked. Sync the folder with a program such as Syncthing to share playable builds. It must be outside every Git project. If Syncthing is used, ignore `.saving-*`, the short-lived folder of a build that is still being unpacked.
 

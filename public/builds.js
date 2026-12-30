@@ -44,6 +44,8 @@ function render(){
   const [first,...rest]=data.builds,list=first?[card(first,true)]:[];
   const good=rest.find(b=>b.state==='passed'),near=rest.filter(b=>b===good||b.played?.result==='works');list.push(...near.map(b=>card(b)));
   const old=rest.filter(b=>!near.includes(b));if(old.length){const d=el('details','older');d.open=!!$('builds').querySelector('details')?.open;d.append(el('summary','',count(old.length,'other build')),...old.map(b=>card(b)));list.push(d);}
+  if(!data.exists){const d=el('div','do');d.append(button('Make the test branch',async()=>{say('');try{await api('/api/projects/'+project.id+'/builds/branch',{confirm:true});await load(true);}catch(e){say(e.message);}},'go'));list.push(el('p','note','This makes “'+data.branch+'” on GitHub from the newest version of '+data.main+'. Nothing else changes.'),d);}
+  else if(first?.state==='none')list.unshift(el('p','note','GitHub has not tested this version. If it never does, add “'+data.branch+'” to the branches in the project’s GitHub checks, next to '+data.main+'.'));
   $('builds').replaceChildren(...list);
   $('now').replaceChildren(...(n?[el('span','','On '+data.main+' now: '+n.title+' ('+short(n.sha)+'), '+words[n.state].toLowerCase()+'. '),out('See its checks',n.runs[0]?.url)]:[]));
 }

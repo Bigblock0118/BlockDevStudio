@@ -59,6 +59,14 @@ export async function readBuilds(api,repo,{branch,main,need=null}){
   }));
   return {...base,head,updates,builds,behind,more};
 }
+// Makes the shared test branch at the newest main version. An existing branch is never touched.
+export async function makeBranch(api,repo,{branch='playtest',main=''}={}){
+  main||=(await api('repos/'+repo)).default_branch;if(!goodBranch(branch)||!goodBranch(main)||branch===main)throw fail('Use two different branch names.',400);
+  const there=await api('repos/'+repo+'/branches/'+branch).catch(e=>{if(e.code===404)return null;throw e;});if(there)return {made:false,branch,main};
+  const tip=await api('repos/'+repo+'/branches/'+main).catch(e=>{if(e.code===404)throw fail('The main branch “'+main+'” was not found on GitHub.');throw e;});
+  try{await api('repos/'+repo+'/git/refs',{ref:'refs/heads/'+branch,sha:tip.commit.sha});}catch(e){throw e.code===404||e.code===403?fail('Your GitHub sign-in may not add branches to '+repo+'.'):e;}
+  return {made:true,branch,main};
+}
 // The Windows build among the files that the checks kept.
 export const gameFile=b=>b.files?.find(f=>/windows/i.test(f.name))||b.files?.find(f=>f.size>1e6)||null;
 export function draftPr(build,updates,now=new Date()){

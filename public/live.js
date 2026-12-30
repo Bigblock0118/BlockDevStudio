@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.cre
 const names={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Ollama',cursor:'Cursor',grok:'Grok'};
 const verbs={read:'Reading',run:'Running',write:'Writing',think:'Thinking',talk:'Talking',pr:'Opening a pull request:',vault:'Searching the shared vault:',model:'Making a model:',studio:'Sharing with other projects:'},RECENT=10*60e3,NO_PROJECT='none';
 const building=new Office.Building($('building')),tags=new Map(),signs=new Map();
-let model={projects:[],tasks:[],chats:[],vaults:[]},chatAgents=[],you=null,limits=null,selected='',open='',shown='',group='provider',days=1,failure='';
+let model={projects:[],tasks:[],chats:[],vaults:[]},chatAgents=[],others=[],you=null,limits=null,selected='',open='',shown='',group='provider',days=1,failure='';
 const total=t=>(t.usage?.input||0)+(t.usage?.output||0),floorOf=t=>t.projectId||NO_PROJECT;
 const short=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?Math.round(n/1e3)+'k':String(n);
 const clock=ms=>{const s=Math.max(0,Math.floor(ms/1000)),m=Math.floor(s/60);return (m>59?Math.floor(m/60)+':'+String(m%60).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0');};
@@ -25,8 +25,19 @@ function people(tasks){
 // Chats show up as people while they answer. The secretary and janitor have their own places.
 const STAFF={secretary:'Secretary',janitor:'Janitor'},staffName=r=>model.look?.people?.[r]?.name||STAFF[r];
 const chatters=()=>(model.chats||[]).filter(c=>c.role==='chat'&&(['running','queued','failed'].includes(c.status)||c.status==='idle'&&Date.now()-Date.parse(c.updatedAt)<RECENT)).map(c=>({id:c.id,chat:c,task:{...c,activity:model.active===c.id?model.activity:null,startedAt:null,usage:c.usage},provider:c.provider,floor:c.place?.project&&model.projects.some(p=>p.id===c.place.project)?c.place.project:NO_PROJECT,name:names[c.provider]||c.provider,kind:model.active===c.id?model.activity?.kind||'think':'think',status:c.status==='failed'?'failed':['running','queued'].includes(c.status)?'running':'done',crew:[]}));
+// Agents in their own windows, outside this app. They are shown, not controlled from here.
+const ELSE='else',steps={read:'Reading',run:'Running a command',write:'Changing files',think:'Thinking',talk:'Working with its subagents',pr:'Pushing or opening a pull request'};
+const outsiders=()=>others.map(o=>{const floor=model.projects.some(p=>p.id===o.projectId)?o.projectId:NO_PROJECT;return {id:'out-'+o.id,outside:o,provider:o.provider,floor,list:floor===NO_PROJECT?ELSE:floor,name:names[o.provider]||o.provider,kind:o.kind,room:roomFor(o),
+  status:{waiting:'waiting',running:'running'}[o.status]||'done',task:{title:'in its own window'},crew:o.crew.map(s=>({id:'out-'+o.id+'/'+s.id,parent:'out-'+o.id,outside:o,provider:o.provider,floor,name:s.name,status:'running',kind:s.kind,room:roomFor(s),detail:s.detail,reporting:s.state==='reporting'}))};});
+const ago=at=>{const m=Math.max(1,Math.round((Date.now()-Date.parse(at))/60e3));return m+(m===1?' minute':' minutes');};
+function outsideDoing(p){
+  const o=p.outside,step=p.parent?p:o;if(p.parent)return (p.reporting?'Reporting back':steps[p.kind]||'Working')+(p.kind==='talk'||!step.detail?'':' '+step.detail);
+  const now=o.status==='waiting'?'Has a question for you in its own window':o.status==='idle'?'Finished its turn '+ago(o.at)+' ago':o.status==='quiet'?'Quiet for '+ago(o.at):(steps[o.kind]||'Working')+(o.kind==='talk'||!o.detail?'':' '+o.detail);
+  return now+' · '+o.folder+(o.branch?' · branch '+o.branch:'');
+}
 const chatOf=id=>STAFF[id]?{role:id,id:Chat.latest(model.chats||[],id)}:(model.chats||[]).some(c=>c.id===id)?{role:'chat',id}:null;
 function doing(p){
+  if(p.outside)return outsideDoing(p);
   if(p.chat)return ({running:'Answering you in the chat room',queued:'Waits for its turn',failed:'Could not answer',idle:'Answered you'})[p.chat.status];
   if(p.reporting)return 'Reporting back';
   if(p.status==='out')return 'Out of usage, '+backAt(outOf(p.provider)||{});
@@ -98,18 +109,19 @@ function row(p){
 function render(){
   const floors=model.projects.map(p=>({id:p.id,name:p.name,style:p.style,layout:p.layout,labels:p.labels}));const wings=[...floors];
   for(const f of floors)f.queued=model.tasks.filter(t=>floorOf(t)===f.id&&t.status==='queued').length;
-  const main=[...people(model.tasks),...chatters()];
+  const main=[...people(model.tasks),...chatters(),...outsiders()];
   // The waiting area has three chairs. Questions come first, and the one you picked always gets a seat.
-  const line=main.filter(p=>p.status==='waiting'||p.status==='failed').sort((a,b)=>(b.id===selected)-(a.id===selected)||(b.status==='waiting')-(a.status==='waiting')),outside=new Set(line.slice(3));
+  const line=main.filter(p=>p.status==='waiting'||p.status==='failed').sort((a,b)=>(b.id===selected)-(a.id===selected)||!!a.outside-!!b.outside||(b.status==='waiting')-(a.status==='waiting')),outside=new Set(line.slice(3));
   const everyone=main.filter(p=>!outside.has(p)).flatMap(p=>[p,...p.crew]);
-  if(main.some(p=>p.floor===NO_PROJECT)||model.tasks.some(t=>!t.projectId&&t.status==='queued'))floors.push({id:NO_PROJECT,name:Office.labelOf('chat',model.look),queued:model.tasks.filter(t=>!t.projectId&&t.status==='queued').length});
+  if(main.some(p=>(p.list||p.floor)===NO_PROJECT)||model.tasks.some(t=>!t.projectId&&t.status==='queued'))floors.push({id:NO_PROJECT,name:Office.labelOf('chat',model.look),queued:model.tasks.filter(t=>!t.projectId&&t.status==='queued').length});
+  if(main.some(p=>p.list===ELSE))floors.push({id:ELSE,name:'Other folders',queued:0,note:'These agents work in folders that are not in your projects. Add the folder in Settings and they move to its wing.'});
   building.desk=(model.chats||[]).some(c=>c.role==='secretary'&&c.status==='running');
   building.update(wings,everyone,!!you,model.look||{});const plan=building.signs();$('stage').style.aspectRatio=plan.ratio;$('stage').hidden=$('empty-note').hidden=false;$('empty-note').hidden=!!wings.length;
   for(const [k,s] of signs)if(!plan.signs.some(x=>x.key===k)){s.door?.remove();s.remove();signs.delete(k);}
   for(const s of plan.signs){let x=signs.get(s.key);if(!x){const to=doorOf(s);x=el(to&&!window.LiveSample?'a':'span','sign');if(x.tagName==='A'){x.href=to;x.door=el('a','door');x.door.href=to;x.door.tabIndex=-1;x.door.setAttribute('aria-hidden','true');x.door.title='Open '+s.text;$('stage').append(x.door);}signs.set(s.key,x);$('stage').append(x);}x.textContent=s.key==='wait'&&outside.size?s.text+' · +'+outside.size+' more':s.text;x.classList.toggle('head',s.head);for(const k of ['left','top','width','height'])x.style[k]=s[k]+'%';if(x.door){for(const k of ['left','top','width'])x.door.style[k]=s[k]+'%';x.door.style.height=s.deep+'%';}}
   $('building').setAttribute('aria-label','Building with shared rooms in the middle and a wing for each project. '+(you?'You are at your desk. ':'Your desk is empty. ')+(everyone.map(p=>p.name+': '+doing(p)).join('; ')||'Nobody is working.'));
   for(const [id,tag] of tags)if(!STAFF[id]&&!everyone.some(p=>p.id===id)){tag.remove();tags.delete(id);}
-  for(const p of everyone){let tag=tags.get(p.id);if(!tag){tag=el('button','tag'+(p.parent?' sub':'')+(p.id===selected?' on':''));tag.dataset.agent=p.id;tag.onclick=()=>select(p.id);tag.append(el('span','',p.name));tags.set(p.id,tag);$('stage').append(tag);}tag.title=p.name+': '+doing(p);tag.classList.toggle('out',p.status==='out');tag.firstChild.textContent=p.name+(p.status==='out'?' · '+backAt(outOf(p.provider)||{}):'');}
+  for(const p of everyone){let tag=tags.get(p.id);if(!tag){tag=el('button','tag'+(p.parent?' sub':'')+(p.id===selected?' on':''));tag.dataset.agent=p.id;tag.onclick=()=>select(p.id);tag.append(el('span','',p.name));tags.set(p.id,tag);$('stage').append(tag);}tag.title=p.name+': '+doing(p);tag.classList.toggle('out',p.status==='out');tag.classList.toggle('else',!!p.outside);tag.firstChild.textContent=p.name+(p.status==='out'?' · '+backAt(outOf(p.provider)||{}):'');}
   for(const id of Object.keys(STAFF)){let tag=tags.get(id);if(!tag){tag=el('button','tag staff');tag.dataset.agent=id;tag.onclick=()=>select(id);tag.append(el('span'));tags.set(id,tag);$('stage').append(tag);}
     const c=(model.chats||[]).find(c=>c.role===id),n=c?.messages.at(-1)?.cards?.filter(k=>k.status==='open').length||0,state=c?.status==='running'?'thinking':c?.status==='failed'?'could not answer':n?n+(n===1?' suggestion':' suggestions'):'';tag.firstChild.textContent=staffName(id)+(state?' · '+state:'');tag.title='Talk to the '+id;}
   const gone=['claude','codex'].filter(outOf);$('out').hidden=!gone.length;
@@ -117,11 +129,11 @@ function render(){
     text.append(el('strong','',names[id]+' is out of usage'),el('span','',(i.until?'It will be '+backAt(i):'It gave no reset time')+(wait?'. '+wait+(wait===1?' task is':' tasks are')+' queued for it.':'.')));box.append(face,text);return box;}));
   const focus=$('people').contains(document.activeElement)?document.activeElement.dataset.agent:null;
   $('people').replaceChildren(...floors.map(f=>{
-    const card=el('article'),bar=el('div','bar'),list=el('ul'),here=main.filter(p=>p.floor===f.id);
+    const card=el('article'),bar=el('div','bar'),list=el('ul'),here=main.filter(p=>(p.list||p.floor)===f.id);
     bar.append(el('h2','',f.name),el('span','',here.filter(p=>p.status==='running').length+' working · '+f.queued+' queued'));
     for(const p of here)list.append(row(p),...p.crew.map(row));
     if(!here.length)list.append(el('li','empty',f.queued?'Tasks are waiting on the board.':'Nobody is working here.'));
-    card.append(bar,list);return card;}));
+    card.append(bar,list);if(f.note)card.append(el('p','note',f.note));return card;}));
   if(focus)$('people').querySelector('[data-agent="'+CSS.escape(focus)+'"]')?.focus();
   const n=s=>main.filter(p=>p.status===s).length,subs=main.reduce((k,p)=>k+p.crew.length,0),parts=[n('running')+' working'];
   if(subs)parts.push(subs+(subs===1?' subagent':' subagents'));parts.push(model.tasks.filter(t=>t.status==='queued').length+' queued');
@@ -186,6 +198,7 @@ async function boot(){
     let touched=Date.now();for(const e of ['pointermove','keydown','pointerdown'])addEventListener(e,()=>touched=Date.now(),{passive:true});
     const look=async()=>{let now=Date.now()-touched<300e3;try{const p=await get('/api/presence');if(p.known)now=p.active;}catch{}if(now!==you){you=now;render();}setTimeout(look,5000);};look();
     const who=async()=>{try{chatAgents=await get('/api/chat-agents');if(chatBox&&open)chatBox.show();}catch{}setTimeout(who,60000);};who();
+    const seen=async()=>{try{const found=await get('/api/outside');if(JSON.stringify(found)!==JSON.stringify(others)){others=found;render();}}catch{}setTimeout(seen,5000);};seen();
     const check=async()=>{try{limits=await get('/api/limits');render();plans();}catch{}setTimeout(check,30000);};check();
   }
   const view=$('stage').parentElement;view.scrollLeft=(view.scrollWidth-view.clientWidth)/2; // On a phone, start at the office.

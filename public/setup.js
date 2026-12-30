@@ -28,7 +28,11 @@ function projects(){
   if(!state.projects.length)$('mine').append(el('p','note','No projects yet. Add your first one below and it gets its own wing.'));
   if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus();
 }
-async function addProject(path,name){if(await go('/api/projects',{name:name||baseName(path),path}))await find();}
+async function addProject(path,name){
+  const want=$('test-branch').checked,p=await go('/api/projects',{name:name||baseName(path),path,testBranch:want});if(!p)return;await find();const b=p.branch;
+  $('branch-said').textContent=!b?'':p.name+': '+(b.problem?'no test branch was made. '+b.problem:b.made?'made the test branch “'+b.branch+'” in '+b.repo+'.':'already has the test branch “'+b.branch+'”.');
+}
+$('test-branch').checked=localStorage.getItem('test-branch')!=='no';$('test-branch').onchange=()=>localStorage.setItem('test-branch',$('test-branch').checked?'yes':'no');
 function hits(){
   if(!found)return;const q=$('filter').value.trim().toLowerCase(),match=p=>!q||(p.name+' '+p.path+' '+(p.remote||'')).toLowerCase().includes(q),ago=t=>t?'last used '+new Date(t).toLocaleDateString([],{month:'short',day:'numeric',year:'numeric'}):'';
   const row=p=>{const r=el('div','hit'),words=el('div');words.append(el('b','',p.name),el('small','',[p.remote,p.git===false?'Not in Git yet':'',ago(p.used)].filter(Boolean).join(' · ')),el('small','',p.path));r.append(words,button('Add',()=>addProject(p.path,p.name)));return r;};
@@ -169,14 +173,14 @@ async function tools(){
 }
 let prefs=null;
 async function general(){
-  prefs=await api('/api/settings');$('s-next').checked=prefs.next;$('s-notify').checked=prefs.notify;$('s-notify').disabled=!prefs.desktop;if(!prefs.desktop)$('s-notify-note').textContent='Only the desktop app can send notifications. You are using BlockDevStudio in a browser.';themes();
+  prefs=await api('/api/settings');$('s-next').checked=prefs.next;$('s-outside').checked=prefs.outside;$('s-notify').checked=prefs.notify;$('s-notify').disabled=!prefs.desktop;if(!prefs.desktop)$('s-notify-note').textContent='Only the desktop app can send notifications. You are using BlockDevStudio in a browser.';themes();
   $('godot-now').textContent=prefs.godot?'Using '+prefs.godot:prefs.godotFound?'Found on this computer. You only need to fill this in to use a different one.':'Not found yet. Paste where the program is.';
   $('facts').replaceChildren(...[['Version',prefs.version],['Your data is in',prefs.dataDir],['Running as',prefs.desktop?'Desktop app':'Browser version']].flatMap(([a,b])=>[el('dt','',a),el('dd','',b)]));
 }
 function themes(){$('themes').replaceChildren(...[['system','Match this computer'],['light','Light'],['dark','Dark']].map(([id,name])=>{const b=button(name,async()=>{prefs.theme=id;themes();try{if(window.SetupSample){if(id==='system')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=id;}else await setTheme(id);}catch(e){say(e.message);}});b.setAttribute('aria-pressed',String(prefs.theme===id));return b;}));}
 addEventListener('themechange',()=>{if(prefs){prefs.theme=document.documentElement.dataset.theme||'system';themes();}});
 const choose=async b=>{say('');try{Object.assign(prefs,await api('/api/settings',b));}catch(e){say(e.message);await general();}};
-$('s-next').onchange=()=>choose({next:$('s-next').checked});$('s-notify').onchange=()=>choose({notify:$('s-notify').checked});
+$('s-next').onchange=()=>choose({next:$('s-next').checked});$('s-outside').onchange=()=>choose({outside:$('s-outside').checked});$('s-notify').onchange=()=>choose({notify:$('s-notify').checked});
 $('godot-form').onsubmit=async e=>{e.preventDefault();say('');try{await api('/api/godot',{path:$('godot').value.trim()});$('godot').value='';await general();}catch(x){say(x.message);}};
 function sharing(){
   const v=state.vaults.find(v=>v.id===state.hub),a=el('a','btn',v?'Open the studio vault':'Make or choose the studio vault');a.href='/vault'+(v?'#'+v.id:'');$('hub-now').replaceChildren(el('p','',v?v.name+', in '+v.path:'You have no studio vault yet, so agents get no shared notes.'),a);
