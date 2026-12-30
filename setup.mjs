@@ -106,7 +106,7 @@ export function cleanDesign(kind,v){
 }
 export const LOOKS=Object.freeze({styles:['classic','cabin','castle','space','arcade','garden','beach'],skies:['night','sunset','day','snow'],layouts:['work-top','files-top','work-top-flip','files-top-flip']});
 // ---- Room labels. Only changed ones are saved. The page has the standard names.
-export const ROOMS=Object.freeze({shared:['chat','vault','studio','model','art','sound','film','research','pr','spare','wait'],project:['work','meeting','files','lounge']});
+export const ROOMS=Object.freeze({shared:['chat','vault','studio','model','art','sound','film','research','board','test','tools','pr','spare','wait'],project:['work','meeting','files','lounge']});
 export function setLabel(labels,room,name,project=false){
   if(!(ROOMS.project.includes(room)||!project&&ROOMS.shared.includes(room))||typeof name!=='string')throw Object.assign(Error('That room label cannot be changed.'),{status:400});
   const next={...labels},text=name.replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,24).replace(/[\uD800-\uDBFF]$/,'').trim();if(text)next[room]=text;else delete next[room];return next;
