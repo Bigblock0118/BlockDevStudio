@@ -20,9 +20,11 @@ export const copilotChatArgs=Object.freeze([...copilotArgs.filter(a=>!/^--(avail
 
 // A key or another address would bill per use instead of using the plan. The app never takes that route by itself.
 const set=(env,test)=>Object.keys(env).some(k=>env[k]&&test(k.toUpperCase()));
+export const grokKey=k=>/^(?:XAI_API_KEY|GROK_CODE_XAI_API_KEY|GROK_DEPLOYMENT_KEY)$|^(?:GROK|XAI)_\w*BASE_URL$/.test(k);
 export const paidRoute={
   gemini:env=>set(env,k=>['GEMINI_API_KEY','GOOGLE_API_KEY','GOOGLE_GEMINI_BASE_URL'].includes(k)),
-  copilot:env=>set(env,k=>/^COPILOT_PROVIDERS?_/.test(k))
+  copilot:env=>set(env,k=>/^COPILOT_PROVIDERS?_/.test(k)),
+  grok:env=>set(env,grokKey)
 };
 // Gemini has no tool that lists files, so it gets the names. Text files come first, because a long list is cut.
 export function fileList(files,max=60000){

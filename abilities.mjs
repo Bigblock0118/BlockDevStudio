@@ -5,15 +5,15 @@ import path from 'node:path';
 export const ABILITIES=Object.freeze({commands:'Run commands and tests, in its own copy',web:'Look things up on the web',helpers:'Use subagents',addons:'Use your skills, plugins and connectors'});
 export const LEVELS=Object.freeze(['never','ask','auto']);
 // Codex keeps its commands in a sandbox, so they run by themselves there and it asks to leave it. It reads through commands too, so they are never all off.
-// It cannot ask before each search either, so its web access starts switched off.
-const FIRST={commands:'ask',web:'ask',helpers:'auto',addons:'ask'},FIRST_OF={codex:{commands:'auto',web:'never'}},LEVELS_OF={codex:{commands:['ask','auto']}};
-const HAVE=Object.freeze({claude:Object.keys(ABILITIES),codex:Object.keys(ABILITIES),gemini:Object.keys(ABILITIES),copilot:Object.keys(ABILITIES),ollama:['commands','addons']});
+// It cannot ask before each search either, so its web access starts switched off. The same goes for Grok.
+const FIRST={commands:'ask',web:'ask',helpers:'auto',addons:'ask'},FIRST_OF={codex:{commands:'auto',web:'never'},grok:{web:'never'}},LEVELS_OF={codex:{commands:['ask','auto']}};
+const HAVE=Object.freeze({claude:Object.keys(ABILITIES),codex:Object.keys(ABILITIES),gemini:Object.keys(ABILITIES),copilot:Object.keys(ABILITIES),grok:['commands','web','helpers'],ollama:['commands','addons'],goose:['commands'],opencode:['commands','web'],qwen:['commands','web'],aider:[]});
 export const canDo=id=>HAVE[id]||[];
 export const firstLevel=(id,what)=>FIRST_OF[id]?.[what]||FIRST[what];
 export const levelsOf=(id,what)=>canDo(id).includes(what)?LEVELS_OF[id]?.[what]||LEVELS:[];
 export const abilityOf=(agents,id,what)=>{const v=agents?.[id]?.able?.[what];return !canDo(id).includes(what)?'never':levelsOf(id,what).includes(v)?v:firstLevel(id,what);};
 // These start without a question of their own, so with "ask me" the person is asked once, before the agent starts.
-export const ASKED_FIRST=Object.freeze({codex:{web:'search the web during this task',helpers:'use subagents during this task'},copilot:{helpers:'use subagents during this task'}});
+export const ASKED_FIRST=Object.freeze({codex:{web:'search the web during this task',helpers:'use subagents during this task'},copilot:{helpers:'use subagents during this task'},grok:{web:'search the web during this task'}});
 // Commands need the agent's own copy, so a task that only reads never gets them.
 export function abilitiesFor(agents,id,{edit=false}={}){const all=Object.fromEntries(canDo(id).map(w=>[w,w==='commands'&&!edit?'never':abilityOf(agents,id,w)]));return id==='codex'||Object.values(all).some(v=>v!=='never')?all:null;} // Codex loads everything it has unless it is told not to.
 

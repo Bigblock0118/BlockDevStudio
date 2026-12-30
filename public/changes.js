@@ -2,7 +2,7 @@
 const Changes=(()=>{
 const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
-const MAKER={claude:'Anthropic',codex:'OpenAI',gemini:'Google',copilot:'GitHub'},opened=new Map(),drafts=new Map(),trays=new Map();let seen={};
+const MAKER={claude:'Anthropic',codex:'OpenAI',gemini:'Google',copilot:'GitHub',grok:'SpaceXSI (Grok)'},opened=new Map(),drafts=new Map(),trays=new Map();let seen={};
 function fileBox(t,f){
   const d=el('details'),s=el('summary');s.append(el('span','',f.path+'  '));if(f.added===null)s.append(el('span','','not text'));else s.append(el('span','plus','+'+f.added+' '),el('span','minus','−'+f.removed));if(f.acts)s.append(el('div','flag','Look closely: this file can run things or steer agents.'));d.append(s);
   const key=t.id+f.path,fill=()=>{if(d.children.length>1)return;const p=el('div','diff');p.tabIndex=0;for(const l of f.diff.replace(/\n$/,'').split('\n'))p.append(el('span',l[0]==='+'?'in':l[0]==='-'?'gone':l[0]==='@'||l[0]==='\\'?'at':'',l||' '));if(!f.diff)p.append(el('span','at',f.added===null?'A picture or other file. Open it in the copy to see it.':f.cut?'Too long to show here.':'Nothing to show, only the file itself or its settings changed.'));else if(f.cut)p.append(el('span','at','The rest is too long to show here.'));d.append(p);};

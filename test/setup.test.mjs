@@ -21,7 +21,7 @@ test('finding projects groups copies, skips worktrees and never shows a remote t
 test('agent states come from the official status commands and keep no account details',async()=>{
   const calls=[],states=async(claude,codex,env={})=>{const list=await agentStates({env,launch:id=>['claude','codex','copilot',...(env.IN?['gemini']:[])].includes(id)?{command:id,prefix:[]}:null,models:async()=>[{name:'m'}],exec:async(file,args)=>{calls.push([file,...args].join(' '));return file==='claude'?claude:file==='gemini'?{ok:env.IN==='1',out:'SECRET',err:''}:codex;}});assert.doesNotMatch(JSON.stringify(list),/SECRET/);return Object.fromEntries(list.map(a=>[a.id,a.state]));};
   const good={ok:true,out:JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',subscriptionType:'pro',email:'SECRET'}),err:''};
-  assert.deepEqual(await states(good,{ok:true,out:'',err:'Logged in using ChatGPT SECRET'}),{claude:'ready',codex:'ready',gemini:'missing',copilot:'unchecked',ollama:'ready',grok:'missing'});
+  assert.deepEqual(await states(good,{ok:true,out:'',err:'Logged in using ChatGPT SECRET'}),{claude:'ready',codex:'ready',gemini:'missing',copilot:'unchecked',ollama:'ready',grok:'missing',goose:'missing',opencode:'missing',qwen:'missing',aider:'missing'});
   assert.deepEqual(calls,['claude auth status','codex login status']);
   let s=await states({ok:false,out:'',err:'x'},{ok:false,out:'',err:'Not logged in'});assert.deepEqual([s.claude,s.codex],['signin','signin']);
   s=await states({ok:true,out:'{"loggedIn":true,"authMethod":"api_key"}',err:''},{ok:true,out:'Logged in using an API key - SECRET',err:''});assert.deepEqual([s.claude,s.codex],['other','other']);
@@ -31,7 +31,7 @@ test('agent states come from the official status commands and keep no account de
 });
 test('Grok Build tells a plan from a key and keeps no account details',async()=>{
   const at=async(out,env={},ok=true)=>{const list=await agentStates({env,launch:id=>id==='grok'?{command:id,prefix:[]}:null,models:async()=>[],exec:async(file,args)=>{assert.deepEqual([file,...args],['grok','models']);return {ok,out,err:''};}});assert.doesNotMatch(JSON.stringify(list),/SECRET/);return list.find(a=>a.id==='grok').state;};
-  assert.equal(await at('You are logged in with SECRET.\n'),'found');assert.equal(await at('You are using XAI_API_KEY.\n'),'other');assert.equal(await at('You are not authenticated.\n'),'signin');assert.equal(await at('',{},false),'signin');assert.equal(await at('You are logged in with SECRET.',{xai_api_key:'x'}),'other');
+  assert.equal(await at('You are logged in with SECRET.\n'),'ready');assert.equal(await at('You are using XAI_API_KEY.\n'),'other');assert.equal(await at('You are not authenticated.\n'),'signin');assert.equal(await at('',{},false),'signin');assert.equal(await at('You are logged in with SECRET.',{xai_api_key:'x'}),'other');
 });
 test('terminal steps are fixed commands and refuse unsafe paths',()=>{
   const at=command=>({launch:()=>({command,prefix:[]})});

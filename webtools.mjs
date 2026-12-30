@@ -35,7 +35,8 @@ export async function makeOwn(b,list=[],{win=process.platform==='win32',env=proc
   if(b.kind!=='program')throw fail('Choose a program or a website.');
   const file=String(b.path||'').trim().replace(/^"|"$/g,''),base=file.split(/[\\/]/).at(-1),there=await stat(file).then(s=>s.isFile(),()=>false);
   if(!path.isAbsolute(file)||/^[\\/]{2}/.test(file)||!nativeExecutable(file)||win&&!/\.exe$/i.test(file)||!there)throw fail('Choose the program itself, not its folder or a shortcut. It ends in .exe.');
-  const system=win&&path.relative(env.SystemRoot||'C:\\Windows',file);if(RUNNERS.test(base.replace(/\.exe$/i,''))||win&&!system.startsWith('..')&&!path.isAbsolute(system))throw fail('That program can run commands, so it cannot be added as a game tool.');
+  if(RUNNERS.test(base.replace(/\.exe$/i,'')))throw fail('That program can run commands, so it cannot be added as a game tool.');
+  if(win){const r=path.relative(env.SystemRoot||'C:\\Windows',file);if(!r.startsWith('..')&&!path.isAbsolute(r))throw fail('Programs that belong to Windows itself cannot be added here. Choose one you installed.');}
   if(list.some(t=>t.path===file))throw fail('You added that program already.',409);
   return {id,kind:'program',name,about,path:file,opens:fileTypes(b.opens)};
 }

@@ -1,6 +1,6 @@
 {
 const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
-const names={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Ollama',cursor:'Cursor',grok:'Grok'};
+const names={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Ollama',cursor:'Cursor',grok:'Grok',goose:'Goose',opencode:'OpenCode',qwen:'Qwen Code',aider:'Aider'};
 const verbs={read:'Reading',run:'Running',write:'Writing',think:'Thinking',talk:'Talking',pr:'Opening a pull request:',vault:'Searching the shared vault:',model:'Making a model:',studio:'Sharing with other projects:'},RECENT=10*60e3,NO_PROJECT='none';
 const building=new Office.Building($('building')),tags=new Map(),signs=new Map(),screens=new Map();
 let model={projects:[],tasks:[],chats:[],vaults:[]},chatAgents=[],others=[],you=null,limits=null,selected='',open='',shown='',group='provider',days=1,failure='';
@@ -89,7 +89,7 @@ function talk(){
   if(step){box.replaceChildren(who,Steps.show(step,names[t.provider]||'The agent',body=>act(t.id,'allow',body)),err);return;}
   if(t.status==='review'){const a=el('a','go','Look at the changes');a.href='/#'+t.id;foot.append(a);box.replaceChildren(who,el('p','ask','I changed '+t.work.files+(t.work.files===1?' file':' files')+' in my own copy. Will you take a look?'),...more('What I did',(t.answer||'').slice(-3000)),foot);return;}
   if(t.status==='failed'){
-    const out=outOf(t.provider);const can=['claude','codex','gemini','copilot','ollama'].includes(t.provider);if(can)foot.append(button('go','Try again',()=>send('retry',{confirm:true})),' ');foot.append(button('quiet','Dismiss',()=>send('dismiss',{})));
+    const out=outOf(t.provider);const can=['claude','codex','gemini','copilot','grok','ollama','goose','opencode','qwen','aider'].includes(t.provider);if(can)foot.append(button('go','Try again',()=>send('retry',{confirm:true})),' ');foot.append(button('quiet','Dismiss',()=>send('dismiss',{})));
     box.replaceChildren(who,el('p','ask',out?'I ran out of usage. I will be '+backAt(out)+'.':can?'I stopped with an error. Should I try again?':'BlockDevStudio cannot run '+(names[t.provider]||'this agent')+' yet, so you can dismiss this.'),...more('What happened',(t.log||'').trim().slice(-3000)),foot,err);if(can)foot.firstChild.style.marginRight='18px';return;
   }
   const cards=el('div','cards'),form=el('form'),input=el('textarea'),go=el('button','go','Send');
@@ -163,7 +163,7 @@ function render(){
 }
 function plans(){
   if(!limits)return;
-  $('plans').replaceChildren(...['claude','codex'].map(id=>{
+  $('plans').replaceChildren(...['claude','codex',...(limits.grok?['grok']:[])].map(id=>{
     const card=el('div','plan'),info=limits[id]||{windows:[],message:'Not available.'};const out=outOf(id);card.classList.toggle('out',!!out);card.append(el('h3','',names[id]+(out?' is out of usage':'')));
     for(const w of info.windows){
       const line=el('div','limit'),track=el('div','track'),bar=el('i'),known=w.used!==null&&w.used!==undefined,past=w.resetsAt&&w.resetsAt<Date.now();

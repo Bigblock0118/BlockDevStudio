@@ -19,6 +19,7 @@ export async function projectHooks(id,root,cwd=root){
       found.push(...await files(path.join(dir,'.github','hooks'),'.json'));
       for(const f of ['settings.json','settings.local.json'].map(f=>path.join(dir,'.github','copilot',f))){const s=await json(f);if(s&&(s.unreadable||filled(s.hooks)))found.push(f);}
     }
+    if(id==='grok')found.push(...await files(path.join(dir,'.grok','hooks'),'.json'));
     if(id==='gemini'){const f=path.join(dir,'.agents','hooks.json');if(await json(f))found.push(f);}
   }
   return found.map(f=>path.relative(root,f).replaceAll('\\','/'));

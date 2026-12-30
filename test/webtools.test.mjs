@@ -24,6 +24,7 @@ test('a person can add a website or a program, but nothing that runs commands',a
     await assert.rejects(makeOwn({kind:'web',name:'x',url:'https://www.piskelapp.com'},[site]),/already/);await assert.rejects(makeOwn({kind:'web',name:' ',url:'a.com'}),/name/);await assert.rejects(makeOwn({kind:'web',name:'x',url:'a.com'},Array(MAX_OWN).fill({})),/most/);
     const exe=await put('Material Maker.exe'),t=await makeOwn({kind:'program',name:'Material Maker',path:'"'+exe+'"',opens:'.PTEX, png png'});assert.deepEqual([t.path,t.opens],[exe,['ptex','png']]);
     for(const n of ['cmd.exe','PowerShell.exe','python3.12.exe','node.exe','wscript.exe','bash.exe'])await assert.rejects(makeOwn({kind:'program',name:'x',path:await put(n)}),/run commands/,n);
+    const note=await put('Notepad.exe');await assert.rejects(makeOwn({kind:'program',name:'x',path:note},[],{win:true,env:{SystemRoot:dir}}),/belong to Windows itself/);
     for(const p of [dir,'Tool.exe',path.join(dir,'gone.exe'),await put('a.bat'),'\\\\server\\share\\a.exe'])await assert.rejects(makeOwn({kind:'program',name:'x',path:p}),/program itself/);
     for(const o of ['exe','png, bat','ps1','lnk'])assert.throws(()=>fileTypes(o),/run by themselves/);assert.throws(()=>fileTypes('../x'));
     const [own]=await ownPrograms([t,site]),calls=[],start=(...a)=>{calls.push(a);const c={once:(e,f)=>{if(e==='spawn')queueMicrotask(f);},unref(){}};return c;};

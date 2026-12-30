@@ -79,7 +79,7 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     const projectResponse=await request('/api/projects','POST',{name:'Test project',path:project});assert.equal(projectResponse.status,201);const p=await projectResponse.json();
     assert.equal((await request('/api/projects','POST',{name:'duplicate',path:project})).status,409);
     const git=await (await request('/api/project-status?id='+p.id)).json();assert.equal(git.available,true);
-    assert.equal((await request('/api/tasks','POST',{title:'Unavailable',prompt:'review',provider:'grok',projectId:p.id})).status,400);
+    assert.equal((await request('/api/tasks','POST',{title:'Unavailable',prompt:'review',provider:'cursor',projectId:p.id})).status,400);
     const taskResponse=await request('/api/tasks','POST',{title:'Test review',prompt:'Review repository',provider:'codex',projectId:p.id});assert.equal(taskResponse.status,201);const task=await taskResponse.json();
     assert.equal((await request('/api/tasks/'+task.id+'/run','POST',{})).status,400);
     assert.equal((await request('/api/tasks/'+task.id+'/run','POST',{confirm:true})).status,200);
@@ -177,12 +177,12 @@ test('Ollama discovery and stream completion via mock local endpoint', async t=>
     const providers=await (await req('/api/providers')).json();
     assert.deepEqual(providers.find(p=>p.id==='ollama').models.map(m=>m.name),['mock:9b']);
     assert.equal(providers.find(p=>p.id==='ollama').ready,true);
-    for(const id of ['codex','claude','gemini','copilot']){
+    for(const id of ['codex','claude','gemini','copilot','grok']){
       const provider=providers.find(p=>p.id===id);
       assert.equal(provider.ready,false);
       assert.equal(provider.authentication,'unverified');
     }
-    for(const id of ['gemini','copilot']){
+    for(const id of ['gemini','copilot','grok']){
       assert.equal((await req('/api/tasks','POST',{title:'Not enabled',prompt:'Review',provider:id})).status,400);
     }
     const task=await (await req('/api/tasks','POST',{title:'Mock Ollama',prompt:'Hello',provider:'ollama',model:'mock:9b'})).json();

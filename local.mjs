@@ -21,9 +21,9 @@ const clip=(s,n=PIECE)=>s.length>n?s.slice(0,n)+'\n[Cut here. Ask for a smaller 
 
 // Ollama says which of its models can ask for steps. The others only answer what they are given.
 const able=new Map();
-export async function canUseTools(model,{fetch:get=fetch}={}){
-  if(able.has(model))return able.get(model);
-  try{const r=await get(OLLAMA+'/api/show',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model}),signal:AbortSignal.timeout(4000),redirect:'error'});if(!r.ok)return false;const yes=(await r.json()).capabilities?.includes('tools')===true;able.set(model,yes);return yes;}catch{return false;}
+export async function canUseTools(model,{fetch:get=fetch,url=OLLAMA}={}){
+  const key=url+' '+model;if(able.has(key))return able.get(key);
+  try{const r=await get(url+'/api/show',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model}),signal:AbortSignal.timeout(4000),redirect:'error'});if(!r.ok)return false;const yes=(await r.json()).capabilities?.includes('tools')===true;able.set(key,yes);return yes;}catch{return false;}
 }
 
 // Every path must stay inside the folder, also after links are followed. With `all`, every file on this PC counts,
@@ -142,8 +142,8 @@ export function fit(messages,room=ROOM){
   for(const m of messages.slice(0,-4)){if(size<=room)break;for(const c of m.tool_calls||[])for(const k of ['content','old','new']){const v=c.function?.arguments?.[k];if(typeof v==='string'&&v.length>300){size-=v.length;c.function.arguments[k]='[Left out to save room.]';}}}
   return messages;
 }
-async function turn(model,messages,tools,{signal,get,write}){
-  const r=await get(OLLAMA+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,messages,...(tools?{tools}:{}),stream:true,options:{num_ctx:32768}}),signal,redirect:'error'});
+async function turn(model,messages,tools,{signal,get,write,url}){
+  const r=await get(url+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,messages,...(tools?{tools}:{}),stream:true,options:{num_ctx:32768}}),signal,redirect:'error'});
   if(!r.ok)throw Error('Ollama returned '+r.status);
   let buffer='',end=null,content='';const calls=[],decoder=new TextDecoder(),line=l=>{if(!l.trim())return;const e=JSON.parse(l);if(e.error)throw Error(e.error);if(e.message?.content){content+=e.message.content;write(content);}if(Array.isArray(e.message?.tool_calls))calls.push(...e.message.tool_calls);if(e.done)end=e;};
   for await(const chunk of r.body){buffer+=decoder.decode(chunk,{stream:true});let i;while((i=buffer.indexOf('\n'))>=0){line(buffer.slice(0,i));buffer=buffer.slice(i+1);}}
@@ -152,10 +152,10 @@ async function turn(model,messages,tools,{signal,get,write}){
 }
 const DOING={list_files:['read','the list of files'],read_file:['read'],search:['search'],replace_text:['edit'],write_file:['edit'],delete_file:['edit'],run_command:['run'],use_skill:['read','a skill']};
 // Works until the model answers without asking for another step. Changes `messages`, so the conversation can go on later.
-export async function runLocal({model,messages,skills=[],cwd=null,edit=false,able={},all=false,closed=[],before,after,approve=async()=>({ok:false}),signal,progress=()=>{},answer=()=>{},activity=()=>{},usage=()=>{},godot=null},{fetch:get=fetch,find=findCommand,env=process.env,timeout}={}){
+export async function runLocal({model,messages,skills=[],cwd=null,edit=false,able={},all=false,closed=[],before,after,approve=async()=>({ok:false}),signal,progress=()=>{},answer=()=>{},activity=()=>{},usage=()=>{},godot=null},{fetch:get=fetch,url=OLLAMA,find=findCommand,env=process.env,timeout}={}){
   const tools=cwd?toolList(edit,edit&&!!able.commands&&able.commands!=='never',skills):null,agreed=new Set();let input=0,output=0,last='',same=0,did=0,nudged=false;
   for(let n=0;;n++){
-    activity('write','a response');const last_=n>=MAX_STEPS,{content,calls,end}=await turn(model,fit(messages),last_?null:tools,{signal,get,write:answer});
+    activity('write','a response');const last_=n>=MAX_STEPS,{content,calls,end}=await turn(model,fit(messages),last_?null:tools,{signal,get,url,write:answer});
     input+=end.prompt_eval_count||0;output+=end.eval_count||0;const asked=last_||!tools?[]:calls.filter(c=>c?.function?.name).slice(0,10);
     messages.push({role:'assistant',content,...(asked.length?{tool_calls:asked.map(c=>({function:{name:text(c.function.name,60),arguments:c.function.arguments&&typeof c.function.arguments==='object'?c.function.arguments:{}}}))}:{})});
     if(!asked.length){

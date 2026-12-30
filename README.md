@@ -45,10 +45,11 @@ Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local
 ## What is working
 
 - Register multiple local folders and inspect Git branch / working-tree status.
-- Detect Codex, Claude, Antigravity, GitHub Copilot and Grok Build executables. Detection is not authentication verification. Cursor's command line agent is now part of Grok Build, so one card covers both; it can be installed and signed in from Settings but cannot take tasks yet. The generic agent executable is not treated as Grok Build.
+- Detect Codex, Claude, Antigravity, GitHub Copilot and Grok Build executables. Detection is not authentication verification. Cursor's command line agent is now part of Grok Build, so one card covers both. The generic agent executable is not treated as Grok Build.
 - Choose a model, an effort and a stop point for each agent, switch it off, and set its roles, permissions and projects under Settings. The server enforces them, not only the page.
-- Chat with Claude, Codex, Gemini, Copilot or a local model. In a chat Copilot gets no tools, and Gemini works in an empty folder of its own and cannot be pointed at a project.
+- Chat with Claude, Codex, Gemini, Copilot, Grok or a local model. In a chat Copilot gets no tools, and Gemini works in an empty folder of its own and cannot be pointed at a project.
 - Discover locally listed Ollama models at 127.0.0.1:11434; cloud/remote-looking model names are excluded. Local models use 32K context. Those with tool support read the project, change files in a separate copy and run a fixed list of programs with your approval. Settings, Agents can give them every file on the PC instead. Changes are then real at once, and the task can put them back, except what a command changed. Keys, sign-ins and the app’s own data stay closed.
+- Use Ollama on your other computers: Settings, Agents, **Models on your other computers** has the steps, including `OLLAMA_HOST`. Only addresses on a home or private network (and Tailscale) are accepted, over http. Only the model runs there; files and commands stay on this PC. What the model reads is sent to that computer without encryption, and Ollama has no password, so use only a network you trust. Every file on this PC is a separate switch for each computer, off at first.
 - Launch an explicit Codex read-only audit with no automatic approval, stream its execution-event summary, and store assistant output.
 - Launch Claude Code plan-mode reviews with a first-party subscription preflight, read-only tool allowlist, and structured result. No raw auth or stderr data is retained.
 - Queue, cancel, delete and persist tasks. One active task total to limit contention.
@@ -92,7 +93,7 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 - Commands cannot use your GitHub sign-in, and GitHub connectors can only read. Posting goes through the choices above.
 - A task does not start with add-ons on if your Claude Code settings name a key or another provider.
 
-**What Codex, Copilot and Gemini may do while they work.** The same table has a column for each. **Your skills, plugins and connectors** works for all of them, and each uses the ones of its own program:
+**What Codex, Copilot, Gemini and Grok may do while they work.** The same table has a column for each. **Your skills, plugins and connectors** works for all of them except Grok, and each uses the ones of its own program:
 - **Codex** loads its own skills, plugins and connectors. *Ask me* asks before each connector step, *By itself* only before ones that change something, and *Never* switches them off for the task.
 - **Copilot** can use your skills, and the connectors you added yourself. Its built-in GitHub and computer control ones stay off, and so do the ones a project brings along.
 - **Gemini** asks before each connector step. That part follows its documentation and has not run with the real program.
@@ -103,16 +104,29 @@ For the rest:
 - **Codex** keeps its own sandbox: commands can write only in its copy and have no internet. *By itself* is its standard for commands, and it asks you before one leaves the sandbox. With *Ask me* it asks before every command that does more than look. It cannot ask before each web search, so its web access starts as *Never*, and *Ask at the start* asks once per task.
 - **Copilot** asks before each command and each web page. Commands run as you, without a sandbox. It opens pages but has no search. Its subagents are asked about once, at the start.
 - **Gemini** works this way only in a task that may change files, with its own sandbox on. A task that only reads stays as it was, without commands, web or subagents. This has not been run with the real program yet.
+- **Grok** asks before each command. Commands run as you, without a sandbox. It cannot ask before each web search, so its web access starts as *Never*, and *Ask at the start* asks once per task. This has not been run with a real account or on Windows yet.
 - If steps are already allowed for good in the agent's own program, they would run without asking here. The app shows them to you before a task that changes files starts. Codex's rules also count in its read-only tasks, where they are not shown.
 - Copilot and Gemini do not change files in a project that brings its own hooks for them, because a hook can answer in your place.
 - Copilot needs its own sign-in (`copilot login`). A sign-in that comes only from the GitHub CLI does not count, since agents get no access to that.
 
 Claude tasks do not load a project's `CLAUDE.md` by themselves, so each task tells Claude to read `CLAUDE.md` and `AGENTS.md` first.
 
+## Grok Build and Cursor
+
+Cursor's command line agent is now part of Grok Build. Sign in with either account under **Settings, Agents**.
+
+- By itself, Grok reads files and runs simple commands without asking. The app gives it a small hook, kept in its data folder, that makes it ask before every step. The app then allows the step, refuses it, or shows it to you. If a step was done without a question, Grok is stopped and the task fails.
+- A task that only reads gets a temporary copy of your last saved version. A task that changes files gets its own copy, like the other agents. A check of another agent's change, and a chat about a project, look at the files where they are.
+- A step that needs your yes is refused in a chat, because chats have no place to ask.
+- It does not work in a project that has its own hooks in `.grok/hooks`.
+- Pictures and videos made with Grok in Studio follow the same limit and stop point.
+- It uses Grok's own models only. Models of other companies can be billed on top of the plan, so they are refused.
+- It runs only on your plan. It does not start with `XAI_API_KEY` or another key set, or once the plan's limit is used up, or when Grok does not say how much is left. **Usage left** shows the limit. If paid use past the limit is switched on in your account, a task that is already running can still pass the limit. The app says so there.
+
 ## Pictures and files
 **+ Add pictures or files** is on the home page, in every chat, where you answer an agent, and where you send a change back. You can also paste a picture, or drop files on the text box. Pictures show as small previews. Click one to see it larger. Up to 10 files of 25 MB each.
 - They are copied into the data folder (`files`), given only to the agent of that task or chat, and deleted with it. What the agent looks at goes to its maker, like the rest of the task.
-- In a task, Claude, Codex and Copilot open them there, and Gemini gets them in its temporary copy, or opens them there when it may change files. An agent that changes files can also put them into its copy of the project, and you see that with its other changes.
+- In a task, Claude, Codex, Copilot and Grok open them there, and Gemini gets them in its temporary copy, or opens them there when it may change files. An agent that changes files can also put them into its copy of the project, and you see that with its other changes.
 - In a plain chat, text files go into the message, and the agent gets the pictures. A local model has to be one that can see.
 
 ## Letting an agent change files
@@ -143,6 +157,22 @@ Every page has a light and a dark mode. It follows your computer until you choos
 ## When a task fails
 
 A failed task says why in plain words when the agent gave a known reason: no usage left, signed out, a model it cannot use, a setting it does not accept, or no connection. Keys and email addresses are taken out of saved logs. This catches common forms, not every secret, so do not paste passwords into tasks. An answer that was cut off counts as failed.
+
+## Free agents on your PC
+
+Goose, OpenCode, Qwen Code and Aider are open coding agents. Here they work with the models in Ollama on this PC and cost nothing.
+
+1. Install Ollama and download a model that can use tools, such as `qwen3.5:9b`, under **Get more**, **Models**.
+2. Open **Settings**, **Agents** and choose **Install** on the agent's card.
+3. Pick a model on the card, or leave it on **Standard**, then pick the agent on the home page.
+
+- They read a temporary copy of your last saved version, or change files in a separate copy that you look through first.
+- **Goose, OpenCode and Qwen Code** ask before a command, unless you choose otherwise. Plain looks at files inside the project need no yes. OpenCode and Qwen Code can open web pages, which you can switch off.
+- **Aider** runs no commands and has no web access. It opens only files inside the project.
+- All four can use paid services when you run them yourself. BlockDevStudio starts them with its own settings, which name only Ollama on this PC, and passes no key or saved setting along. Your own setup of these programs is not changed.
+- A project with an `.opencode` folder cannot be used with OpenCode here, and one with Aider settings not with Aider, because the program would follow them before the app is asked.
+- They do not chat, check other agents' changes or post on GitHub.
+- `gpt-oss:20b` needs more memory than a 12 GB graphics card has, so it runs partly on the processor and is slower there.
 
 ## Gemini and Copilot
 
@@ -251,7 +281,7 @@ In a library, the Studio page can make files and save each one with its source a
 | Grok Build | Images, and videos of 6 or 10 seconds | SuperGrok or higher. Uses the weekly Grok allowance. Results carry a watermark that may not be removed |
 | ComfyUI | Images, sound, music and video, from workflows you export and add | A good graphics card. Free. Each model has its own license |
 
-Codex and Grok run without API keys, with every tool but the picture and video ones switched off, and stop after one result. Codex does not start on a key, on a plan billed per use, or once a limit is used up. Grok does not report how much is left, so bought Extra Usage Credits can be used after the weekly allowance. ComfyUI is reached only at `127.0.0.1` on port 8188 or 8000, and workflows with nodes that cost credits are refused. Services that need an API key, such as ElevenLabs, are left out, because the app stores no keys.
+Codex and Grok run without API keys, with every tool but the picture and video ones switched off, and stop after one result. Codex does not start on a key, on a plan billed per use, or once a limit is used up. Grok starts only while it reports that some of the plan is left, but a run that already started can pass the limit and use paid credit. ComfyUI is reached only at `127.0.0.1` on port 8188 or 8000, and workflows with nodes that cost credits are refused. Services that need an API key, such as ElevenLabs, are left out, because the app stores no keys.
 
 ## Making models with Meshy
 
@@ -271,7 +301,7 @@ It reads the settings folders `.claude` and `.codex` in your home folder and in 
 
 ## Not implemented yet
 
-A Grok Build (with Cursor) execution adapter; approval prompts beyond the initial task launch; PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
+Approval prompts beyond the initial task launch; PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
 
 ## Claude review limitations
 

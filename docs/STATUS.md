@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, and `README.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: December 30, 2026, for version 0.6.0._
+_Last updated: December 30, 2026, for version 0.7.0._
 
 ## What it is
 
@@ -27,7 +27,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Search (Ctrl+K, every page) | Tasks, chats, notes by their words, and files by name, in every project and vault |
 | Settings | Projects, notifications, agents, roles, permissions, looks, labels, updates |
 
-Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama models. All may change files, each in a separate copy that a person looks through first. Local models with tool support can instead be given every file on the PC, a switch in Settings, Agents, that is off at first. They then change real files at once, and the task can put those back.
+Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which includes Cursor's agent), local Ollama models, and four free agents that use those models: Goose, OpenCode, Qwen Code and Aider. All may change files, each in a separate copy that a person looks through first. Local models with tool support can instead be given every file on the PC, a switch in Settings, Agents, that is off at first. They then change real files at once, and the task can put those back. Models can also run in Ollama on another computer of yours, added in Settings, Agents. Files and commands stay on this PC. The four free agents use only the models on this PC.
 
 ## Decisions that hold
 
@@ -59,6 +59,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 
 ## Not tested yet
 
+- Ollama on a real second computer, its firewall steps, and downloading a model onto it. Only a stand-in was used, on one computer.
 - A full update from one installed version to the next through the button.
 - Gemini and Copilot looking at a picture you added, with a real account.
 - Making a brand new `playtest` branch from the app on the real GitHub.
@@ -66,20 +67,22 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Saving a build with the button on the page, and syncing it to a second computer.
 - Gemini changing files and running commands. Its program could not be installed where this was built, so that part follows its documentation and is tested with a stand-in only.
 - Copilot and Codex asking for a yes, with a real account or on Windows. The real programs were tried on Linux with a stand-in model.
+- Grok Build with a real account or on Windows, above all signed in through Cursor. It may then run through its background service, which this app has not met yet: whether that takes the hook, its step names, a refused step, web search and `grok usage --json`. The real program was tried on Linux with a stand-in model, but in the older version 1.0.122. The PC has the newer 2.0, which could not be installed there.
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
 - File reviews with real art in a real Godot project, and reviews synced between two computers. If two people review the same file at once, the sync tool keeps both notes and the app reads only the first.
 - **Fix this error** on the Run and test page with a real agent. Play, tests, a found error and an export work with Godot 4.8 on Windows.
 - The board between two real computers through Syncthing, and its pull request check on the real GitHub. Two copies sharing one folder on one computer work.
-- The website tools themselves (Blockbench and the others) inside the window, installs through winget, and the file window for choosing a program. The window was tried on Linux with a stand-in website.
+- Pixelorama, AudioMass and BeepBox inside the window, installs through winget, and the real Windows file window for choosing a program. Blockbench and jsfxr open on Windows, and a jsfxr sound was saved into the library.
 - Connecting an agent to Graphify and signing in. The lines were tried with the real Claude Code and Copilot programs, without a sign-in; Gemini’s follows its documentation.
 - Codex and Copilot using add-ons on Windows. The real programs were tried on Linux with a stand-in model and connector.
 - Seeing and pressing a real notification on Windows. They were switched off for the whole PC where this was tried. The app now says so after **Send a test**.
 - Handing a change on between the real Claude and Codex. Only stand-ins were used so far.
 - Gemini, Grok Build and Cursor in their own windows, with real sessions on Windows. Their file names and fields were checked against a real PC (agy 1.6.6, grok 2.0.25), the page itself only with made-up sessions.
+- Tasks with Grok Build 2 on a real account. The adapter follows its documentation and was tried with version 1.0.122 against a pretend service. It refuses to start when that version does not take the way this app asks first.
 - Making images with Codex and images or video with Grok on a real account. The real programs (Codex 0.180.0, Grok Build 1.0.122) were run on Linux against a pretend service. Grok Build 2, which may keep files elsewhere and name its tools differently, was tried only with a stand-in.
+- Goose, OpenCode, Qwen Code and Aider: web pages, added files and shared notes with a real model. Reading, changing files, a yes and a no to a command, answering a question and stopping were tried on Windows with qwen3.5:9b.
 - A real ComfyUI. Only a stand-in was used.
 - Playing a TikTok video on the Research page. On a real PC the player only showed TikTok’s own cover, as it does on TikTok’s site there. Steam and YouTube work with the real sites, except that finding a channel by its @ address was added after that.
-- The panel on top of the building in the installed Windows app. It was tried in a browser on Linux.
 - Opening Godot from the app, and making a real Meshy model.
 
 ## What agents cannot do from the app yet
@@ -87,12 +90,15 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Codex: ask before each web search. It can ask once at the start.
 - Copilot: search the web. It can open a page.
 - Gemini: use the web or subagents in a task that only reads, and check another agent's change.
+- Grok: ask before each web search. It can ask once at the start.
+- Grok: a choice for add-ons.
+- Goose can rewrite a whole file for a small change, which changed its line ends from CRLF to LF on Windows. The change shows in the review.
 - Local models: plugins and connectors. They get skills only.
+- Goose, OpenCode, Qwen Code and Aider: chat, check another agent's change, use add-ons or subagents, or post on GitHub. Goose has no web access here, and Aider runs no commands.
 - Any agent in the chat room: add-ons.
 
 ## Next
 
-1. Tasks for Grok Build, which includes Cursor's agent.
 2. Handoffs from a co-developer in the building.
 
 ## Traps
@@ -108,6 +114,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Claude Code runs a step without asking when a saved rule allows it. `abilities.mjs` adds its own ask rules on top and never loads a project's settings, because those can hold hooks.
 - Copilot runs a step without asking when a hook in the project's `.github/hooks` or an approval saved in `~/.copilot/permissions-config.json` allows it, and an approval for a repository also counts in its worktrees. Its setting `disableAllHooks` did not stop hooks (version 1.0.129). `saved.mjs` looks for both, and `acp.mjs` stops Copilot when a command ran without a question.
 - Copilot ends its turn when a step is refused. `acp.mjs` tells it why and lets it go on.
+- Grok Build reads anywhere and runs simple commands without asking. `grok.mjs` gives it a hook that answers "ask" to every step, sent as `_meta.pluginDirs`, so a version that cannot take it refuses to start. A plugin folder that does not exist is ignored without a word, so `acp.mjs` also stops Grok when a step was done without a question. Models of other companies can be billed on top of the plan, so only Grok's own are used. Its `--tools` flag does nothing in this mode. It reads `~` in a path as the home folder.
 - A saved allow rule in `~/.codex/rules` lets a Codex command leave the sandbox without asking. The app-server has no switch for that.
 - A folder Codex is told not to trust loses its `.codex` rules, and its `AGENTS.md` too, so the task tells Codex to read that file.
 - Page scripts and styles must be separate files: the content policy blocks inline ones.
@@ -117,6 +124,14 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - YouTube’s channel feed answers 404 or 500 for good channels on some days. It is not proof that a channel is gone.
 - YouTube’s player refuses to play without a referrer, and pages here send none, so the player frame sets its own `referrerPolicy`.
 - Small local models sometimes copy the line numbers they are shown into a file, or end without a word. `local.mjs` refuses the first and asks once more after the second. Tried on Windows with qwen3.5:9b and gemma4:12b.
+- A model on another computer is saved as `model@computer`, such as `qwen3.5:9b@old-server`. Use `modelPlace` from `machines.mjs` to split it. Its requests go through `caller` there and not `fetch`, because `fetch` gives up after five minutes without a first word, and a slow computer can need longer.
+- The free agents (`locals.mjs`) can all use paid services. Each start gets settings of the app's own that name only Ollama on this PC, and every key and provider setting is taken out of its environment.
+- OpenCode runs add-ons from a project's `.opencode` folder even with project settings off and `--pure`, so a project that has one is refused. Aider reads `.aider.conf.yml` and `AIDER_` lines in `.env`, which are refused too.
+- Qwen Code runs commands that it thinks only read without asking, also in its safe mode. An `ask` rule in its settings makes it ask.
+- Goose has no tool that opens a file. It reads through commands, so `onlyLooks` lets plain ones such as `cat file` through without a card. Another well-known program is also called `goose`, so on Windows it is never looked for on PATH.
+- Ollama gives these programs a short memory unless the model says otherwise. The app makes its own entry, `blockdevstudio-<model>`, with 32,768 tokens. It shares the files, takes no room, and is left out of the lists here, but `ollama list` shows it.
+- With qwen3.5:9b the free agents often call a wrong fix done, and Goose said twice that a refused command had run. The app lists refused steps above their answer, and stops one after six refusals.
+- The four are installed in the versions that were tried. A newer one may name its steps differently. A step that cannot be read is refused, and one taken without a question stops the agent.
 - Claude Code reports its limits only while it works.
 - Windows keeps an old modified date on a file while a program holds it open and writes to it, as Codex does with its sessions. Use the times inside the file.
 - Grok Build 2 keeps its sessions in `~/.grok/agent-host/projects`, in Cursor's format, and older versions in `~/.grok/sessions`. Cursor's format holds no times and often no end of a turn.

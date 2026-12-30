@@ -47,7 +47,7 @@ export async function list(git,w){
   return parts.map(l=>{const [a,d,...p]=l.split('\t');return {path:p.join('\t'),added:a==='-'?null:Number(a),removed:d==='-'?null:Number(d)};});
 }
 // Files that can make a computer or an AI agent do things by themselves deserve a closer look.
-const acts=p=>/(^|\/)(\.github\/|\.claude\/|\.codex\/|\.vscode\/|addons\/|AGENTS\.md$|CLAUDE\.md$|package\.json$|project\.godot$|export_presets\.cfg$)|\.(bat|cmd|ps1|sh|exe|dll|so|gdextension)$/i.test(p);
+const acts=p=>/(^|\/)(\.github\/|\.claude\/|\.codex\/|\.grok\/|\.vscode\/|addons\/|AGENTS\.md$|CLAUDE\.md$|package\.json$|project\.godot$|export_presets\.cfg$)|\.(bat|cmd|ps1|sh|exe|dll|so|gdextension)$/i.test(p);
 export async function readChanges(git,w){
   let left=MAX_ALL;const all=await list(git,w),files=[];
   for(const f of all.slice(0,400)){

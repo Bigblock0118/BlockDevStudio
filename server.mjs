@@ -8,22 +8,25 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {READ_RULES,runClaudeReview} from './claude.mjs';
 import {runLive} from './acp.mjs';
+import {look as lookAround,machineModels,myAddresses,newMachine,modelPlace,splitModel} from './machines.mjs';
 import {canUseTools,DIRECT_RULES,dropTalk,keeper,keepTalk,LOCAL_RULES,putBack,readTalk,runLocal} from './local.mjs';
 import {codexAbilityArgs,runCodex} from './codex.mjs';
 import {ownHooks,projectHooks,savedYes} from './saved.mjs';
 import {killTree} from './processes.mjs';
 import {hide,reason} from './failures.mjs';
 import {fileList,paidRoute,plainPaths,RULES,runReviewer} from './reviewers.mjs';
+import {findLocal,isLocal,localHooks,localModels,localRules,LOCALS,runAider} from './locals.mjs';
 import {ASK_RULES,isSession,parseAsk,replyPrompt} from './asks.mjs';
 import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
-import {canPost,choices,held,may,PERMISSIONS,pickUse,setControl,useArgs,useFor} from './controls.mjs';
+import {canPost,choices as offers,held,may,PERMISSIONS,pickUse,setControl,useArgs,useFor} from './controls.mjs';
 import {createPresence} from './presence.mjs';
 import {moving,next,note,passOn,readFlow,verdict,VERDICT_RULES} from './flow.mjs';
 import {outsideAgents} from './outside.mjs';
 import {codexConnectors,copilotConnectors,findSkills,projectConnectors} from './addons.mjs';
-import {abilitiesFor,abilityRules,ASKED_FIRST} from './abilities.mjs';
+import {abilitiesFor,abilityOf,abilityRules,ASKED_FIRST} from './abilities.mjs';
 import {claim,forget,packed,paths,receive,shownPicture,sweep} from './files.mjs';
 import {holdsKey,levelOf,needsFiles,parsePosts,post,postRules,POSTS} from './posting.mjs';
+import {readGrokLimits} from './grok.mjs';
 import {readToolbox} from './toolbox.mjs';
 import {claudeSwitches,codexSwitches,flip} from './switches.mjs';
 import os from 'node:os';
@@ -123,10 +126,13 @@ const settings=()=>({start:state.settings?.start==='home'?'home':'building',toge
 function tell(notice){const s=settings();if(notice&&s.notify&&s.notices[notice.kind])desktop?.postMessage({type:'notice',...notice});}
 // A step in the middle of a handoff is not told: flowTell speaks when the handoff ends or needs you.
 const midway=task=>task.status==='review'&&moving(task)||task.status==='completed'&&state.tasks.some(t=>t.id===task.checkOf&&moving(t)&&t.flow.checkId===task.id);
-const tellTask=task=>midway(task)||tell(taskNotice(task,NAMES[task.provider]||'Your local model',openPosts(task)));
+const tellTask=task=>midway(task)||tell(taskNotice(task,nameFor(task.provider),openPosts(task)));
 const search=createSearch({skip:path.resolve(dataDir)});
 // ---- The person's settings for each agent.
 const control=id=>state.settings?.agents?.[id]||{};
+// Ollama on other computers. A model there gets every file on this PC only when that is switched on for its computer too.
+const machines=()=>state.machines||[],everyFile=model=>{const {id}=splitModel(model||'');return control('ollama').reach==='pc'&&(!id||machines().find(m=>m.id===id)?.reach==='pc');};
+let around=null;const seeMachines=()=>{if(!around||Date.now()-around.at>4000)around={at:Date.now(),result:lookAround(machines())};return around.result;};
 const allowed=(id,what,projectId)=>may(state.settings?.agents,id,what,projectId);
 const WHAT={task:'do tasks',edit:'change files',check:'check another agent’s change',chat:'chat',secretary:'be the secretary',janitor:'be the janitor',designer:'design for the building'};
 // Says which permission is missing, or nothing.
@@ -139,8 +145,12 @@ const taskBar=t=>barred(t.provider,t.checkOf?'check':'task',t.projectId)||(t.edi
 const offText=id=>(NAMES[id]||'Your local models')+(id==='ollama'?' are':' is')+' switched off. Switch '+(id==='ollama'?'them':'it')+' on under Settings, Agents.';
 // Says why no new work may start, or nothing. Work that is already running is never cut off by this.
 async function holdBack(id){
-  const c=control(id);if(c.off)return offText(id);if(!c.stopAt)return '';
-  const w=held(id==='codex'?(await getLimits()).codex.windows:limits[id]?.windows||[],c.stopAt);
+  const c=control(id);if(c.off)return offText(id);
+  // Past its limit Grok can go on as paid use, so this looks each time and starts nothing once the limit is used up, or when Grok does not say.
+  if(id==='grok'){const l=(await getLimits(30e3)).grok;if(l?.paid)return l.message+' BlockDevStudio only runs it on your own plan.';if(l?.out)return 'Grok is out of usage.'+(l.until?' It resets '+new Date(l.until).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'})+'.':'')+' Nothing was started, so nothing was charged.';
+    if(!l?.windows?.length)return (l?.message||'Grok Build could not say how much is used.')+' It starts only when it says what is left of your plan, because work past the limit can cost money. Nothing was started.';}
+  if(!c.stopAt)return '';
+  const w=held(['codex','grok'].includes(id)?(await getLimits())[id]?.windows||[]:limits[id]?.windows||[],c.stopAt);
   return w?NAMES[id]+' reached the stop point you set: '+(w.used??100)+'% of its '+w.label+' limit is used, and you chose '+c.stopAt+'%.'+(w.resetsAt?' It resets '+new Date(w.resetsAt).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'})+'.':'')+' Change it under Settings, Agents.':'';
 }
 // ---- The studio vault and the shared test builds.
@@ -177,16 +187,16 @@ let meshy=null; // Makes 3D models. Set once the saved data is read.
 // ---- Pictures, sound and video. Set once the saved data is read.
 let makers=null;const comfy=createComfy(),flowFile=id=>path.join(dataDir,'workflows',id+'.json');
 const grokExe=()=>{const f=findProviderExecutable(providers.find(p=>p.id==='grok'));return nativeExecutable(f)?f:null;};
-const mediaOff=tool=>tool==='codex'?holdBack('codex'):control(tool).off?MAKERS[tool].name+' is switched off. Switch it on under Settings, Agents.':'';
+const mediaOff=tool=>['codex','grok'].includes(tool)?holdBack(tool):control(tool).off?MAKERS[tool].name+' is switched off. Switch it on under Settings, Agents.':'';
 async function mediaTools(){
   const codex=!!resolveCodexLaunch(),grok=!!grokExe(),[local,limit,off]=await Promise.all([comfy.state(),codex?getLimits().then(l=>l.codex,()=>null):null,codex?mediaOff('codex'):'']);
-  return {codex:{found:codex,off,windows:limit?.windows||[],out:!!limit?.out},grok:{found:grok,off:grok?mediaOff('grok'):''},comfy:{found:local.state==='ready',off:'',...local}};
+  return {codex:{found:codex,off,windows:limit?.windows||[],out:!!limit?.out},grok:{found:grok,off:grok?await mediaOff('grok'):''},comfy:{found:local.state==='ready',off:'',...local}};
 }
 async function keepMedia(job,type,from){
   const [root,project]=libraryPlace(job.to),m=MAKERS[job.tool],flow=job.recipe&&job.recipeName?', with '+job.recipeName:'';
   return saveToLibrary(root,project,{name:job.name+'.'+type,from,madeWith:m.made+flow,source:m.source+flow,license:m.license||job.license||'',about:'Asked for: '+job.prompt+(m.note?'\n\n'+m.note:'')});
 }
-const mediaTold=job=>{if(job.tool==='codex')limits.codex.checkedAt=null;tell(job.status==='done'?{kind:'finished',title:MAKERS[job.tool].name+' made '+job.name,question:'It is in the file library, waiting for your look.',to:'/studio#'+new URLSearchParams({from:'library/'+job.to,kind:job.kind,path:job.paths[0]}),seen:['/studio']}:{kind:'failed',title:MAKERS[job.tool].name+' could not make '+job.name,question:job.error||'',to:'/studio#'+new URLSearchParams({from:'library/'+job.to,kind:job.kind}),seen:['/studio']});};
+const mediaTold=job=>{if(limits[job.tool])limits[job.tool].checkedAt=null;tell(job.status==='done'?{kind:'finished',title:MAKERS[job.tool].name+' made '+job.name,question:'It is in the file library, waiting for your look.',to:'/studio#'+new URLSearchParams({from:'library/'+job.to,kind:job.kind,path:job.paths[0]}),seen:['/studio']}:{kind:'failed',title:MAKERS[job.tool].name+' could not make '+job.name,question:job.error||'',to:'/studio#'+new URLSearchParams({from:'library/'+job.to,kind:job.kind}),seen:['/studio']});};
 // Where the file library of a project is. "everyone" is the one that every shared project may use.
 function libraryPlace(id){
   const vault=hub();if(!vault)throw error('Make the studio vault first. The library is kept inside it.',409);if(id==='everyone')return [vault.path,null];
@@ -319,7 +329,8 @@ async function withCopy(task,fn){
 // Changes go into one project one after another, so two at once cannot mix.
 const merging=new Map();
 function inTurn(root,fn){const mine=(merging.get(root)||Promise.resolve()).catch(()=>{}).then(fn);merging.set(root,mine);return mine.finally(()=>{if(merging.get(root)===mine)merging.delete(root);});}
-const NAMES={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot'},nameFor=id=>NAMES[id]||'Your local model',reviewer=id=>['gemini','copilot'].includes(id);
+const choices=()=>offers(undefined,localModels);
+const NAMES={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',grok:'Grok',...LOCALS},nameFor=id=>NAMES[id]||'Your local model',reviewer=id=>['gemini','copilot','grok'].includes(id);
 const recordWork=(git,task)=>record(git,task.work,{who:nameFor(task.provider),title:task.title});
 // A copy left behind by a stopped task: keep it when it holds changes, tidy it away when it does not.
 async function settle(task){await withCopy(task,async git=>{await recordWork(git,task);if(!task.work.files)await closeWork(git,task,'none');});await save();}
@@ -365,7 +376,7 @@ function codexCrew(task,item){
   }
 }
 const limits={codex:{windows:[],checkedAt:null,message:''},claude:{windows:[],checkedAt:null,message:'Shown after the first Claude task you run here.'}};
-let codexCheck=null;
+let codexCheck=null,grokCheck=null;
 function noteClaudeLimit(info){
   const w=claudeWindow(info);if(!w)return;
   limits.claude={windows:[...limits.claude.windows.filter(x=>x.id!==w.id),w],checkedAt:now(),message:''};
@@ -421,11 +432,14 @@ async function takeMade(m){
 }
 const oneOf=(v,list)=>{if(!list.includes(v))throw error('Unknown choice');return v;};
 const looksNow=key=>[...LOOKS[key],...(state.look?.own?.[key]||[]).map(d=>d.id)];
-async function getLimits(){
+async function getLimits(fresh=5*60e3){
+  const grok=findProviderExecutable(providers.find(p=>p.id==='grok'));if(!nativeExecutable(grok))delete limits.grok;
+  else if(!limits.grok?.checkedAt||Date.now()-Date.parse(limits.grok.checkedAt)>(limits.grok.windows.length?fresh:Math.min(fresh,2000)))grokCheck||=readGrokLimits(grok).then(r=>{limits.grok={...r,checkedAt:now()};grokCheck=null;});
   if(!limits.codex.checkedAt||Date.now()-Date.parse(limits.codex.checkedAt)>5*60e3){
     codexCheck||=readCodexLimits().then(windows=>({windows,message:windows.length?'':'Codex reported no limits for this account.'}),e=>({windows:[],message:e.message})).then(r=>{limits.codex={...r,checkedAt:now()};codexCheck=null;});
     await codexCheck;
   }
+  await grokCheck;
   return Object.fromEntries(Object.entries(limits).map(([id,l])=>[id,{...l,...outOfUsage(l.windows),off:!!control(id).off,stopAt:control(id).stopAt||null,held:!!held(l.windows,control(id).stopAt)}]));
 }
 // What a checker is asked: the wish, and the change as it is now.
@@ -440,7 +454,7 @@ async function startTask(task){
   const from=task.status,go=task.go;if(!['queued','answered','failed'].includes(from))throw error('This task cannot run now',409);
   const resume=!!(task.reply&&task.session&&task.ask); // Carries on the same conversation with the person's answer.
   const project=state.projects.find(p=>p.id===task.projectId),folder=project?.path;
-  if(!['codex','claude','gemini','copilot','ollama'].includes(task.provider)) throw error('This provider is not enabled yet');
+  if(!['codex','claude','gemini','copilot','grok','ollama',...Object.keys(LOCALS)].includes(task.provider)) throw error('This provider is not enabled yet');
   let exe=null;
   if(task.provider==='codex'){
     if(!project)throw error('Choose a repository for Codex.');
@@ -450,16 +464,21 @@ async function startTask(task){
     if(!project)throw error('Choose a repository for Claude.');
     if(!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id==='claude'))))throw error('Claude was not found. Check it in Settings.');
     if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
+  } else if(isLocal(task.provider)){
+    if(!project)throw error('Choose a repository for '+nameFor(task.provider)+'.');
+    if(!(exe=findLocal(task.provider)))throw error(nameFor(task.provider)+' was not found. Install it from its card in Settings, Agents.');
+    if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
+    if(!(await getModels().catch(()=>{throw error('Ollama is not running. Start it, because '+nameFor(task.provider)+' uses a model in it.');})).length)throw error('Ollama has no model yet. Download one under Get more, Models.');
   } else if(reviewer(task.provider)){
     if(!project)throw error('Choose a repository for '+nameFor(task.provider)+'.');
     if(paidRoute[task.provider](process.env))throw error(nameFor(task.provider)+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.');
     if(!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id===task.provider))))throw error(nameFor(task.provider)+' was not found. Check it in Settings.');
     if(!(await gitInfo(project.path)).available)throw error('Project is not a readable Git repository.');
   } else {
-    const models=await getModels().catch(()=>{throw error('Ollama is not responding at localhost:11434');});
-    if(!models.some(m=>m.name===task.model))throw error('Choose a locally listed model.');
+    const at=modelPlace(task.model,machines()),models=at.machine?await machineModels(at.machine):await getModels().catch(()=>{throw error('Ollama is not responding at localhost:11434');});
+    if(!models.some(m=>m.name===at.model))throw error(at.machine?at.machine.name+' does not have the model '+at.model+' any more.':'Choose a locally listed model.');
     // Whether it works in a copy or straight on your files follows the setting at the start, and stays so for this task.
-    const pc=control('ollama').reach==='pc';if((task.edit||task.direct)&&!openWork(task)&&!resume){delete task.edit;delete task.direct;task[pc?'direct':'edit']=true;}
+    const pc=everyFile(task.model);if((task.edit||task.direct)&&!openWork(task)&&!resume){delete task.edit;delete task.direct;task[pc?'direct':'edit']=true;}
     if(task.direct&&!pc)throw error('Local models may no longer use every file on this PC. Start a new task, or change that in Settings, Agents.',409);
     if(task.edit&&(!project||!(await gitInfo(project.path)).available))throw error('To change files, a local model needs a project that is in Git. It works in a copy of it.');
   }
@@ -468,6 +487,7 @@ async function startTask(task){
   // Nothing below waits, so what is checked here is what starts.
   const bar=taskBar(task);if(bar)throw error(bar,409);if(project&&(project.path!==folder||!state.projects.includes(project)))throw error('This project’s folder was changed just now. Start the task again to use the new one.',409);
   let use=task.provider==='ollama'?{}:useFor(control(task.provider),task.use),dropped='';
+  if(isLocal(task.provider)&&!use.model){const first=offered[task.provider].models[0];if(!first)throw error('None of your models in Ollama can use tools, which '+nameFor(task.provider)+' needs. Download one, such as qwen3.5:9b, under Get more, Models.');use={...use,model:first.id};}
   try{pickUse(offered[task.provider],use);}catch(e){const model={model:use.model};try{pickUse(offered[task.provider],model);}catch{throw error('The model '+use.model+' is not offered any more. Choose another in Settings or for this task.',409);}dropped=use.effort;use=use.model?model:{};}
   if(task.edit&&holding.has(task.id))throw error('Another step on this change is still running.',409);
   const looksAt=task.checkOf&&state.tasks.find(t=>t.id===task.checkOf);if(looksAt&&(running.has(looksAt.id)||['waiting','answered'].includes(looksAt.status)))throw later('That change is being worked on now.');if(task.checkOf&&(!looksAt||looksAt.work?.state!=='review'))throw error('That change is no longer waiting for a look.',409);if(looksAt&&holding.has(looksAt.id))throw error('Another step on that change is still running.',409);
@@ -576,6 +596,21 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
       progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u),crew:(id,change)=>setCrew(task,id,change),limit:noteClaudeLimit
     });
+  } else if(task.provider==='grok'){
+    // Every run goes through the live questions, also one that only reads, since Grok has no read-only mode that holds by itself.
+    const of=task.checkOf&&state.tasks.find(t=>t.id===task.checkOf),hooks=!chat||files?await projectHooks('grok',(task.work||task.spare||of?.work)?.dir||cwd,cwd):[];
+    if(hooks.length)throw Error('Grok cannot work in this project, because its hooks could run without asking you: '+hooks.join(', ')+'. Use Claude or Codex here, or remove the hooks from the project.');
+    const words=chat?extra+prompt:resume?reply:extra+notes+task.prompt;
+    await runLive('grok',exe,cwd,chat?words:edit?EDIT_RULES+'\n\n'+(resume?'':ASK_RULES+'\n\n')+words:(resume?'':RULES+ASK_RULES+'\n\n')+words,controller.signal,{...live,edit,files:!chat||files,kit:path.join(dataDir,'grok'),roots:edit?added?.dir?[added.dir]:[]:dirs,
+      ...(chat?{approve:async()=>({ok:false})}:{}), // A chat has no card to ask on, so what needs a yes is refused there.
+      answer:m=>{task.answer=plainPaths(m,cwd).slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),crew:(id,change)=>setCrew(task,id,change)});
+  } else if(isLocal(task.provider)){
+    const hooks=await localHooks(task.provider,(task.work||task.spare)?.dir||cwd,cwd);
+    if(hooks.length)throw Error(nameFor(task.provider)+' cannot work in this project, because it would run or follow what is in '+hooks.join(', ')+' before this app is asked. Use another agent here, or remove that from the project.');
+    const lead=resume?'':localRules(task.provider,able,edit),words=resume?reply:extra+notes+task.prompt,full=edit?EDIT_RULES+'\n\n'+(resume?'':ASK_RULES+'\n\n')+lead+words:(resume?'':RULES+ASK_RULES+'\n\n')+lead+words;
+    const to={...live,edit,kit:path.join(dataDir,'local-agents'),answer:m=>{task.answer=plainPaths(m,cwd).slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),crew:(id,change)=>setCrew(task,id,change)};
+    if(task.provider==='aider')await runAider(exe,cwd,full,controller.signal,to);
+    else await runLive(task.provider,exe,cwd,full,controller.signal,{...to,roots:edit?added?.dir?[added.dir]:[]:dirs});
   } else if(able&&reviewer(task.provider)&&await canAsk(task,cwd,edit,controller.signal)){
     // Gemini has no tool that lists files, so it gets the names here too.
     const words=resume?reply:(task.provider==='gemini'?await copyFiles(cwd):'')+extra+notes+task.prompt;
@@ -587,7 +622,8 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>{if(u.total)task.usage=task.usageBefore;addUsage(task,u);}
     });
   } else {
-    const pc=control('ollama').reach==='pc'&&(!chat||task.role==='chat'),direct=!chat&&!!task.direct,root=chat?files?cwd:pc?os.homedir():null:cwd||(pc?os.homedir():null),tools=!!root&&await canUseTools(task.model);
+    const at=modelPlace(task.model,machines());if(chat&&at.machine&&!(await machineModels(at.machine)).some(m=>m.name===at.model))throw Error(at.machine.name+' does not have the model '+at.model+' any more.');
+    const pc=everyFile(task.model)&&(!chat||task.role==='chat'),direct=!chat&&!!task.direct,root=chat?files?cwd:pc?os.homedir():null:cwd||(pc?os.homedir():null),tools=!!root&&await canUseTools(at.model,at);if(at.machine&&!chat)append(task,'The model runs on '+at.machine.name+'. What it reads goes there over your network.\n');
     if(!tools&&(edit||direct||chat&&files))throw Error(task.model+' cannot open files, because it has no support for tools. Choose another model under Get more, Models.');
     const pics=added?.pictures.length?{images:added.pictures.map(p=>p.data)}:{},words=(edit||direct)&&able?abilityRules(able,true,'ollama')+'\n\n':'';
     if(tools&&!resume&&!chat)append(task,direct?'It may use every file on this PC, starting in '+root+'.\n':pc&&!edit?'It may read every file on this PC, starting in '+root+'.\n':'It works in the project’s folder.\n');
@@ -595,8 +631,8 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
     else if(resume){talk=await readTalk(talksDir,task.session);talk.push({role:'user',content:reply,...pics});}
     else talk=[{role:'system',content:tools?LOCAL_RULES+'\n\n'+(edit?EDIT_RULES:direct?DIRECT_RULES:RULES)+'\n\n'+words+ASK_RULES:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:extra+notes+task.prompt,...pics}];
     const keep=direct?keeper(path.join(undoDir,task.id),task.changed||=[]):null;
-    await runLocal({model:task.model,messages:talk,cwd:tools?root:null,edit:edit||direct,able:able||{},skills:tools&&able?.addons&&able.addons!=='never'?await findSkills():[],all:pc&&!edit,closed:pc&&!edit?[dataDir]:[],...(keep?{before:async f=>{await keep.before(f);await save();},after:keep.after}:{}),approve:step=>askStep(task,step,controller.signal),signal:controller.signal,godot:godotProgram,
-      progress:m=>append(task,m),answer:m=>{task.answer=m.slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u)});
+    await runLocal({model:at.model,messages:talk,cwd:tools?root:null,edit:edit||direct,able:able||{},skills:tools&&able?.addons&&able.addons!=='never'?await findSkills():[],all:pc&&!edit,closed:pc&&!edit?[dataDir]:[],...(keep?{before:async f=>{await keep.before(f);await save();},after:keep.after}:{}),approve:step=>askStep(task,step,controller.signal),signal:controller.signal,godot:godotProgram,
+      progress:m=>append(task,m),answer:m=>{task.answer=m.slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u)},{url:at.url,fetch:at.fetch});
     if(tools&&!chat&&!controller.signal.aborted){const id=isSession(task.session)?task.session:randomUUID();await keepTalk(talksDir,id,talk);task.session=id;}
   }
 }
@@ -607,8 +643,8 @@ const geminiFiles=chat=>path.join(dataDir,'chat-room-gemini','added-'+chat.id);
 const allFiles=t=>[...(t.files||[]),...(t.talk||[]).flatMap(q=>q.files||[]),...(t.replyFiles||[]),...(t.messages||[]).flatMap(m=>m.files||[])];
 async function addedFiles(task,{chat,files,resume,cwd,edit}){
   const all=allFiles(task),list=(chat?task.messages.filter(m=>m.from==='you').at(-1)?.files:resume?task.replyFiles:task.files)||[];if(!all.length)return null;
-  if(task.provider==='ollama'||chat&&!files&&task.provider!=='gemini')return list.length?packed(filesDir,task.id,list):null;
-  const got=await paths(filesDir,task.id,list,task.provider==='gemini'&&(chat||!edit)?chat?geminiFiles(task):path.join(cwd,'added-files'):null,all);
+  if(['ollama','aider'].includes(task.provider)||chat&&!files&&task.provider!=='gemini')return list.length?packed(filesDir,task.id,list):null;
+  const got=await paths(filesDir,task.id,list,(task.provider==='gemini'||isLocal(task.provider))&&(chat||!edit)?chat?geminiFiles(task):path.join(cwd,'added-files'):null,all);
   if(list.length&&task.provider==='gemini'&&got.pictures.length)got.text+='Look at the pictures with your view_file tool.\n\n';
   if(list.length&&edit)got.text+=ADDED_RULE;return got;
 }
@@ -628,10 +664,10 @@ async function executeTask(task,project,exe,controller,resume){
       await save();cwd=workDir(task);
     }
     if(task.checkOf){const of=state.tasks.find(t=>t.id===task.checkOf);if(!of?.work)throw Error('That change is gone.');cwd=workDir(of);}
-    // Gemini gets a throwaway copy, so your project is safe even if it writes a file.
-    if(task.provider==='gemini'&&!task.edit){
+    // Gemini, Grok and the free agents get a throwaway copy, so your project is safe even if they write a file. A check needs the change itself.
+    if((['gemini','grok'].includes(task.provider)||isLocal(task.provider))&&!task.edit&&!task.checkOf){
       const git=await copyGit();await dropSpare(git,task);task.spare=await openCopy(git,project.path,path.join(dataDir,'work'),task.id);await save();
-      append(task,'Gemini reads a temporary copy of your last saved version.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
+      append(task,nameFor(task.provider)+' reads a temporary copy of your last saved version.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
     }
     const rules=project&&!task.checkOf&&!resume?postRules(Object.fromEntries([[task.provider,{posts:Object.fromEntries(Object.keys(POSTS).map(k=>[k,postLevel(task,k)]))}]]),task.provider,{edit:!!task.edit}):'',online=rules&&await buildSetup(project).then(()=>true,()=>false);
     if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:(online?rules+'\n\n':'')+(shared?.text||''),dirs:shared?.dirs||[]});
@@ -653,7 +689,7 @@ async function executeTask(task,project,exe,controller,resume){
       else{append(task,task.work.files+(task.work.files===1?' file':' files')+' changed in the copy. Your project is unchanged.\n');if(ended==='completed')ended='review';}
     }catch(e){append(task,'The changes could not be read: '+e.message+'\n');if(ended==='completed')ended='failed';}
     if(['completed','review'].includes(ended)&&!task.checkOf)await readPosts(task).catch(e=>append(task,'The request to post could not be handled: '+e.message+'\n'));
-    task.status=ended;task.finishedAt=ended==='waiting'?null:now();running.delete(task.id);if(task.provider==='codex')limits.codex.checkedAt=null; // Usage changed: ask again.
+    task.status=ended;task.finishedAt=ended==='waiting'?null:now();running.delete(task.id);if(limits[task.provider]&&['codex','grok'].includes(task.provider))limits[task.provider].checkedAt=null; // Usage changed: ask again.
     showBusy();
     tellTask(task);
     await save().catch(e=>console.error('Failed to save task',e));await stepEnded(task).catch(e=>console.error('Handoff failed:',e.message));void startWaiting();}
@@ -790,7 +826,7 @@ async function startChat(chat){
       const {text,cards,dropped}=parseSteps(chat.role,chat.answer,state,place);
       say(chat,'agent',text||(cards.length?'Here is what I suggest.':'I have nothing to add.'),{...(cards.length?{cards}:{}),...(dropped?{dropped}:{})});chat.status='idle';
     }catch(e){chat.status=controller.signal.aborted?'idle':'failed';chat.error=controller.signal.aborted?'':e.message;if(controller.signal.aborted)say(chat,'note','You stopped this reply.');}
-    finally{if(chat.provider==='gemini')await rm(geminiFiles(chat),{recursive:true,force:true}).catch(()=>{});running.delete(chat.id);chat.log=chat.answer='';if(chat.provider==='codex')limits.codex.checkedAt=null;showBusy();if(!controller.signal.aborted)tell(chatNotice(chat,NAMES[chat.provider]||'Your local model'));await save().catch(e=>console.error('Failed to save chat',e));void startWaiting();}
+    finally{if(chat.provider==='gemini')await rm(geminiFiles(chat),{recursive:true,force:true}).catch(()=>{});running.delete(chat.id);chat.log=chat.answer='';if(limits[chat.provider]&&['codex','grok'].includes(chat.provider))limits[chat.provider].checkedAt=null;showBusy();if(!controller.signal.aborted)tell(chatNotice(chat,nameFor(chat.provider)));await save().catch(e=>console.error('Failed to save chat',e));void startWaiting();}
   })();
 }
 async function sendChat(chat){chat.status='queued';await startChat(chat);if(!running.has(chat.id))await save();}
@@ -876,7 +912,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&route==='/api/limits')return json(res,200,await getLimits());
     if(req.method==='GET'&&route==='/api/presence')return json(res,200,presence.read());
     if(req.method==='GET'&&route==='/api/outside')return json(res,200,await getOutside());
-    if(req.method==='GET'&&route==='/api/setup')return json(res,200,{agents:await getAgents(),desktop:!!desktop,terminal:process.platform==='win32'});
+    if(req.method==='GET'&&route==='/api/setup')return json(res,200,{agents:(await getAgents()).map(a=>a.id==='ollama'&&['missing','empty'].includes(a.state)&&machines().length?{...a,state:'away'}:a),desktop:!!desktop,terminal:process.platform==='win32'});
     if(req.method==='GET'&&route==='/api/projects/find')return json(res,200,await findProjects(state.projects.map(p=>p.path)));
     if(req.method==='POST'&&route==='/api/projects/pick')return json(res,200,{path:await pickFolder()});
     if(req.method==='GET'&&route==='/api/search'){
@@ -893,6 +929,18 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='GET'&&route==='/api/update')return json(res,200,updateView(url.searchParams.get('look')==='no'?fresh.found:await lookForUpdate(url.searchParams.get('look')==='now')));
     if(req.method==='POST'&&route==='/api/update'){if((await body(req)).confirm!==true)throw error('Confirm first.');await installUpdate();return json(res,202,updateView(fresh.found));}
+    if(req.method==='GET'&&route==='/api/machines')return json(res,200,{list:(await seeMachines()).map(m=>({...m,reach:m.reach||'project'})),here:myAddresses()});
+    if(req.method==='POST'&&route==='/api/machines'){
+      const b=await body(req);if(b.confirm!==true)throw error('Confirm first.');const m=newMachine(machines(),b),models=await machineModels(m);
+      newMachine(machines(),b);state.machines=[...machines(),m];around=null;await save();return json(res,201,{...m,models}); // Checked again, because looking took a moment.
+    }
+    const machine=req.method==='POST'&&route.match(/^\/api\/machines\/([\w-]+)$/);
+    if(machine){
+      const b=await body(req),m=machines().find(m=>m.id===machine[1]);if(!m)throw error('That computer is not in the list any more.',404);
+      if([...state.tasks,...(state.chats||[])].some(t=>running.has(t.id)&&t.provider==='ollama'&&splitModel(t.model).id===m.id))throw error('A model on '+m.name+' is working right now. Wait until it is done, or stop it first.',409);
+      if(b.remove===true)state.machines=machines().filter(x=>x!==m);else if(oneOf(b.reach,['project','pc'])==='pc')m.reach='pc';else delete m.reach;
+      around=null;await save();return json(res,200,{ok:true});
+    }
     if(req.method==='GET'&&route==='/api/controls')return json(res,200,{offered:await choices(),now:state.settings?.agents||{}});
     if(req.method==='POST'&&route==='/api/controls'){const b=await body(req),offered=await choices(),agents=setControl(state.settings?.agents,b.id,b.change,offered);state.settings={...state.settings,agents};await save();return json(res,200,agents);}
     if(req.method==='POST'&&route==='/api/look'){
@@ -1039,10 +1087,10 @@ const server=http.createServer(async(req,res)=>{
       if(req.method==='POST'&&vaultRoute[2]==='remove'){if(state.hub===v.id)delete state.hub;state.vaults=state.vaults.filter(x=>x!==v);await save();return json(res,200,{ok:true});} // The folder stays.
     }
     if(req.method==='GET'&&['/api/chat-agents','/api/task-agents'].includes(route)){
-      const models=await getModels().catch(()=>[]),offered=await choices(),handy=new Map(await Promise.all(models.map(async m=>[m.name,await canUseTools(m.name)])));return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(route==='/api/task-agents'&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.name+' (on this PC)'}))].filter(a=>route==='/api/task-agents'?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,...(a.provider==='ollama'?{tools:handy.get(a.model),reach:control('ollama').reach||'project'}:{}),edit:allowed(a.provider,'edit')&&(a.provider!=='ollama'||handy.get(a.model)),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))}));
+      const [own,others]=await Promise.all([getModels().catch(()=>[]),seeMachines()]),models=[...own.map(m=>({name:m.name,label:m.name+' (on this PC)'})),...others.flatMap(o=>(o.models||[]).map(m=>({name:m.name+'@'+o.id,label:m.name+' (on '+o.name+')',machine:o.name})))],offered=await choices(),handy=new Map(await Promise.all(models.map(async m=>{const at=modelPlace(m.name,machines());return [m.name,await canUseTools(at.model,at)];}))),onOther=new Map(models.map(m=>[m.name,m.machine]));return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot','grok'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(route==='/api/task-agents'&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.label})),...Object.keys(LOCALS).filter(id=>offered[id].models.length&&findLocal(id)).map(id=>({provider:id,model:null,name:LOCALS[id]+' (on this PC)',free:true,web:abilityOf(state.settings?.agents,id,'web')!=='never'}))].filter(a=>route==='/api/task-agents'?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,...(a.provider==='ollama'?{tools:handy.get(a.model),reach:everyFile(a.model)?'pc':'project',...(onOther.get(a.model)?{machine:onOther.get(a.model)}:{})}:{}),edit:allowed(a.provider,'edit')&&(a.provider!=='ollama'||handy.get(a.model)),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))}));
     }
     if(req.method==='POST'&&route==='/api/chats'){
-      const b=await body(req),role=oneOf(b.role,ROLES),provider=oneOf(b.provider,['claude','codex','gemini','copilot','ollama']),text=textField(b.text,24000);let place=null;
+      const b=await body(req),role=oneOf(b.role,ROLES),provider=oneOf(b.provider,['claude','codex','gemini','copilot','grok','ollama']),text=textField(b.text,24000);let place=null;
       if(b.place?.vault){if(!state.vaults?.some(v=>v.id===b.place.vault))throw error('Vault not found',404);place={vault:b.place.vault};}else if(b.place?.project){if(!state.projects.some(p=>p.id===b.place.project))throw error('Project not found',404);place={project:b.place.project};}
       if(['secretary','designer'].includes(role))place=null;const bar=barred(provider,role,place?.project);if(bar)throw error(bar,403);if(place&&provider==='gemini')throw error(GEMINI_PLACE);
       const chat={id:randomUUID(),role,title:text.replace(/\s+/g,' ').slice(0,60),provider,model:provider==='ollama'?textField(b.model,200):null,place,session:null,status:'idle',error:'',createdAt:now(),messages:[]};
@@ -1103,8 +1151,8 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='GET'&&route==='/api/more/plugins'){const have=(await getToolbox().catch(()=>({items:[]}))).items.filter(i=>i.app==='Claude Code').flatMap(i=>i.kind==='plugin'?[i.name]:i.plugin?[i.plugin]:[]);return json(res,200,await marketPlugins({have}));}
     if(req.method==='GET'&&route==='/api/more/connectors')return json(res,200,await findConnectors(url.searchParams.get('q')));
-    if(req.method==='GET'&&route==='/api/more/models')return json(res,200,{models:await getModels().catch(()=>null),pull:pulling(),free:await freeSpace()});
-    if(req.method==='POST'&&route==='/api/more/models'){const b=await body(req);if(b.stop===true)stopPull();else{if(b.confirm!==true)throw error('Confirm first.');void startPull(typeof b.model==='string'?b.model.trim():'');}return json(res,200,{ok:true});}
+    if(req.method==='GET'&&route==='/api/more/models'){const list=machines().map(m=>({id:m.id,name:m.name})),on=machines().find(m=>m.id===url.searchParams.get('on'));if(on){const m=(await seeMachines()).find(m=>m.id===on.id);return json(res,200,{models:m?.models||null,problem:m?.problem||'',pull:pulling(),free:null,machines:list,on:on.id});}return json(res,200,{models:await getModels().catch(()=>null),pull:pulling(),free:await freeSpace(),machines:list,on:''});}
+    if(req.method==='POST'&&route==='/api/more/models'){const b=await body(req);if(b.stop===true)stopPull();else{if(b.confirm!==true)throw error('Confirm first.');const at=modelPlace('x'+(b.on?'@'+b.on:''),machines());void startPull(typeof b.model==='string'?b.model.trim():'',at.machine?{url:at.url,get:at.fetch,on:at.machine.name}:{});}return json(res,200,{ok:true});}
     if(req.method==='GET'&&route==='/api/switches')return json(res,200,await getSwitches());
     if(req.method==='POST'&&route==='/api/switches'){const b=await body(req);if(b.confirm!==true)throw error('Confirm first.');await turn(b.key,b.on);return json(res,200,{on:b.on});}
     if(req.method==='GET'&&route==='/api/toolbox')return json(res,200,await getToolbox());
@@ -1137,11 +1185,11 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='POST'&&route==='/api/files'){let name='';try{name=decodeURIComponent(String(req.headers['x-file-name']||''));}catch{}return json(res,201,await receive(filesDir,req,name));}
     if(req.method==='POST'&&route==='/api/tasks'){
-      const b=await body(req);if(!['codex','claude','gemini','copilot','ollama'].includes(b.provider))throw error('Provider is not enabled.');
+      const b=await body(req);if(!['codex','claude','gemini','copilot','grok','ollama',...Object.keys(LOCALS)].includes(b.provider))throw error('Provider is not enabled.');
       if(b.provider!=='ollama'&&!state.projects.some(p=>p.id===b.projectId))throw error('Select a project.');
       const task={id:randomUUID(),title:textField(b.title,120),prompt:textField(b.prompt,24000),projectId:b.projectId||null,provider:b.provider,model:b.provider==='ollama'?textField(b.model,200):null,status:'queued',createdAt:now(),log:'',answer:'',...(b.edit===true?{edit:true}:{})};
       if(b.use&&b.provider!=='ollama'){const {model='',effort=''}=b.use,own=pickUse((await choices())[b.provider],{model:model||control(b.provider).model,effort});if(!model)delete own.model;if(own.model||own.effort)task.use=own;}
-      if(task.edit&&!PERMISSIONS.edit.includes(task.provider))throw error('That agent cannot change files.');if(task.edit&&task.provider==='ollama'){if(control('ollama').reach==='pc'){delete task.edit;task.direct=true;}else if(!task.projectId)throw error('Select a project.');}
+      if(task.edit&&!PERMISSIONS.edit.includes(task.provider))throw error('That agent cannot change files.');if(task.edit&&task.provider==='ollama'){if(everyFile(task.model)){delete task.edit;task.direct=true;}else if(!task.projectId)throw error('Select a project.');}
       if(b.flow){if(!task.edit)throw error('Only a task that may change files in a copy can be handed on.');task.flow=readFlow(b.flow);const no=barred(task.flow.check,'check',task.projectId);if(no)throw error(no,403);}
       if(b.card!==undefined){const p=boardProject(b.projectId);if(!(await readBoard(boardOf(p),state.me?.id,boardCopy(p))).cards.some(c=>c.id===b.card))throw error('That card is no longer on the board.',404);task.card=b.card;}
       const bar=taskBar(task);if(bar)throw error(bar,403);const files=await claim(filesDir,b.files,task.id);if(files.length)task.files=files;state.tasks.unshift(task);await save();return json(res,201,task);

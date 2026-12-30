@@ -56,17 +56,18 @@ const gitless=new Map();
 // Agents only work in Git folders, so say when a project is not one yet.
 async function gitCheck(){let changed=false;for(const p of state.projects)if(!gitless.has(p.id))try{gitless.set(p.id,!(await api('/api/project-status?id='+encodeURIComponent(p.id))).available);changed=true;}catch{}if(changed)projects();}
 async function find(){try{found=await api('/api/projects/find');hits();}catch{$('found').replaceChildren(el('p','note','Could not look for projects. Paste the folder path instead.'));}}
-const says={ready:'Connected',unchecked:'Installed',signin:'Needs sign-in',missing:'Not installed',other:'Not using your subscription',found:'Installed',empty:'Running, no models yet'};
+const says={away:'On your other computers',ready:'Connected',unchecked:'Installed',signin:'Needs sign-in',missing:'Not installed',other:'Not using your subscription',found:'Installed',empty:'Running, no models yet'};
 const why={
+  away:()=>'No models on this PC. The ones on your other computers are below. To run some here too, install and start Ollama and download one.',
   signin:a=>(a.runs?'':'BlockDevStudio cannot give it tasks yet, but you can sign in now. ')+'A terminal opens with the official sign-in. Finish it there and this card updates by itself.',
-  missing:a=>a.id==='ollama'?'Install Ollama and start it to use free models on your own PC.':(a.runs?'':'BlockDevStudio cannot give it tasks yet, but you can set it up now. ')+'A terminal opens and runs the official installer. This card updates when it is done.',
+  missing:a=>a.local?'Free. It uses models in Ollama on this PC. A terminal opens and runs the official installer. This card updates when it is done.':a.id==='ollama'?'Install Ollama and start it to use free models on your own PC.':(a.runs?'':'BlockDevStudio cannot give it tasks yet, but you can set it up now. ')+'A terminal opens and runs the official installer. This card updates when it is done.',
   unchecked:()=>'It cannot be asked whether you are signed in. If a task fails, sign in here first. It only reads your project.',
   other:a=>['gemini','copilot','grok'].includes(a.id)?a.name+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.':a.id==='codex'?'Codex is signed in with an API key, which is billed per use. Sign in with ChatGPT to use your plan.':'Claude is set up with a key or another provider. BlockDevStudio only runs it on your subscription.',
-  found:()=>'Installed and signed in. BlockDevStudio cannot give it tasks yet.',empty:()=>'Download a model in Ollama, for example with: ollama pull qwen3',ready:a=>a.id==='ollama'?a.models.length+(a.models.length===1?' model':' models')+' on this PC. '+(a.models.length===1?'It works':'They work')+' without a plan, and nothing leaves this PC.':'Uses your own subscription. It only reads your project, unless you let a task change files in its own copy.'};
+  found:()=>'Installed and signed in. BlockDevStudio cannot give it tasks yet.',empty:a=>a.local?'It needs a model in Ollama that can use tools, such as qwen3.5:9b. Start Ollama, or download one from Get more, Models.':'Download a model in Ollama, for example with: ollama pull qwen3',ready:a=>a.local?'Free. It uses the models in Ollama on this PC, never a paid service. It reads your project, or changes files in its own copy when a task allows it.':a.id==='ollama'?a.models.length+(a.models.length===1?' model':' models')+' on this PC. '+(a.models.length===1?'It works':'They work')+' without a plan, and nothing leaves this PC.':'Uses your own subscription. It only reads your project, unless you let a task change files in its own copy.'};
 function agents(){
   if(!setup)return;const at=document.activeElement?.dataset?.key,list=setup.agents,rank=a=>a.runs?0:1;
   $('agent-list').replaceChildren(...[...list].sort((a,b)=>rank(a)-rank(b)).map(a=>{
-    const card=el('article','agent '+(['ready','unchecked'].includes(a.state)?'ready':['found','missing'].includes(a.state)&&!a.runs?'':'todo')),face=el('canvas'),row=el('div','do');Office.portrait(face,a.id,{off:a.state==='missing'});face.setAttribute('aria-hidden','true');
+    const card=el('article','agent '+(['ready','unchecked','away'].includes(a.state)?'ready':['found','missing'].includes(a.state)&&!a.runs?'':'todo')),face=el('canvas'),row=el('div','do');Office.portrait(face,a.id,{off:a.state==='missing'});face.setAttribute('aria-hidden','true');
     const text=a.state==='missing'&&(!a.canInstall||!setup.terminal)&&a.id!=='ollama'?a.runs?'Follow the official instructions to install it.':'BlockDevStudio cannot give it tasks yet.':why[a.state](a);
     const step=(label,what)=>button(label,async()=>{say('');try{await api('/api/agents/'+a.id+'/'+what,{confirm:true});waitingFor=a.id;agents();}catch(e){say(e.message);}},'go');
     if(setup.terminal&&a.state==='missing'&&a.canInstall)row.append(step('Install','install'));
@@ -74,9 +75,29 @@ function agents(){
     if(a.state!=='ready'&&a.docs){const l=el('a','','Official instructions');l.href=a.docs;l.target='_blank';l.rel='noopener noreferrer';row.append(l);}
     const own=controlsFor(a);if(controls?.now[a.id]?.off)card.className='agent';
     [...row.children].forEach((x,i)=>x.dataset.key='s'+a.id+i);
-    card.append(face,el('b','',a.name),el('span','st',waitingFor===a.id&&!['ready','unchecked','found'].includes(a.state)?'Waiting for the terminal':says[a.state]),el('p','',text));if(row.children.length)card.append(row);if(own)card.append(own);return card;}));
+    card.append(face,el('b','',a.name),el('span','st',waitingFor===a.id&&!['ready','unchecked','found'].includes(a.state)?'Waiting for the terminal':a.local&&a.state==='empty'?'Needs a model':says[a.state]),el('p','',text));if(row.children.length)card.append(row);if(own)card.append(own);return card;}));
   if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus({preventScroll:true});
 }
+// ---- Ollama on the person's other computers.
+let others=null,othersWas='';
+async function seeOthers(){try{others=await api('/api/machines');showOthers();}catch{}}
+function showOthers(){
+  const now=JSON.stringify([others,controls?.now.ollama]);if(now===othersWas)return;othersWas=now;const at=document.activeElement?.dataset?.key,open=controls?.now.ollama?.reach==='pc';
+  $('m-list').replaceChildren(...others.list.map(m=>{
+    const r=el('article','machine'),w=el('div'),n=m.models?.length,row=el('div','do');w.append(el('b','',m.name),el('span','st'+(n?' good':''),!m.models?'Not reachable':n?n+(n===1?' model':' models'):'Connected, no models yet'),el('small','',m.address),el('p','',!m.models?m.problem:n?m.models.map(x=>x.name).join(', '):'Download one for it under Get more, Models.'));
+    const change=async b=>{say('');try{await api('/api/machines/'+m.id,b);}catch(e){say(e.message);}othersWas='';await seeOthers();};
+    if(open){const s=picker('Files its models may use',[['project','The project you give them'],['pc','Every file on this PC']],m.reach,v=>{if(v==='pc'&&!confirm('Let models on '+m.name+' use every file your Windows account can on this PC? What they read is sent to '+m.name+' over your network without encryption, and they change real files at once. Key, password and sign-in files stay closed.')){othersWas='';showOthers();return;}change({reach:v});});s.querySelector('select').dataset.key='mr'+m.id;row.append(s);}
+    const gone=button('Remove',()=>{if(confirm('Remove '+m.name+' from BlockDevStudio? Nothing changes on that computer.'))change({remove:true});});gone.dataset.key='mx'+m.id;gone.setAttribute('aria-label','Remove '+m.name);row.append(gone);r.append(w,row);return r;}));
+  const mine=others.here;$('m-here').textContent=mine.length?'This PC’s address is '+mine.join(' or ')+'.':'';$('m-ufw').textContent='sudo ufw allow from '+(mine[0]||'THIS-PC')+' to any port 11434 proto tcp';
+  if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus({preventScroll:true});
+}
+$('m-form').onsubmit=async e=>{
+  e.preventDefault();const name=$('m-name').value.trim(),address=$('m-address').value.trim(),b=e.submitter||$('m-form').querySelector('button');
+  if(!confirm('Connect to '+name+' at '+address+'? When you pick one of its models, your words and what it reads in the project go to that computer over your network, without encryption. Use only a computer you trust.'))return;
+  b.disabled=true;$('m-said').textContent='Looking for Ollama there.';
+  try{const m=await api('/api/machines',{name,address,confirm:true});$('m-form').reset();$('m-said').textContent=m.name+' is connected. '+(m.models.length?'Pick its models under Agent on the home page or in the chat room.':'It has no models yet. Download one for it under Toolbox, Get more, Models.');}catch(x){$('m-said').textContent=x.message;}
+  b.disabled=false;othersWas='';await seeOthers();await check();
+};
 // ---- The person's own settings for each agent.
 let controls=null;const levels={none:'None',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',persistent:'Persistent',max:'Maximum',ultra:'Ultra'};
 async function setAgent(id,change){say('');try{controls.now=await api('/api/controls',{id,change});}catch(e){say(e.message);}agents();roles();}
@@ -112,7 +133,7 @@ function roles(){
   const top=el('thead');top.append(head);table.append(top,body);box.replaceChildren(table);box.scrollLeft=scroll;if(at)box.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus({preventScroll:true});
 }
 let seen='';
-async function check(){try{const next=await api('/api/setup');controls=await api('/api/controls').catch(()=>controls);setup=next;const now=JSON.stringify([next,controls]);if(now!==seen&&!(document.activeElement?.closest?.('.controls')&&document.activeElement.type==='text')){seen=now;agents();roles();}$('pick').hidden=$('new-pick').hidden=!next.desktop;}catch{}}
+async function check(){try{const next=await api('/api/setup');controls=await api('/api/controls').catch(()=>controls);setup=next;const now=JSON.stringify([next,controls]);if(now!==seen&&!(document.activeElement?.closest?.('.controls')&&document.activeElement.type==='text')){seen=now;agents();roles();}if(others||!$('agents').hidden)void seeOthers();$('pick').hidden=$('new-pick').hidden=!next.desktop;}catch{}}
 function look(){
   const now=state.look,floors=(state.projects.length?state.projects:[{id:'x',name:'Your project'}]).map(p=>({id:p.id,name:p.name,queued:2,style:p.style,layout:p.layout,rooms:p.rooms}));
   const canvas=$('preview'),b=new Office.Building(canvas);b.update(floors,[],true,now);b.draw(1,0,'');
@@ -141,7 +162,7 @@ const partNames={hair:'Hair',beard:'Beard',glasses:'Glasses',hat:'Hat',outfit:'O
 const forWho={manager:['skin','hair','hairColor','beard','beardColor','glasses','hat','outfit','color','accent','item','chair'],secretary:['skin','hair','hairColor','beard','glasses','hat','color'],janitor:['skin','hair','hairColor','beard','glasses','hat','color']};
 function characters(){
   const at=document.activeElement?.dataset?.key;Office.setCast(state.look.people);const change=c=>go('/api/characters',{who,change:c}),person=!!forWho[who];
-  const cast=[['manager','You'],['secretary','Secretary'],['janitor','Janitor'],['claude','Claude'],['codex','Codex'],['ollama','Ollama'],['gemini','Gemini'],['copilot','Copilot'],['grok','Grok']];
+  const cast=[['manager','You'],['secretary','Secretary'],['janitor','Janitor'],['claude','Claude'],['codex','Codex'],['ollama','Ollama'],['gemini','Gemini'],['copilot','Copilot'],['grok','Grok'],['goose','Goose'],['opencode','OpenCode'],['qwen','Qwen Code'],['aider','Aider']];
   $('who').replaceChildren(...cast.map(([id,name])=>{const b=button('',()=>{who=id;characters();}),c=el('canvas');if(forWho[id])Office.personPortrait(c,id);else Office.portrait(c,id);b.append(c,el('span','',forWho[id]&&state.look.people?.[id]?.name||name));b.setAttribute('aria-pressed',String(id===who));b.dataset.key='w'+id;return b;}));
   const box=$('person'),out=[],now=person?Office.personOf(who):{color:Office.robotOf(who)[0],hat:Office.robotOf(who)[2]};
   const swatches=(key,label,list)=>{const g=el('div','swatches');g.setAttribute('role','group');g.setAttribute('aria-label',label);for(const c of list){const b=button('',()=>change({[key]:c}));b.style.background=c;b.setAttribute('aria-label',label+' '+c);b.setAttribute('aria-pressed',String(now[key]===c));b.dataset.key=key+c;g.append(b);}
@@ -157,8 +178,8 @@ function characters(){
 const parts=[['general','General'],['projects','Projects'],['agents','Agents'],['roles','Roles and permissions'],['notes','Shared notes'],['tests','Tests and builds'],['tools','Game tools'],['look','Building style'],['labels','Room labels'],['characters','Characters'],['history','Bring in chats'],['about','About and your data']];
 const helps={projects:'add-project',agents:'add-agent',roles:'permissions',notes:'studio-vault',tests:'builds',tools:'open-tools',look:'style',labels:'labels',characters:'characters',history:'bring-chats',general:'settings',about:'update'};
 for(const [id,to] of Object.entries(helps)){const h=$(id).querySelector('h2'),a=el('a','how','How this works');a.href='/guide#'+to;h.after(a);}
-function part(){const want=location.hash.slice(1),now=parts.some(p=>p[0]===want)?want:'general';if(now==='tools')tools();if(now==='about')updates();for(const [id] of parts)$(id).hidden=id!==now;$('parts').replaceChildren(...parts.map(([id,name])=>{const a=el('a','',name);a.href='#'+id;if(id===now)a.setAttribute('aria-current','true');return a;}));const on=$('parts').querySelector('[aria-current]');$('parts').scrollLeft=on.offsetLeft-$('parts').clientWidth/2+on.offsetWidth/2;document.title=parts.find(p=>p[0]===now)[1]+' · Settings';if(now==='look')look();if(now==='labels')labels();}
-addEventListener('hashchange',()=>{part();scrollTo(0,0);});
+function part(){const said=location.hash.slice(1),want=said==='machines'?'agents':said,now=parts.some(p=>p[0]===want)?want:'general';if(now==='tools')tools();if(now==='about')updates();if(now==='agents'&&api)void seeOthers();for(const [id] of parts)$(id).hidden=id!==now;$('parts').replaceChildren(...parts.map(([id,name])=>{const a=el('a','',name);a.href='#'+id;if(id===now)a.setAttribute('aria-current','true');return a;}));const on=$('parts').querySelector('[aria-current]');$('parts').scrollLeft=on.offsetLeft-$('parts').clientWidth/2+on.offsetWidth/2;document.title=parts.find(p=>p[0]===now)[1]+' · Settings';if(now==='look')look();if(now==='labels')labels();}
+addEventListener('hashchange',()=>{part();if(location.hash==='#machines')$('machines').scrollIntoView();else scrollTo(0,0);});
 // ---- Newer versions of this app.
 let updateTimer=0;
 async function updates(look=''){
