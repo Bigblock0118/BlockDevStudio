@@ -20,8 +20,10 @@ export async function grokKit(dir,able,edit,files=true){
   for(const at of ['','.grok-plugin','.claude-plugin'])await put(path.join(plugin,at,'plugin.json'),about);
   await put(path.join(plugin,'hooks','hooks.json'),JSON.stringify({hooks:{PreToolUse:[{hooks:[hookFor(answer)]}]}}));
   const profile=path.join(dir,'profile-'+(['commands','helpers','web'].filter(w=>on(able,w)).map(w=>w[0]).join('')||'x')+(edit?'-edit':files?'-read':'-talk')+'.md');
-  await put(profile,'---\nname: blockdevstudio\ndescription: Works in BlockDevStudio\npermissionMode: default\ntools: ['+grokTools(able,edit,files).join(', ')+']\ndisallowedTools: [search_tool, use_tool]\n---\n');
-  return {plugin,profile};
+  // Grok Build 2 runs through its background service, which leaves the file out, so each conversation names the same agent too.
+  const agent={name:'blockdevstudio',description:'Works in BlockDevStudio',permissionMode:'default',tools:grokTools(able,edit,files),disallowedTools:['search_tool','use_tool']};
+  await put(profile,'---\n'+Object.entries(agent).map(([k,v])=>k+': '+(Array.isArray(v)?'['+v.join(', ')+']':v)+'\n').join('')+'---\n');
+  return {plugin,profile,agent};
 }
 export function grokArgs(able,edit,use,profile){
   // A subagent is not held to the profile's tools, but each of its steps asks too. With "Edit" denied none could start.

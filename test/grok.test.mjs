@@ -44,7 +44,7 @@ test('Grok gets the tools it was given, a question before every step, and no fla
   for(const a of [...none,...all])assert.doesNotMatch(a,/always-approve|yolo|--allow|dangerous/);
   const e=grokEnv({Grok_Config:'x',GROK_AGENT:'x',GROK_FOLDER_TRUST:'0',grok_web_fetch:'1',PATH:'p'},null);assert.deepEqual([e.Grok_Config,e.GROK_AGENT,e.grok_web_fetch,e.GROK_FOLDER_TRUST,e.GROK_WEB_FETCH,e.PATH],[undefined,undefined,undefined,'1','0','p']);
   const kit=await grokKit(dir,null,false),hook=JSON.parse(await readFile(path.join(kit.plugin,'hooks','hooks.json'),'utf8')).hooks.PreToolUse[0];assert.equal(hook.matcher,undefined,'every tool');assert.equal(hook.hooks[0].failClosed,true);
-  assert.equal(JSON.parse(execFileSync(hook.hooks[0].command,hook.hooks[0].args,{encoding:'utf8'})).decision,'ask');assert.match(await readFile(kit.profile,'utf8'),/tools: \[read_file, grep, list_dir, todo_write\]/);
+  assert.equal(JSON.parse(execFileSync(hook.hooks[0].command,hook.hooks[0].args,{encoding:'utf8'})).decision,'ask');assert.match(await readFile(kit.profile,'utf8'),/tools: \[read_file, grep, list_dir, todo_write\]/);assert.deepEqual([kit.agent.tools,kit.agent.disallowedTools,kit.agent.permissionMode],[grokTools(null,false),['search_tool','use_tool'],'default']);
   assert.deepEqual(hookFor('C:\\a b\\ask.json',{win:true,env:{SystemRoot:'C:\\Windows'}}).args,['/d','/c','type','C:\\a b\\ask.json']);
 }));
 test('Grok’s own names for its steps are read, and ~ is never taken for a project folder',()=>{
@@ -60,7 +60,8 @@ test('Grok asks for each step, goes on after a no, and its turns are counted onc
   assert.equal(r.error,undefined);assert.equal(r.answer,'Done.');assert.equal(r.session,ID);assert.deepEqual(r.asks.map(a=>[a.text,a.note]),[['npm test','Do Bash']]);assert.deepEqual(r.seen.filter(s=>s.step).map(s=>s.yes),[false,true,false,false]);
   assert.equal(r.usage.reduce((n,u)=>n+u.input,0),40);assert.doesNotMatch(r.log+JSON.stringify(r.seen.filter(s=>s.method==='session/prompt')),/hook 'plugin/);
   assert.equal(r.seen[0].env.GH_TOKEN,undefined);assert.deepEqual(r.seen.find(s=>s.method==='session/new').params._meta.pluginDirs,[path.join(dir,'kit','ask')]);
-  const more=await live(dir,[{text:'More.'}],{resume:ID});assert.equal(more.answer,'More.');assert.deepEqual(more.seen.find(s=>s.method==='session/load').params._meta.pluginDirs,[path.join(dir,'kit','ask')]);
+  assert.ok(r.seen.find(s=>s.method==='session/new').params._meta.agentProfile.tools.includes('run_terminal_cmd'));
+  const more=await live(dir,[{text:'More.'}],{resume:ID});assert.ok(more.seen.find(s=>s.method==='session/load').params._meta.agentProfile.tools.includes('search_replace'));assert.equal(more.answer,'More.');assert.deepEqual(more.seen.find(s=>s.method==='session/load').params._meta.pluginDirs,[path.join(dir,'kit','ask')]);
 }));
 test('a step done without a question stops Grok, also a read and a subagent’s step',()=>temp(async dir=>{
   for(const s of [run('touch x',{quiet:1}),edit('a',{quiet:1}),read('a',{quiet:1}),run('touch x',{quiet:1,child:1})])assert.match((await live(dir,[s,{text:'Done.'}])).error,/without asking first/);
