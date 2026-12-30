@@ -1,4 +1,5 @@
 // Says in plain words why an agent stopped, and keeps account details and keys out of saved logs.
+import os from 'node:os';
 const HIDE=[
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,'[key hidden]'],
   [/\beyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]*)?/g,'[key hidden]'],
@@ -8,7 +9,12 @@ const HIDE=[
   [/(https?:\/\/)[^\s/@:]+:[^\s/@]+@/gi,'$1[hidden]@'],
   [/[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/gi,'[address hidden]']
 ];
-export const hide=text=>HIDE.reduce((t,[find,put])=>t.replace(find,put),String(text));
+// The home folder is named after the person, so it is written as ~.
+const homes=dir=>[dir,dir.replaceAll('\\','/'),dir.replaceAll('\\','\\\\')].filter(d=>d.length>3).map(d=>d.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');
+export function hide(text,home=os.homedir()){
+  const t=HIDE.reduce((t,[find,put])=>t.replace(find,put),String(text)),spots=homes(home);
+  return spots?t.replace(new RegExp('(?:'+spots+')(?![\\w.-])',/^[a-z]:/i.test(home)?'gi':'g'),'~'):t;
+}
 const WHY=[
   [/usage limit|rate.?limit|quota|too many requests|\b429\b|out of (?:credits|usage)|limit (?:reached|exceeded)|insufficient (?:credits|balance)|exhausted/i,name=>'Your '+name+' plan has nothing left right now, or it is asking you to slow down. Try again later.'],
   [/not logged in|log ?in\b|sign ?in\b|unauthori[sz]ed|\b401\b|authenticat|invalid api key|credential|expired/i,name=>name+' needs you to sign in again. Open Settings, then Agents.'],
