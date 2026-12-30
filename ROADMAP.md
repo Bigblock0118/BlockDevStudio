@@ -36,12 +36,14 @@
 
 ## Milestone 3 — game development coordination
 - [ ] GitHub read-only project/PR/issue discovery and task assignment.
-- [ ] Agent handoff documents and evidence-based review workflow.
+- [x] Hand a change from its author to a reviewer, back for fixes, and to the project's tests by itself. Tested with stand-ins only.
+- [ ] Agent handoff documents.
 - [ ] Scoped Obsidian knowledge access and per-provider sharing controls.
 - [ ] Game-specific task templates: graphics, animation, progression, multiplayer, QA.
 - [ ] Resource-aware scheduling and local GPU telemetry.
 - [x] Live agents page: one building with shared rooms and the manager's office in the center, a wing per project, subagents, subscription limits, out-of-usage display, and token usage.
 - [x] Set up page: find and add projects, connect agents, room styles and layouts.
+- [x] Move building rooms, switch them off, and open a workspace from each room.
 - [x] Vaults page: pictures, videos, notes and sounds, read-only.
 - [x] Chat room, a secretary that suggests task steps, and a janitor limited to cleanup.
 - [x] Character options, new projects, and copying in saved Claude Code and Codex chats.
@@ -71,6 +73,9 @@
 - [x] Claude: commands and tests, the web, subagents and add-ons, with a live yes or no for each step.
 - [x] Pictures and files in tasks and chats.
 - [x] Several agents at once, one to six.
+- [x] Search across tasks, chats, notes and files from every page.
+- [x] Desktop notifications per kind: needs you, failed, finished, chat answers.
+- [ ] Search inside code files.
 
 ## Milestone 4 — distribution
 - [x] Desktop app with a Windows installer and import of older data.

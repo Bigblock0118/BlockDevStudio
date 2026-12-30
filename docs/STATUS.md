@@ -12,15 +12,16 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 
 | Page | What it does |
 | --- | --- |
-| Home | Give an agent a task, answer its questions, look through its changes, see usage left |
-| Building | Everyone at work, as pixel characters in rooms per project. Includes Claude Code, Codex and Copilot running outside the app |
+| Home | Give an agent a task, have its change checked, fixed and tested by itself, answer its questions, look through its changes, see usage left |
+| Building | Everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Includes Claude Code, Codex and Copilot running outside the app |
 | Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
 | Test builds | Builds from the shared `playtest` branch: checks, play, save to a synced folder, one pull request when a build works |
 | Vaults | Pictures, videos, sounds and notes from Obsidian vaults, read-only |
 | Studio | View and compare 3D models, images, audio and video. Make models with Meshy, with the cost shown first |
 | Toolbox | Installed add-ons, where they are used, and switches for many of them |
 | Get more | Places to find add-ons, agents, models and game tools |
-| Settings | Projects, agents, roles, permissions, looks, labels, updates |
+| Search (Ctrl+K, every page) | Tasks, chats, notes by their words, and files by name, in every project and vault |
+| Settings | Projects, notifications, agents, roles, permissions, looks, labels, updates |
 
 Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama models. Only Claude Code and Codex may change files, each in a separate copy that a person looks through first.
 
@@ -30,12 +31,14 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - The Block N Jimbo vault is the shared hub, split by project. Agents get only the notes of the project they work on. The app's code stays in this repository, not in the vault.
 - Work in progress goes to a game's `playtest` branch. Builds from it are what everyone plays. A build that works goes to `main` as one pull request.
 - Every project linked to GitHub gets a `playtest` branch.
+- Rooms in the building can be switched off and arranged freely. The manager's office stays on, because questions from agents arrive there.
 - Playable builds are shared through a synced folder with a section per game.
 - The janitor only cleans up and organizes. It gets no other abilities.
 - Every page has light and dark mode and clear settings, and every feature has short steps in the Guide.
 - Files that agents or tools make are saved in the organized library, where other agents can find them.
 - A person chooses per agent what may be posted on GitHub: never, ask first, or by itself. Merging and the main branch stay with people.
 - This should become the place where nearly all of the studio's work happens, so agents need their full abilities here, within limits a person sets.
+- A change can go from builder to reviewer to tests by itself. Adding it to the project always waits for a person, and so do its tests unless the person chose otherwise for that task.
 - Nothing pays for usage by itself. Paid routes and credits need a person's yes each time.
 - Steam is for research. Steam, YouTube and TikTok pages are wanted later.
 
@@ -48,9 +51,12 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 ## Not tested yet
 
 - A full update from one installed version to the next through the button.
+- Gemini and Copilot looking at a picture you added, with a real account.
 - Making a brand new `playtest` branch from the app on the real GitHub.
 - Saving a build with the button on the page, and syncing it to a second computer.
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
+- The new notifications on Windows: showing one and pressing it.
+- Handing a change on between the real Claude and Codex. Only stand-ins were used so far.
 - Opening Godot from the app, and making a real Meshy model.
 
 ## What agents cannot do from the app yet
@@ -68,10 +74,13 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 
 ## Traps
 
+- A notification goes through `tell()` in `server.mjs` with a kind from `notices.mjs`. The page it opens must listen for `hashchange`, or a press does nothing when that page is already open.
+- A handoff (`flow.mjs`) moves on only when a check starts its answer with exactly "looks good" or "needs work". A report from an agent or a test run goes back with `passOn`, never as the person's words.
 - Claude Code runs a step without asking when a saved rule allows it. `abilities.mjs` adds its own ask rules on top and never loads a project's settings, because those can hold hooks.
 - Page scripts and styles must be separate files: the content policy blocks inline ones.
 - GitHub answers 415 if a build artifact is downloaded with the header that release files need.
 - Claude Code reports its limits only while it works.
 - Windows keeps an old modified date on a file while a program holds it open and writes to it, as Codex does with its sessions. Use the times inside the file.
 - Only one instance may use a data folder. `storage.mjs` takes over a leftover `instance.lock` only when its process is gone or its port refuses connections. A blocked connection (a firewall, a sandbox) does not count as closed.
+- A new room in the building needs an entry in `office.js` (drawing, seats, what replaces it when it is off) and in `ROOMS` in `setup.mjs`. A test fails when the two lists differ. Saved arrangements pick up new rooms by themselves.
 - Pull request 10 holds older work that conflicts with `main`. Do not merge it.
