@@ -17,6 +17,7 @@ function about(t){
   if(Flow.moving(t)&&!running[t.id]&&!['answered','waiting','queued'].includes(t.status))return at+' · '+Flow.says(t,names);
   if(t.status==='review'&&t.flow&&t.flow.state!=='off')return at+' · '+Flow.says(t,names);
   if(t.status==='answered'&&t.ask?.by)return at+' · Has the report, starts fixing next';
+  const last=t.autoAdds?.at(-1);if(last&&t.work?.state==='added'&&last.after===t.work.after)return at+' · Added automatically '+ago(last.at);
   if(t.status==='review'&&t.pull)return at+' · Repaired pull request '+t.pull.number+'. Look before it is sent';
   if(t.status==='review')return at+' · Changed '+t.work.files+(t.work.files===1?' file':' files')+' in its own copy. Your project is unchanged';
   if(t.status==='completed'&&Posts.open(t))return at+(t.pull?.do==='look'?' · Good to merge. Waits for your yes':' · Wants to post on GitHub');
@@ -104,7 +105,7 @@ const remove=t=>{if(confirm('Delete “'+t.title+'” and its answer?'))return a
 function open(id){opened=id;shown='';detail();if(!$('detail').open)$('detail').showModal();$('detail').scrollTop=0;}
 function detail(){
   const t=state.tasks.find(t=>t.id===opened);if(!opened)return;if(!t){$('detail').close();return;}
-  const checks=state.tasks.filter(c=>c.checkOf===t.id),step=stepOf(t),key=JSON.stringify([step?.id,t.flow,t.work,t.posts,t.changed,checks.map(c=>[c.status,c.answer]),t.status,t.answer,t.kept,t.log?.length,t.go,!!running[t.id]]);if(key===shown)return;shown=key;
+  const checks=state.tasks.filter(c=>c.checkOf===t.id),step=stepOf(t),key=JSON.stringify([step?.id,t.flow,t.work,projectOf(t)?.autoAdd,t.posts,t.changed,checks.map(c=>[c.status,c.answer]),t.status,t.answer,t.kept,t.log?.length,t.go,!!running[t.id]]);if(key===shown)return;shown=key;
   $('d-title').textContent=t.title;$('d-about').textContent=names[t.provider]+(t.model||t.ran?' ('+(t.model||[t.ran.model,t.ran.effort&&t.ran.effort+' effort'].filter(Boolean).join(', '))+')':'')+' · '+about(t);
   const box=$('d-body'),md=x=>Markdown(x,{embed:(b,w,a)=>b.append(a||w),link:(b,w,x)=>{if(/^https:/i.test(w)){const a=el('a','',x);a.href=w;a.target='_blank';a.rel='noopener noreferrer';b.append(a);}else b.append(x);}}),fold=(name,text)=>{const d=el('details');d.append(el('summary','',name),el('pre','plain',text));return d;};
   const openNow=[...box.querySelectorAll('details[open] summary')].map(s=>s.textContent);box.replaceChildren();

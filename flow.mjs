@@ -1,5 +1,6 @@
 // Hands a change on by itself: the agent that made it, then another agent that checks it, then the project's tests.
-// This file only decides what comes next. Adding a change to the project is never one of the steps: that stays with the person.
+// This file only decides what comes next. Adding a change to the project is never one of the steps: that stays with the person,
+// or with the switch they set for that project (addApproved in changes.mjs).
 import {ASK_RULES} from './asks.mjs';
 import {PERMISSIONS} from './controls.mjs';
 
