@@ -1,7 +1,7 @@
 {
 const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
-const runs={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Local model'},maker={claude:'Anthropic',codex:'OpenAI',gemini:'Google',copilot:'GitHub'},agentNow=id=>agents?.find(a=>a.provider===id&&(!a.model||a.model===$('agent').value.split('|').slice(1).join('|'))),canEdit=id=>!!agentNow(id)?.edit,names={...runs,cursor:'Cursor',grok:'Grok'},openWork=t=>['open','review'].includes(t.work?.state),OPEN=['running','cancelling','answered'];
+const runs={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',grok:'Grok',ollama:'Local model'},maker={claude:'Anthropic',codex:'OpenAI',gemini:'Google',copilot:'GitHub',grok:'SpaceXSI (Grok)'},agentNow=id=>agents?.find(a=>a.provider===id&&(!a.model||a.model===$('agent').value.split('|').slice(1).join('|'))),canEdit=id=>!!agentNow(id)?.edit,names={...runs,cursor:'Cursor'},openWork=t=>['open','review'].includes(t.work?.state),OPEN=['running','cancelling','answered'];
 let token='',state={projects:[],tasks:[],chats:[]},running={},asks=[],agents=null,limits=null,was='',opened='',shown='',many=6,failed=[],git=new Map();
 const say=t=>{$('notice').textContent=t||'';$('notice').hidden=!t;if(t)$('notice').scrollIntoView({block:'nearest'});};
 async function api(url,b){if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;const res=await fetch(url,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,...(b?{'Content-Type':'application/json'}:{})},body:b?JSON.stringify(b):undefined});if(res.status===403)token='';const d=await res.json();if(!res.ok)throw Error(d.error||'That did not work.');return d;}
@@ -122,7 +122,7 @@ function detail(){
 }
 function plans(){
   const back=t=>new Date(t).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'});
-  $('usage').querySelector('.cards').replaceChildren(...['claude','codex'].map(id=>{const i=limits?.[id]||{windows:[]},c=el('div','plan'+(i.out?' out':''));c.append(el('b','',names[id]+(i.off?' is switched off':i.out?' is out of usage':i.held?' is paused at your '+i.stopAt+'% stop point':'')));
+  $('usage').querySelector('.cards').replaceChildren(...['claude','codex',...(limits?.grok?['grok']:[])].map(id=>{const i=limits?.[id]||{windows:[]},c=el('div','plan'+(i.out?' out':''));c.append(el('b','',names[id]+(i.off?' is switched off':i.out?' is out of usage':i.held?' is paused at your '+i.stopAt+'% stop point':'')));
     for(const w of i.windows||[]){const past=w.resetsAt&&w.resetsAt<Date.now(),known=w.used!=null&&!past,l=el('div','limit'),k=el('div','track'),b=el('i');b.style.width=(known?Math.max(0,100-w.used):0)+'%';b.style.background=w.used>=90?'var(--red)':w.used>=70?'var(--accent)':'var(--green)';k.append(b);l.append(el('span','',w.label+(w.resetsAt&&!past?', resets '+back(w.resetsAt):'')),el('strong','',past?'Reset':known?Math.max(0,Math.round(100-w.used))+'% left':'Within the limit'));if(known)l.append(k);c.append(l);}
     if(i.message)c.append(el('p','note',i.message));return c;}));
 }

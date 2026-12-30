@@ -12,14 +12,15 @@ const EFFORTS=['low','medium','high','xhigh','max'];
 const KINDS={
   claude:{efforts:EFFORTS,stop:true,models:[['fable','Fable','For the hardest and longest work. Uses the most.'],['opus','Opus','For most coding and other work in many steps.'],['sonnet','Sonnet','For smaller, clear tasks. Uses less.'],['haiku','Haiku','For simple tasks. Fastest, and uses the least.']].map(([id,name,about])=>({id,name,about,efforts:EFFORTS}))},
   codex:{efforts:['low','medium','high','xhigh'],stop:true},
-  // These two name their models in their own programs, so a name can be typed.
+  // These name their models in their own programs, so a name can be typed.
   gemini:{efforts:EFFORTS,typed:true},
   copilot:{efforts:EFFORTS,typed:true,effortNeedsModel:true}, // Its automatic choice also picks the effort.
+  grok:{efforts:['low','medium','high','xhigh'],typed:true,stop:true},
   ollama:{reach:true} // It runs on this PC, so the person may open every file on it to these models.
 };
 // What each agent may do. Everything it is able to do is on until the person switches it off.
 // An agent missing from a list cannot be given that here, whatever is saved.
-const ALL=['claude','codex','gemini','copilot','ollama'],SAFE_EDIT=['claude','codex','gemini','copilot'],EDIT=[...SAFE_EDIT,'ollama'],CHECK=['claude','codex','copilot']; // Gemini reads a copy of the saved version, so it would not see the change it checks.
+const ALL=['claude','codex','gemini','copilot','grok','ollama'],SAFE_EDIT=['claude','codex','gemini','copilot','grok'],EDIT=[...SAFE_EDIT,'ollama'],CHECK=['claude','codex','copilot','grok']; // Gemini reads a copy of the saved version, so it would not see the change it checks.
 export const PERMISSIONS=Object.freeze({task:ALL,edit:EDIT,check:CHECK,notes:ALL,chat:ALL,secretary:ALL,designer:ALL,janitor:ALL});
 export const may=(agents,id,what,projectId=null)=>!!PERMISSIONS[what]?.includes(id)&&!agents?.[id]?.off&&!agents?.[id]?.deny?.includes(what)&&!(projectId&&agents?.[id]?.keepOut?.includes(projectId));
 // Agents that cannot change files have no change to post, and a local model gets no GitHub at all.

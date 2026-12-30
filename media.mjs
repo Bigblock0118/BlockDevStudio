@@ -10,6 +10,7 @@ import {Readable} from 'node:stream';
 import {reason} from './failures.mjs';
 import {codexWindows,outOfUsage} from './limits.mjs';
 import {killTree} from './processes.mjs';
+import {grokKey} from './reviewers.mjs';
 import {leave,talk} from './talk.mjs';
 
 const fail=(message,status=409)=>Object.assign(Error(message),{status});
@@ -84,7 +85,7 @@ export async function codexPicture(exe,{cwd,prompt,shape='square',clear=false,si
 // Version 2 can keep its files elsewhere in its own folder and, by its guide, show other tool names. That part is untried.
 const GROK_NAMES={GenerateImage:'image_gen',GenerateVideo:'image_to_video'};
 const grokFile=e=>e.rawOutput?.path||JSON.stringify([e.rawOutput??'',e.content??'']).match(/(?:[A-Za-z]:(?:\\\\|\/)|\/)[^"\n]*?\.(?:png|jpe?g|webp|mp4)\b/i)?.[0].replace(/\\\\/g,'\\');
-export const grokEnv=env=>({...without(env,k=>/^(XAI_API_KEY|GROK_CODE_XAI_API_KEY|GROK_XAI_API_BASE_URL|GROK_CONFIG|GROK_CONFIG_PATH)$/.test(k)),GROK_DISABLE_API_KEY_AUTH:'1'});
+export const grokEnv=env=>({...without(env,k=>grokKey(k)||/^GROK_CONFIG(?:_PATH)?$/.test(k)),GROK_DISABLE_API_KEY_AUTH:'1'});
 export const grokMediaArgs=(file,tools)=>['--prompt-file',file,'--verbatim','--output-format','streaming-json','--tools',tools.join(','),...tools.flatMap(t=>['--allow',t]),'--disallowed-tools','search_tool,use_tool','--deny','MCPTool','--max-turns','4','--no-subagents','--no-memory','--no-plan','--disable-web-search','--no-auto-update'];
 export async function grokMedia(exe,{cwd,kind,prompt,shape='wide',seconds=6,first=null,signal},{env=process.env,spawn=launch,stop=killTree,wait=25*60e3}={}){
   const video=kind==='video',tools=!video?['image_gen']:first?['image_to_video']:['image_gen','image_to_video'],want=video?'image_to_video':'image_gen',ask=path.join(cwd,'ask.txt'),ratio=SHAPES[shape].ratio;let start='';

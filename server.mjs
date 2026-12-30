@@ -24,6 +24,7 @@ import {codexConnectors,copilotConnectors,findSkills,projectConnectors} from './
 import {abilitiesFor,abilityRules,ASKED_FIRST} from './abilities.mjs';
 import {claim,forget,packed,paths,receive,shownPicture,sweep} from './files.mjs';
 import {holdsKey,levelOf,needsFiles,parsePosts,post,postRules,POSTS} from './posting.mjs';
+import {readGrokLimits} from './grok.mjs';
 import {readToolbox} from './toolbox.mjs';
 import {claudeSwitches,codexSwitches,flip} from './switches.mjs';
 import os from 'node:os';
@@ -123,7 +124,7 @@ const settings=()=>({start:state.settings?.start==='home'?'home':'building',toge
 function tell(notice){const s=settings();if(notice&&s.notify&&s.notices[notice.kind])desktop?.postMessage({type:'notice',...notice});}
 // A step in the middle of a handoff is not told: flowTell speaks when the handoff ends or needs you.
 const midway=task=>task.status==='review'&&moving(task)||task.status==='completed'&&state.tasks.some(t=>t.id===task.checkOf&&moving(t)&&t.flow.checkId===task.id);
-const tellTask=task=>midway(task)||tell(taskNotice(task,NAMES[task.provider]||'Your local model',openPosts(task)));
+const tellTask=task=>midway(task)||tell(taskNotice(task,nameFor(task.provider),openPosts(task)));
 const search=createSearch({skip:path.resolve(dataDir)});
 // ---- The person's settings for each agent.
 const control=id=>state.settings?.agents?.[id]||{};
@@ -139,8 +140,11 @@ const taskBar=t=>barred(t.provider,t.checkOf?'check':'task',t.projectId)||(t.edi
 const offText=id=>(NAMES[id]||'Your local models')+(id==='ollama'?' are':' is')+' switched off. Switch '+(id==='ollama'?'them':'it')+' on under Settings, Agents.';
 // Says why no new work may start, or nothing. Work that is already running is never cut off by this.
 async function holdBack(id){
-  const c=control(id);if(c.off)return offText(id);if(!c.stopAt)return '';
-  const w=held(id==='codex'?(await getLimits()).codex.windows:limits[id]?.windows||[],c.stopAt);
+  const c=control(id);if(c.off)return offText(id);
+  // Past its limit Grok can go on as paid use, so this looks each time and starts nothing once the limit is used up.
+  if(id==='grok'){const l=(await getLimits(30e3)).grok;if(l?.paid)return l.message+' BlockDevStudio only runs it on your own plan.';if(l?.out)return 'Grok is out of usage.'+(l.until?' It resets '+new Date(l.until).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'})+'.':'')+' Nothing was started, so nothing was charged.';}
+  if(!c.stopAt)return '';
+  const w=held(['codex','grok'].includes(id)?(await getLimits())[id]?.windows||[]:limits[id]?.windows||[],c.stopAt);
   return w?NAMES[id]+' reached the stop point you set: '+(w.used??100)+'% of its '+w.label+' limit is used, and you chose '+c.stopAt+'%.'+(w.resetsAt?' It resets '+new Date(w.resetsAt).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'})+'.':'')+' Change it under Settings, Agents.':'';
 }
 // ---- The studio vault and the shared test builds.
@@ -177,16 +181,16 @@ let meshy=null; // Makes 3D models. Set once the saved data is read.
 // ---- Pictures, sound and video. Set once the saved data is read.
 let makers=null;const comfy=createComfy(),flowFile=id=>path.join(dataDir,'workflows',id+'.json');
 const grokExe=()=>{const f=findProviderExecutable(providers.find(p=>p.id==='grok'));return nativeExecutable(f)?f:null;};
-const mediaOff=tool=>tool==='codex'?holdBack('codex'):control(tool).off?MAKERS[tool].name+' is switched off. Switch it on under Settings, Agents.':'';
+const mediaOff=tool=>['codex','grok'].includes(tool)?holdBack(tool):control(tool).off?MAKERS[tool].name+' is switched off. Switch it on under Settings, Agents.':'';
 async function mediaTools(){
   const codex=!!resolveCodexLaunch(),grok=!!grokExe(),[local,limit,off]=await Promise.all([comfy.state(),codex?getLimits().then(l=>l.codex,()=>null):null,codex?mediaOff('codex'):'']);
-  return {codex:{found:codex,off,windows:limit?.windows||[],out:!!limit?.out},grok:{found:grok,off:grok?mediaOff('grok'):''},comfy:{found:local.state==='ready',off:'',...local}};
+  return {codex:{found:codex,off,windows:limit?.windows||[],out:!!limit?.out},grok:{found:grok,off:grok?await mediaOff('grok'):''},comfy:{found:local.state==='ready',off:'',...local}};
 }
 async function keepMedia(job,type,from){
   const [root,project]=libraryPlace(job.to),m=MAKERS[job.tool],flow=job.recipe&&job.recipeName?', with '+job.recipeName:'';
   return saveToLibrary(root,project,{name:job.name+'.'+type,from,madeWith:m.made+flow,source:m.source+flow,license:m.license||job.license||'',about:'Asked for: '+job.prompt+(m.note?'\n\n'+m.note:'')});
 }
-const mediaTold=job=>{if(job.tool==='codex')limits.codex.checkedAt=null;tell(job.status==='done'?{kind:'finished',title:MAKERS[job.tool].name+' made '+job.name,question:'It is in the file library, waiting for your look.',to:'/studio#'+new URLSearchParams({from:'library/'+job.to,kind:job.kind,path:job.paths[0]}),seen:['/studio']}:{kind:'failed',title:MAKERS[job.tool].name+' could not make '+job.name,question:job.error||'',to:'/studio#'+new URLSearchParams({from:'library/'+job.to,kind:job.kind}),seen:['/studio']});};
+const mediaTold=job=>{if(limits[job.tool])limits[job.tool].checkedAt=null;tell(job.status==='done'?{kind:'finished',title:MAKERS[job.tool].name+' made '+job.name,question:'It is in the file library, waiting for your look.',to:'/studio#'+new URLSearchParams({from:'library/'+job.to,kind:job.kind,path:job.paths[0]}),seen:['/studio']}:{kind:'failed',title:MAKERS[job.tool].name+' could not make '+job.name,question:job.error||'',to:'/studio#'+new URLSearchParams({from:'library/'+job.to,kind:job.kind}),seen:['/studio']});};
 // Where the file library of a project is. "everyone" is the one that every shared project may use.
 function libraryPlace(id){
   const vault=hub();if(!vault)throw error('Make the studio vault first. The library is kept inside it.',409);if(id==='everyone')return [vault.path,null];
@@ -319,7 +323,7 @@ async function withCopy(task,fn){
 // Changes go into one project one after another, so two at once cannot mix.
 const merging=new Map();
 function inTurn(root,fn){const mine=(merging.get(root)||Promise.resolve()).catch(()=>{}).then(fn);merging.set(root,mine);return mine.finally(()=>{if(merging.get(root)===mine)merging.delete(root);});}
-const NAMES={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot'},nameFor=id=>NAMES[id]||'Your local model',reviewer=id=>['gemini','copilot'].includes(id);
+const NAMES={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',grok:'Grok'},nameFor=id=>NAMES[id]||'Your local model',reviewer=id=>['gemini','copilot','grok'].includes(id);
 const recordWork=(git,task)=>record(git,task.work,{who:nameFor(task.provider),title:task.title});
 // A copy left behind by a stopped task: keep it when it holds changes, tidy it away when it does not.
 async function settle(task){await withCopy(task,async git=>{await recordWork(git,task);if(!task.work.files)await closeWork(git,task,'none');});await save();}
@@ -365,7 +369,7 @@ function codexCrew(task,item){
   }
 }
 const limits={codex:{windows:[],checkedAt:null,message:''},claude:{windows:[],checkedAt:null,message:'Shown after the first Claude task you run here.'}};
-let codexCheck=null;
+let codexCheck=null,grokCheck=null;
 function noteClaudeLimit(info){
   const w=claudeWindow(info);if(!w)return;
   limits.claude={windows:[...limits.claude.windows.filter(x=>x.id!==w.id),w],checkedAt:now(),message:''};
@@ -421,11 +425,14 @@ async function takeMade(m){
 }
 const oneOf=(v,list)=>{if(!list.includes(v))throw error('Unknown choice');return v;};
 const looksNow=key=>[...LOOKS[key],...(state.look?.own?.[key]||[]).map(d=>d.id)];
-async function getLimits(){
+async function getLimits(fresh=5*60e3){
+  const grok=findProviderExecutable(providers.find(p=>p.id==='grok'));if(!nativeExecutable(grok))delete limits.grok;
+  else if(!limits.grok?.checkedAt||Date.now()-Date.parse(limits.grok.checkedAt)>fresh)grokCheck||=readGrokLimits(grok).then(r=>{limits.grok={...r,checkedAt:now()};grokCheck=null;});
   if(!limits.codex.checkedAt||Date.now()-Date.parse(limits.codex.checkedAt)>5*60e3){
     codexCheck||=readCodexLimits().then(windows=>({windows,message:windows.length?'':'Codex reported no limits for this account.'}),e=>({windows:[],message:e.message})).then(r=>{limits.codex={...r,checkedAt:now()};codexCheck=null;});
     await codexCheck;
   }
+  await grokCheck;
   return Object.fromEntries(Object.entries(limits).map(([id,l])=>[id,{...l,...outOfUsage(l.windows),off:!!control(id).off,stopAt:control(id).stopAt||null,held:!!held(l.windows,control(id).stopAt)}]));
 }
 // What a checker is asked: the wish, and the change as it is now.
@@ -440,7 +447,7 @@ async function startTask(task){
   const from=task.status,go=task.go;if(!['queued','answered','failed'].includes(from))throw error('This task cannot run now',409);
   const resume=!!(task.reply&&task.session&&task.ask); // Carries on the same conversation with the person's answer.
   const project=state.projects.find(p=>p.id===task.projectId),folder=project?.path;
-  if(!['codex','claude','gemini','copilot','ollama'].includes(task.provider)) throw error('This provider is not enabled yet');
+  if(!['codex','claude','gemini','copilot','grok','ollama'].includes(task.provider)) throw error('This provider is not enabled yet');
   let exe=null;
   if(task.provider==='codex'){
     if(!project)throw error('Choose a repository for Codex.');
@@ -576,6 +583,14 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
       progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u),crew:(id,change)=>setCrew(task,id,change),limit:noteClaudeLimit
     });
+  } else if(task.provider==='grok'){
+    // Every run goes through the live questions, also one that only reads, since Grok has no read-only mode that holds by itself.
+    const of=task.checkOf&&state.tasks.find(t=>t.id===task.checkOf),hooks=!chat||files?await projectHooks('grok',(task.work||task.spare||of?.work)?.dir||cwd,cwd):[];
+    if(hooks.length)throw Error('Grok cannot work in this project, because its hooks could run without asking you: '+hooks.join(', ')+'. Use Claude or Codex here, or remove the hooks from the project.');
+    const words=chat?extra+prompt:resume?reply:extra+notes+task.prompt;
+    await runLive('grok',exe,cwd,chat?words:edit?EDIT_RULES+'\n\n'+(resume?'':ASK_RULES+'\n\n')+words:(resume?'':RULES+ASK_RULES+'\n\n')+words,controller.signal,{...live,edit,files:!chat||files,kit:path.join(dataDir,'grok'),roots:edit?added?.dir?[added.dir]:[]:dirs,
+      ...(chat?{approve:async()=>({ok:false})}:{}), // A chat has no card to ask on, so what needs a yes is refused there.
+      answer:m=>{task.answer=plainPaths(m,cwd).slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),crew:(id,change)=>setCrew(task,id,change)});
   } else if(able&&reviewer(task.provider)&&await canAsk(task,cwd,edit,controller.signal)){
     // Gemini has no tool that lists files, so it gets the names here too.
     const words=resume?reply:(task.provider==='gemini'?await copyFiles(cwd):'')+extra+notes+task.prompt;
@@ -628,10 +643,10 @@ async function executeTask(task,project,exe,controller,resume){
       await save();cwd=workDir(task);
     }
     if(task.checkOf){const of=state.tasks.find(t=>t.id===task.checkOf);if(!of?.work)throw Error('That change is gone.');cwd=workDir(of);}
-    // Gemini gets a throwaway copy, so your project is safe even if it writes a file.
-    if(task.provider==='gemini'&&!task.edit){
+    // Gemini and Grok get a throwaway copy, so your project is safe even if they write a file. A check needs the change itself.
+    if(['gemini','grok'].includes(task.provider)&&!task.edit&&!task.checkOf){
       const git=await copyGit();await dropSpare(git,task);task.spare=await openCopy(git,project.path,path.join(dataDir,'work'),task.id);await save();
-      append(task,'Gemini reads a temporary copy of your last saved version.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
+      append(task,nameFor(task.provider)+' reads a temporary copy of your last saved version.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
     }
     const rules=project&&!task.checkOf&&!resume?postRules(Object.fromEntries([[task.provider,{posts:Object.fromEntries(Object.keys(POSTS).map(k=>[k,postLevel(task,k)]))}]]),task.provider,{edit:!!task.edit}):'',online=rules&&await buildSetup(project).then(()=>true,()=>false);
     if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:(online?rules+'\n\n':'')+(shared?.text||''),dirs:shared?.dirs||[]});
@@ -653,7 +668,7 @@ async function executeTask(task,project,exe,controller,resume){
       else{append(task,task.work.files+(task.work.files===1?' file':' files')+' changed in the copy. Your project is unchanged.\n');if(ended==='completed')ended='review';}
     }catch(e){append(task,'The changes could not be read: '+e.message+'\n');if(ended==='completed')ended='failed';}
     if(['completed','review'].includes(ended)&&!task.checkOf)await readPosts(task).catch(e=>append(task,'The request to post could not be handled: '+e.message+'\n'));
-    task.status=ended;task.finishedAt=ended==='waiting'?null:now();running.delete(task.id);if(task.provider==='codex')limits.codex.checkedAt=null; // Usage changed: ask again.
+    task.status=ended;task.finishedAt=ended==='waiting'?null:now();running.delete(task.id);if(limits[task.provider]&&['codex','grok'].includes(task.provider))limits[task.provider].checkedAt=null; // Usage changed: ask again.
     showBusy();
     tellTask(task);
     await save().catch(e=>console.error('Failed to save task',e));await stepEnded(task).catch(e=>console.error('Handoff failed:',e.message));void startWaiting();}
@@ -790,7 +805,7 @@ async function startChat(chat){
       const {text,cards,dropped}=parseSteps(chat.role,chat.answer,state,place);
       say(chat,'agent',text||(cards.length?'Here is what I suggest.':'I have nothing to add.'),{...(cards.length?{cards}:{}),...(dropped?{dropped}:{})});chat.status='idle';
     }catch(e){chat.status=controller.signal.aborted?'idle':'failed';chat.error=controller.signal.aborted?'':e.message;if(controller.signal.aborted)say(chat,'note','You stopped this reply.');}
-    finally{if(chat.provider==='gemini')await rm(geminiFiles(chat),{recursive:true,force:true}).catch(()=>{});running.delete(chat.id);chat.log=chat.answer='';if(chat.provider==='codex')limits.codex.checkedAt=null;showBusy();if(!controller.signal.aborted)tell(chatNotice(chat,NAMES[chat.provider]||'Your local model'));await save().catch(e=>console.error('Failed to save chat',e));void startWaiting();}
+    finally{if(chat.provider==='gemini')await rm(geminiFiles(chat),{recursive:true,force:true}).catch(()=>{});running.delete(chat.id);chat.log=chat.answer='';if(limits[chat.provider]&&['codex','grok'].includes(chat.provider))limits[chat.provider].checkedAt=null;showBusy();if(!controller.signal.aborted)tell(chatNotice(chat,nameFor(chat.provider)));await save().catch(e=>console.error('Failed to save chat',e));void startWaiting();}
   })();
 }
 async function sendChat(chat){chat.status='queued';await startChat(chat);if(!running.has(chat.id))await save();}
@@ -1039,10 +1054,10 @@ const server=http.createServer(async(req,res)=>{
       if(req.method==='POST'&&vaultRoute[2]==='remove'){if(state.hub===v.id)delete state.hub;state.vaults=state.vaults.filter(x=>x!==v);await save();return json(res,200,{ok:true});} // The folder stays.
     }
     if(req.method==='GET'&&['/api/chat-agents','/api/task-agents'].includes(route)){
-      const models=await getModels().catch(()=>[]),offered=await choices(),handy=new Map(await Promise.all(models.map(async m=>[m.name,await canUseTools(m.name)])));return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(route==='/api/task-agents'&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.name+' (on this PC)'}))].filter(a=>route==='/api/task-agents'?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,...(a.provider==='ollama'?{tools:handy.get(a.model),reach:control('ollama').reach||'project'}:{}),edit:allowed(a.provider,'edit')&&(a.provider!=='ollama'||handy.get(a.model)),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))}));
+      const models=await getModels().catch(()=>[]),offered=await choices(),handy=new Map(await Promise.all(models.map(async m=>[m.name,await canUseTools(m.name)])));return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot','grok'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(route==='/api/task-agents'&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.name+' (on this PC)'}))].filter(a=>route==='/api/task-agents'?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,...(a.provider==='ollama'?{tools:handy.get(a.model),reach:control('ollama').reach||'project'}:{}),edit:allowed(a.provider,'edit')&&(a.provider!=='ollama'||handy.get(a.model)),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))}));
     }
     if(req.method==='POST'&&route==='/api/chats'){
-      const b=await body(req),role=oneOf(b.role,ROLES),provider=oneOf(b.provider,['claude','codex','gemini','copilot','ollama']),text=textField(b.text,24000);let place=null;
+      const b=await body(req),role=oneOf(b.role,ROLES),provider=oneOf(b.provider,['claude','codex','gemini','copilot','grok','ollama']),text=textField(b.text,24000);let place=null;
       if(b.place?.vault){if(!state.vaults?.some(v=>v.id===b.place.vault))throw error('Vault not found',404);place={vault:b.place.vault};}else if(b.place?.project){if(!state.projects.some(p=>p.id===b.place.project))throw error('Project not found',404);place={project:b.place.project};}
       if(['secretary','designer'].includes(role))place=null;const bar=barred(provider,role,place?.project);if(bar)throw error(bar,403);if(place&&provider==='gemini')throw error(GEMINI_PLACE);
       const chat={id:randomUUID(),role,title:text.replace(/\s+/g,' ').slice(0,60),provider,model:provider==='ollama'?textField(b.model,200):null,place,session:null,status:'idle',error:'',createdAt:now(),messages:[]};
@@ -1137,7 +1152,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='POST'&&route==='/api/files'){let name='';try{name=decodeURIComponent(String(req.headers['x-file-name']||''));}catch{}return json(res,201,await receive(filesDir,req,name));}
     if(req.method==='POST'&&route==='/api/tasks'){
-      const b=await body(req);if(!['codex','claude','gemini','copilot','ollama'].includes(b.provider))throw error('Provider is not enabled.');
+      const b=await body(req);if(!['codex','claude','gemini','copilot','grok','ollama'].includes(b.provider))throw error('Provider is not enabled.');
       if(b.provider!=='ollama'&&!state.projects.some(p=>p.id===b.projectId))throw error('Select a project.');
       const task={id:randomUUID(),title:textField(b.title,120),prompt:textField(b.prompt,24000),projectId:b.projectId||null,provider:b.provider,model:b.provider==='ollama'?textField(b.model,200):null,status:'queued',createdAt:now(),log:'',answer:'',...(b.edit===true?{edit:true}:{})};
       if(b.use&&b.provider!=='ollama'){const {model='',effort=''}=b.use,own=pickUse((await choices())[b.provider],{model:model||control(b.provider).model,effort});if(!model)delete own.model;if(own.model||own.effort)task.use=own;}

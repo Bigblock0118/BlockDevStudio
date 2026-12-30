@@ -27,7 +27,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Search (Ctrl+K, every page) | Tasks, chats, notes by their words, and files by name, in every project and vault |
 | Settings | Projects, notifications, agents, roles, permissions, looks, labels, updates |
 
-Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama models. All may change files, each in a separate copy that a person looks through first. Local models with tool support can instead be given every file on the PC, a switch in Settings, Agents, that is off at first. They then change real files at once, and the task can put those back.
+Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which includes Cursor's agent) and local Ollama models. All may change files, each in a separate copy that a person looks through first. Local models with tool support can instead be given every file on the PC, a switch in Settings, Agents, that is off at first. They then change real files at once, and the task can put those back.
 
 ## Decisions that hold
 
@@ -66,6 +66,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Saving a build with the button on the page, and syncing it to a second computer.
 - Gemini changing files and running commands. Its program could not be installed where this was built, so that part follows its documentation and is tested with a stand-in only.
 - Copilot and Codex asking for a yes, with a real account or on Windows. The real programs were tried on Linux with a stand-in model.
+- Grok Build with a real account or on Windows, above all signed in through Cursor. It may then run through its background service, which this app has not met yet: whether that takes the hook, its step names, a refused step, web search and `grok usage --json`. The real program was tried on Linux with a stand-in model, but in the older version 1.0.122. The PC has the newer 2.0, which could not be installed there.
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
 - File reviews with real art in a real Godot project, and reviews synced between two computers. If two people review the same file at once, the sync tool keeps both notes and the app reads only the first.
 - **Fix this error** on the Run and test page with a real agent. Play, tests, a found error and an export work with Godot 4.8 on Windows.
@@ -87,12 +88,13 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Codex: ask before each web search. It can ask once at the start.
 - Copilot: search the web. It can open a page.
 - Gemini: use the web or subagents in a task that only reads, and check another agent's change.
+- Grok: ask before each web search. It can ask once at the start.
+- Grok: a choice for add-ons.
 - Local models: plugins and connectors. They get skills only.
 - Any agent in the chat room: add-ons.
 
 ## Next
 
-1. Tasks for Grok Build, which includes Cursor's agent.
 2. Handoffs from a co-developer in the building.
 
 ## Traps
@@ -108,6 +110,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Claude Code runs a step without asking when a saved rule allows it. `abilities.mjs` adds its own ask rules on top and never loads a project's settings, because those can hold hooks.
 - Copilot runs a step without asking when a hook in the project's `.github/hooks` or an approval saved in `~/.copilot/permissions-config.json` allows it, and an approval for a repository also counts in its worktrees. Its setting `disableAllHooks` did not stop hooks (version 1.0.129). `saved.mjs` looks for both, and `acp.mjs` stops Copilot when a command ran without a question.
 - Copilot ends its turn when a step is refused. `acp.mjs` tells it why and lets it go on.
+- Grok Build reads anywhere and runs simple commands without asking. `grok.mjs` gives it a hook that answers "ask" to every step, sent as `_meta.pluginDirs`, so a version that cannot take it refuses to start. A plugin folder that does not exist is ignored without a word, so `acp.mjs` also stops Grok when a step was done without a question. Models of other companies can be billed on top of the plan, so only Grok's own are used. Its `--tools` flag does nothing in this mode. It reads `~` in a path as the home folder.
 - A saved allow rule in `~/.codex/rules` lets a Codex command leave the sandbox without asking. The app-server has no switch for that.
 - A folder Codex is told not to trust loses its `.codex` rules, and its `AGENTS.md` too, so the task tells Codex to read that file.
 - Page scripts and styles must be separate files: the content policy blocks inline ones.
