@@ -12,7 +12,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 
 | Page | What it does |
 | --- | --- |
-| Home | Give an agent a task, answer its questions, look through its changes, see usage left |
+| Home | Give an agent a task, have its change checked, fixed and tested by itself, answer its questions, look through its changes, see usage left |
 | Building | Everyone at work, as pixel characters in rooms per project. Includes Claude Code, Codex and Copilot running outside the app |
 | Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
 | Test builds | Builds from the shared `playtest` branch: checks, play, save to a synced folder, one pull request when a build works |
@@ -36,6 +36,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Files that agents or tools make are saved in the organized library, where other agents can find them.
 - A person chooses per agent what may be posted on GitHub: never, ask first, or by itself. Merging and the main branch stay with people.
 - This should become the place where nearly all of the studio's work happens, so agents need their full abilities here, within limits a person sets.
+- A change can go from builder to reviewer to tests by itself. Adding it to the project always waits for a person, and so do its tests unless the person chose otherwise for that task.
 - Nothing pays for usage by itself. Paid routes and credits need a person's yes each time.
 - Steam is for research. Steam, YouTube and TikTok pages are wanted later.
 
@@ -52,6 +53,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Making a brand new `playtest` branch from the app on the real GitHub.
 - Saving a build with the button on the page, and syncing it to a second computer.
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
+- Handing a change on between the real Claude and Codex. Only stand-ins were used so far.
 - Opening Godot from the app, and making a real Meshy model.
 
 ## What agents cannot do from the app yet
@@ -69,6 +71,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 
 ## Traps
 
+- A handoff (`flow.mjs`) moves on only when a check starts its answer with exactly "looks good" or "needs work". A report from an agent or a test run goes back with `passOn`, never as the person's words.
 - Claude Code runs a step without asking when a saved rule allows it. `abilities.mjs` adds its own ask rules on top and never loads a project's settings, because those can hold hooks.
 - Page scripts and styles must be separate files: the content policy blocks inline ones.
 - GitHub answers 415 if a build artifact is downloaded with the header that release files need.
