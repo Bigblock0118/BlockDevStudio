@@ -6,7 +6,7 @@ import path from 'node:path';
 // Codex and Copilot write on this computer. Files are only read. What leaves this module is the program,
 // folder, branch, time and kind of step, and the name of a file it opens. Never words or commands.
 const MIN=60e3,TAIL=256*1024,HEAD=64*1024,MOST=20,ID=/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
-export const WORKING=10*MIN,IDLE=60*MIN; // Quiet this long: no longer counted as working, and no longer shown.
+export const WORKING=10*MIN,IDLE=60*MIN,DONE=15*MIN; // Quiet this long: no longer counted as working, and no longer shown.
 const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const base=p=>typeof p==='string'?p.split(/[\\/]/).pop().slice(0,80):'';
 const PR=/\bgit\s+push\b|\bgh\s+pr\s+create\b/;
@@ -147,7 +147,8 @@ export async function projectFor(cwd,projects){
   const repo=await repoOf(cwd);
   if(repo)for(const p of projects){const r=await repoOf(p.path);if(r&&(r.git===repo.git||r.remote&&r.remote===repo.remote))return {id:p.id,copy:true};}
   // Last, a folder named after the project, such as a worktree of "My Game vault".
-  const names=cwd.split(/[\\/]/).map(s=>s.toLowerCase()),named=projects.filter(p=>p.name?.length>3&&names.some(n=>n===p.name.toLowerCase()||n.startsWith(p.name.toLowerCase()+' '))).sort((a,b)=>b.name.length-a.name.length)[0];
+  // Programs keep their own data under AppData, so a name in there says nothing.
+  if(/[\\/]AppData[\\/]/i.test(cwd))return null;const names=cwd.split(/[\\/]/).map(s=>s.toLowerCase()),named=projects.filter(p=>p.name?.length>3&&names.some(n=>n===p.name.toLowerCase()||n.startsWith(p.name.toLowerCase()+' '))).sort((a,b)=>b.name.length-a.name.length)[0];
   return named?{id:named.id,copy:true}:null;
 }
 
@@ -163,6 +164,7 @@ export async function outsideAgents({home=os.homedir(),projects=[],skip=()=>fals
   for(const {f,h,r,cwd} of mains){
     if(f.provider==='copilot'&&r.step.kind==='end'&&now-f.at<20e3)r.step={kind:'think'}; // It ends several turns within one task.
     const quiet=now-f.at>WORKING,status=r.step.kind==='ask'?'waiting':r.step.kind==='end'?'idle':quiet?'quiet':'running',place=await projectFor(cwd,projects),crew=[];
+    if(status==='idle'&&now-f.at>DONE)continue; // Finished a while ago: it left the building.
     if(status==='running'){
       for(const k of f.provider==='claude'?(await helpers(f,now-2*MIN)).map(k=>({f:k,name:'Subagent'})):kids.filter(k=>k.h.parent===f.id&&now-k.f.at<2*MIN).slice(0,6).map(k=>({f:k.f,name:k.h.name||'Subagent'}))){
         const s=(await read(k.f)).step;if(s)crew.push({id:k.f.id,name:k.name,kind:s.kind==='end'||s.kind==='ask'?'talk':s.kind,detail:s.detail||'',state:s.kind==='end'?'reporting':'working'});
