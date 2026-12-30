@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, and `README.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: December 30, 2026, for version 0.8.0._
+_Last updated: December 30, 2026, for version 0.9.0._
 
 ## What it is
 
@@ -14,9 +14,9 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | --- | --- |
 | Home | Give an agent a task, have its change checked, fixed and tested by itself, answer its questions, look through its changes, see usage left |
 | Board | Cards for you, your team and your agents, who is online, and a warning when work overlaps. Shared through the studio vault |
-| Building | Everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Every other page opens on top of it in tabs, from its room or from the shelf of tools above the building, which also opens programs on this computer. The Research room has a screen each for Steam, YouTube and TikTok. Includes Claude Code, Codex, Copilot, Gemini, Grok Build and Cursor running outside the app |
+| Building | A place to give an agent a task, and everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Every other page opens on top of it in tabs, from its room or from the shelf of tools above the building, which also opens programs on this computer. The Research room has a screen each for Steam, YouTube and TikTok. Includes Claude Code, Codex, Copilot, Gemini, Grok Build and Cursor running outside the app |
 | Team | An employment chart of the agents: who reports to whom, what work and which projects each is for. A supervisor splits goals into jobs, hands them out, sets the order and time, follows up, and advises who should do what with the least paid usage. A switch lets posted tasks and plans start by themselves, and agents ask each other. Rules say when local models may use this PC |
-| Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
+| Chat | One window for every agent: agents, their projects and conversations on the left, the conversation in the center, threads and files on the right. Give work, go on with finished work, allow steps, answer questions and look through changes there. Also plain chats, plus a secretary that passes your prompts and answers on to agents, and a janitor |
 | Run and test | Play a Godot project from this computer, run its own tests or some of them, export it, and hand an error to an agent |
 | Test builds | Builds from the shared `playtest` branch: checks, a playtest report per person, save to a synced folder, take an update out or go back to an earlier build, one pull request when a build works |
 | Pull requests | Open pull requests per project with their state. Claude, Codex, Copilot or Grok repairs conflicts and failed checks, looks a pull request over and merges it, on a press or by itself |
@@ -44,7 +44,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Local models that start by themselves follow the person's rules for this PC. One the person starts runs at once.
 - Only board cards that nobody else wrote on reach the supervisor by themselves, because text from others could steer an agent.
 - The building is the main hub: the desktop app starts there once there is a project (a setting can change that), and most tools and resources are reachable without leaving it.
-- Rooms in the building can be switched off and arranged freely. The manager's office stays on, because questions from agents arrive there.
+- Rooms in the building can be switched off and arranged freely. Pairs of rooms can stand anywhere, and the building spreads out by itself until someone arranges it: Block did not want the shared rooms as a tower in the center. The manager's office stays on, because questions from agents arrive there.
 - Playable builds are shared through a synced folder with a section per game.
 - The janitor only cleans up and organizes. It gets no other abilities.
 - The task board and online status are plain files in the studio vault, so they are free to share. Each computer writes only its own file, so two people never cause a sync conflict. A project that is not shared keeps its board on this computer.
@@ -67,6 +67,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Not tested yet
 
+- The Chat page with real agents, above all going on with a finished task in the same session, and on Windows. Only a stand-in for Claude was used.
+- The secretary passing work on with a real model. Only a stand-in was used, so how well a small local model fills in the steps is not known.
 - Repairing and merging pull requests on the real GitHub with a real agent. Only reading the list was tried there. Conflicts, repairs and merges were tried with real Git and a stand-in for GitHub and the agent.
 - Ollama on a real second computer, its firewall steps, and downloading a model onto it. Only a stand-in was used, on one computer.
 - A full update from one installed version to the next through the button.
@@ -106,7 +108,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Goose can rewrite a whole file for a small change, which changed its line ends from CRLF to LF on Windows. The change shows in the review.
 - Local models: plugins and connectors. They get skills only.
 - Goose, OpenCode, Qwen Code and Aider: chat, check another agent's change, use add-ons or subagents, or post on GitHub. Goose has no web access here, and Aider runs no commands.
-- Any agent in the chat room: add-ons.
+- Any agent: take a message while it is working on a task. Agents in their own windows are not on the Chat page.
+- Any agent in a plain chat: add-ons.
 
 ## Next
 
@@ -114,6 +117,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Traps
 
+- On the Chat page a finished task goes on through `/api/tasks/:id/say`, which uses the same start as a click. `follow` in `server.mjs` puts everything back when that start is refused. What is shown, and in which order, is decided in `public/stream.js`, which has no page code and is tested by itself.
 - Codex loads its skills, plugins and connectors in every task unless it is told not to, also in read-only ones. `codexAbilityArgs` switches them off one by one, because turning off plugins leaves the skills on.
 - Copilot names a connector only in the first message about a step. Its own settings can hold a connector the project brought along, so `acp.mjs` lists the allowed ones by name.
 - A website tool is a native view above the page, so nothing on the page can cover it. The Tools page hides it while a dialog is open, and `desktop/tools.mjs` shows it only while the window is at `/tools`. It cannot open inside a frame or a panel.
@@ -155,7 +159,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - A new page needs a name in `NAMES` in `public/panel.js`, or its links leave the building; a test compares it with the menu. Use `goTo(address)` from `nav.js` instead of `location.href`, listen for `hashchange` when the address can name something, and for `panelshow` when the page picks up something left for it (it stays loaded behind the building).
 - The page width is `--page` in `theme.css`, never a fixed number; a test checks it. Each page's widescreen rules stand at the end of its own CSS file, in `@media(min-width:1700px)`. Windows scaling counts: a 2560 pixel screen at 150% is 1707 wide.
 - Pages may be framed only by the app itself (`frame-ancestors 'self'`). Everything else stays `'none'`.
-- A new room in the building needs an entry in `office.js` (drawing, seats, what replaces it when it is off) and in `ROOMS` in `setup.mjs`. A test fails when the two lists differ. Saved arrangements pick up new rooms by themselves.
+- A new room in the building needs an entry in `office.js` (drawing, seats, what replaces it when it is off) and in `ROOMS` in `setup.mjs`. A test fails when the two lists differ. Saved arrangements pick up new rooms by themselves. The arrangement is `look.rooms.cols` (columns, floors, rooms; `room@project` for a project's room). `rows` in `look.rooms` and in a project are from before and are only read.
 - A pull request's `mergeable_state` is `clean` only when GitHub's own rules are met. An owner's sign-in can merge past those rules through the API, so `pulls.mjs` refuses every other state.
 - GitHub works out `mergeable` a moment after a change and says null until then.
 - Pull request 10 holds older work that conflicts with `main`. Do not merge it.

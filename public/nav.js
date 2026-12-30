@@ -1,6 +1,6 @@
 // The same menu on every page, with the light and dark switch.
 {
-const bar=document.querySelector('.top-nav'),pages=[['/','BlockDevStudio'],['/live','Building'],['/team','Team'],['/board','Board'],['/chats','Chat room'],['/godot','Run and test'],['/builds','Test builds'],['/pulls','Pull requests'],['/vault','Vaults'],['/studio','Studio'],['/research','Research'],['/tools','Toolbox'],['/settings','Settings'],['/guide','Guide']],here=location.pathname==='/setup'?'/settings':location.pathname,group=[['/tools','Game tools'],['/toolbox','Add-ons'],['/more','Get more']],within=group.some(g=>g[0]===here),root=document.documentElement;
+const bar=document.querySelector('.top-nav'),pages=[['/','BlockDevStudio'],['/live','Building'],['/chats','Chat'],['/team','Team'],['/board','Board'],['/godot','Run and test'],['/builds','Test builds'],['/pulls','Pull requests'],['/vault','Vaults'],['/studio','Studio'],['/research','Research'],['/tools','Toolbox'],['/settings','Settings'],['/guide','Guide']],here=location.pathname==='/setup'?'/settings':location.pathname,group=[['/tools','Game tools'],['/toolbox','Add-ons'],['/more','Get more']],within=group.some(g=>g[0]===here),root=document.documentElement;
 // Opened on top of the building? Then the menu is hidden, and links to other pages go to the panel around this one.
 const host=(()=>{try{return parent!==window&&parent.Panel?parent:null;}catch{return null;}})();
 window.goTo=to=>{if(!host||!host.Panel.open(new URL(to,location.href).href))location.href=to;};
@@ -9,7 +9,7 @@ if(host){
   addEventListener('click',e=>{const a=e.target.closest?.('a[href]');if(!a||e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||a.target||a.hasAttribute('download')||a.origin!==location.origin||a.pathname===location.pathname)return;if(host.Panel.open(a.href))e.preventDefault();});
   addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!document.querySelector('dialog[open]')&&!e.target.closest?.('input,textarea,select'))host.Panel.close();});
 }
-const helps={'/':'start-task','/board':'board','/team':'team','/live':'hub','/chats':'chat','/godot':'run-game','/builds':'builds','/pulls':'pull-requests','/vault':'vaults','/studio':'studio','/research':'research','/tools':'use-tools','/toolbox':'add-ons','/more':'find-more'};
+const helps={'/':'start-task','/board':'board','/team':'team','/live':'hub','/chats':'one-chat','/godot':'run-game','/builds':'builds','/pulls':'pull-requests','/vault':'vaults','/studio':'studio','/research':'research','/tools':'use-tools','/toolbox':'add-ons','/more':'find-more'};
 const isDark=()=>root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;
 // Shows a theme at once and saves it. Settings uses this too.
 window.setTheme=async theme=>{

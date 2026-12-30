@@ -56,7 +56,7 @@ import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,list as changedFiles,ope
 import {createDispatch} from './dispatch.mjs';
 import {createGpu,unload} from './gpu.mjs';
 import {colleagueReply,colleagueRules,dropPosition,JOBS,onThisPc,setPosition,setRules,suggestTeam,teamFacts} from './team.mjs';
-import {canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
+import {agentFacts,canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
 import {canInstall,codeMap,agentStates,findProjects,LOOKS,openTerminal,setCharacter,setLabel,setRooms} from './setup.mjs';
 import {findConnectors,freeSpace,marketPlugins,pulling,startPull,stopPull} from './finds.mjs';
 import {acquireLock,releaseLock,replaceFile} from './storage.mjs';
@@ -126,7 +126,7 @@ const running=new Map(),newRun=(id,more)=>({id,copy:null,activity:{kind:'think',
 const full=()=>[...running.values()].filter(r=>!r.paused).length>=settings().together,inUse=id=>[...running.values()].some(r=>r.copy===id);
 const later=message=>Object.assign(error(message,409),{later:true}); // Not now, but it can start when another agent is done.
 const showBusy=()=>desktop?.postMessage({type:'busy',busy:running.size>0});
-const settings=()=>({start:state.settings?.start==='home'?'home':'building',together:Number.isInteger(state.settings?.together)?Math.min(6,Math.max(1,state.settings.together)):3,theme:['light','dark'].includes(state.settings?.theme)?state.settings.theme:'system',notify:state.settings?.notify!==false,notices:noticesOn(state.settings?.notices),next:state.settings?.next!==false,outside:state.settings?.outside!==false,around:state.settings?.around!==false,approved:state.settings?.approved!==false});
+const settings=()=>({start:state.settings?.start==='home'?'home':'building',together:Number.isInteger(state.settings?.together)?Math.min(6,Math.max(1,state.settings.together)):3,theme:['light','dark'].includes(state.settings?.theme)?state.settings.theme:'system',notify:state.settings?.notify!==false,notices:noticesOn(state.settings?.notices),next:state.settings?.next!==false,outside:state.settings?.outside!==false,around:state.settings?.around!==false,approved:state.settings?.approved!==false,passOn:state.settings?.passOn===true});
 function tell(notice){const s=settings();if(notice&&s.notify&&s.notices[notice.kind])desktop?.postMessage({type:'notice',...notice});}
 // A step in the middle of a handoff is not told: flowTell speaks when the handoff ends or needs you.
 const midway=task=>task.status==='review'&&moving(task)||task.status==='completed'&&state.tasks.some(t=>t.id===task.checkOf&&moving(t)&&t.flow.checkId===task.id);
@@ -339,7 +339,7 @@ const merging=new Map();
 function inTurn(root,fn){const mine=(merging.get(root)||Promise.resolve()).catch(()=>{}).then(fn);merging.set(root,mine);return mine.finally(()=>{if(merging.get(root)===mine)merging.delete(root);});}
 const choices=()=>offers(undefined,localModels);
 const NAMES={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',grok:'Grok',...LOCALS},nameFor=id=>NAMES[id]||'Your local model',reviewer=id=>['gemini','copilot','grok'].includes(id);
-const recordWork=(git,task)=>record(git,task.work,{who:nameFor(task.provider),title:task.title});
+async function recordWork(git,task){const w=task.work;await record(git,w,{who:nameFor(task.provider),title:task.title});w.names=w.files?(await changedFiles(git,w).catch(()=>[])).slice(0,60).map(f=>f.path):[];}
 // A copy left behind by a stopped task: keep it when it holds changes, tidy it away when it does not.
 async function settle(task){await withCopy(task,async git=>{await recordWork(git,task);if(!task.work.files)await closeWork(git,task,'none');});await save();}
 async function closeWork(git,task,state){await dropCopy(git,task.work);if(state!=='added')await dropBranch(git,task.work);task.work.state=state;}
@@ -684,7 +684,7 @@ async function executeTask(task,project,exe,controller,resume){
     if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:(online?rules+'\n\n':'')+(dispatch.team().auto&&!task.checkOf&&!task.pull&&!task.colleague?colleagueRules(dispatch.team(),task.position)+'\n\n':'')+(shared?.text||'')+(facts?facts+'\n\n':''),dirs:shared?.dirs||[]});
     if(controller.signal.aborted)ended='cancelled';
     else{
-      if(resume)(task.talk||=[]).push({question:task.ask.question,answer:task.reply,at:now(),...(task.replyFiles?.length?{files:task.replyFiles}:{}),...(task.ask.by||task.ask.helper?{by:task.ask.by||task.ask.who}:{})});
+      if(resume)(task.talk||=[]).push({...exchange(task),...(task.replyFiles?.length?{files:task.replyFiles}:{}),...(task.ask.by||task.ask.helper?{by:task.ask.by||task.ask.who}:{})});
       delete task.reply;delete task.replyFiles;delete task.ask;
       const ask=isSession(task.session)?parseAsk(task.answer):null;
       if(ask){task.ask={...ask,at:now()};ended='waiting';append(task,await dispatch.askColleague(task,task.ask)?'Asked '+task.ask.who+'.\n':'Waiting for your answer.\n');}else ended='completed';
@@ -710,7 +710,11 @@ async function executeTask(task,project,exe,controller,resume){
 }
 // ---- Handing a change on by itself: check, fix, check again, tests. flow.mjs decides, this part does it.
 // Without its report, a change that was sent back is simply one to look at again.
-function unsend(task){if(task.ask?.by){task.status='review';delete task.ask;delete task.reply;}else task.status='waiting';}
+function unsend(task){
+  if(task.ask?.by){task.status='review';delete task.ask;delete task.reply;}
+  else if(task.ask?.after){task.status='failed';task.finishedAt=now();append(task,'Your last message was not sent yet. Try again sends it.\n');} // Your words stay with the task.
+  else task.status='waiting';
+}
 function stopFlow(task,why,state='stopped'){const f=task.flow;f.state=state;f.why=why;delete f.checkId;if(state!=='off')note(f,'',why);}
 // Takes a check that has not started out of the line.
 function dropCheck(task){const id=task.flow?.checkId;if(id)state.tasks=state.tasks.filter(t=>t.id!==id||t.status!=='queued');}
@@ -844,6 +848,58 @@ async function teamView(){
     plans:(state.plans||[]).slice(0,20).map(({report,...p})=>({...p,reporting:!!report,jobs:p.jobs.map(({said,prompt,...j})=>({...j,prompt,hasReport:!!said}))})),
     talk:state.tasks.filter(t=>t.colleague).slice(0,20).map(h=>({id:h.id,to:team.positions.find(p=>p.id===h.position)?.title||nameFor(h.provider),from:state.tasks.find(t=>t.id===h.colleague)?.title||'a removed task',question:h.title.replace(/^Question from [^:]*: /,''),status:h.status,answer:String(h.answer||'').slice(0,600),at:h.createdAt}))};
 }
+// The agents that are ready here and what each may do: for tasks, or for conversations.
+async function agentList(tasks){
+  const [own,others]=await Promise.all([getModels().catch(()=>[]),seeMachines()]),models=[...own.map(m=>({name:m.name,label:m.name+' (on this PC)'})),...others.flatMap(o=>(o.models||[]).map(m=>({name:m.name+'@'+o.id,label:m.name+' (on '+o.name+')',machine:o.name})))],offered=await choices(),handy=new Map(await Promise.all(models.map(async m=>{const at=modelPlace(m.name,machines());return [m.name,await canUseTools(at.model,at)];}))),onOther=new Map(models.map(m=>[m.name,m.machine]));return [...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot','grok'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(tasks&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.label})),...Object.keys(LOCALS).filter(id=>offered[id].models.length&&findLocal(id)).map(id=>({provider:id,model:null,name:LOCALS[id]+' (on this PC)',free:true,web:abilityOf(state.settings?.agents,id,'web')!=='never'}))].filter(a=>tasks?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,...(a.provider==='ollama'?{tools:handy.get(a.model),reach:everyFile(a.model)?'pc':'project',...(onOther.get(a.model)?{machine:onOther.get(a.model)}:{})}:{}),edit:allowed(a.provider,'edit')&&(a.provider!=='ollama'||handy.get(a.model)),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))});
+}
+// Makes a task from what the person filled in, or from a prompt the secretary passes on. It does not start it.
+async function makeTask(b){
+  if(!['codex','claude','gemini','copilot','grok','ollama',...Object.keys(LOCALS)].includes(b.provider))throw error('Provider is not enabled.');
+  if(b.provider!=='ollama'&&!state.projects.some(p=>p.id===b.projectId))throw error('Select a project.');
+  const task={id:randomUUID(),title:textField(b.title,120),prompt:textField(b.prompt,24000),projectId:b.projectId||null,provider:b.provider,model:b.provider==='ollama'?textField(b.model,200):null,status:'queued',createdAt:now(),log:'',answer:'',...(b.edit===true?{edit:true}:{})};
+  if(b.use&&b.provider!=='ollama'){const {model='',effort=''}=b.use,own=pickUse((await choices())[b.provider],{model:model||control(b.provider).model,effort});if(!model)delete own.model;if(own.model||own.effort)task.use=own;}
+  if(task.edit&&!PERMISSIONS.edit.includes(task.provider))throw error('That agent cannot change files.');if(task.edit&&task.provider==='ollama'){if(everyFile(task.model)){delete task.edit;task.direct=true;}else if(!task.projectId)throw error('Select a project.');}
+  if(b.flow){if(!task.edit)throw error('Only a task that may change files in a copy can be handed on.');task.flow=readFlow(b.flow);const no=barred(task.flow.check,'check',task.projectId);if(no)throw error(no,403);}
+  if(b.card!==undefined){const p=boardProject(b.projectId);if(!(await readBoard(boardOf(p),state.me?.id,boardCopy(p))).cards.some(c=>c.id===b.card))throw error('That card is no longer on the board.',404);task.card=b.card;}
+  const bar=taskBar(task);if(bar)throw error(bar,403);const files=await claim(filesDir,b.files,task.id);if(files.length)task.files=files;state.tasks.unshift(task);await save();dispatch.kick(8500);return task;
+}
+// One exchange for the record: what the agent had said before, what it asked and what it was told.
+const exchange=t=>({question:t.ask.question,answer:t.reply,at:now(),asked:t.ask.done||t.ask.at,answered:t.answeredAt,...(t.ask.context?{before:t.ask.context.slice(0,20000)}:{}),...(t.ask.more?{more:true}:{})});
+// The person writes to an agent about a task it was given: an answer, a wish for its change, or a next message.
+const ENDED=['review','completed','cancelled','failed','interrupted'];
+async function sayTo(task,b){
+  if(task.status==='waiting')return answerTask(task,b);
+  if(['running','cancelling','answered','queued'].includes(task.status))throw error(task.status==='queued'?'This has not started yet. Start it first.':'The agent is still working on this. Write when it is done, or stop it.',409);
+  if(task.work?.state==='review')return askMore(task,b);return follow(task,b);
+}
+// A change that waits for a look goes back to its agent with the person's words.
+async function askMore(task,b){
+  const w=task.work,text=textField(b.text,8000);if(!isSession(task.session))throw error('This conversation cannot be continued.',409);if(holding.has(task.id)||inUse(task.id))throw error('Another step on this change is still running.',409);if(!ENDED.includes(task.status))throw error('The agent is not done yet.',409);
+  const files=await claim(filesDir,b.files,task.id,allFiles(task));if(w.state!=='review'||holding.has(task.id)||!ENDED.includes(task.status))throw error('That change is no longer waiting.',409);
+  const was=task.status,f=task.flow,flowWas=f&&{...f};task.replyFiles=files;task.ask={question:'The person looked at your change and wants something different.',options:[],context:String(task.answer||'').slice(0,20000),at:now(),done:task.finishedAt,more:true};task.reply=text;task.answeredAt=now();task.status='answered';
+  if(f&&f.state!=='off'){f.state='fix';f.round=0;delete f.why;delete f.sentHead;note(f,'You','Asked for something different');}
+  await sendOn(task,()=>{task.status=was;delete task.ask;delete task.reply;if(flowWas)task.flow=flowWas;});
+}
+// Goes on with a finished task in the same conversation. It starts through the same door as a click, so every permission and limit is checked again.
+async function follow(task,b){
+  const text=textField(b.text,8000),can=()=>{
+    if(!ENDED.includes(task.status))throw error('The agent is not done yet.',409);
+    if(task.checkOf||task.colleague||task.pull)throw error('This was a step of the app’s own. Give the agent a new task instead.',409);
+    if(task.edit&&task.work&&task.work.state!=='none')throw error('This change is already decided on. Give the agent a new task for what comes next.',409);
+    if(!isSession(task.session))throw error('This conversation cannot be continued. Give the agent a new task instead.',409);};can();
+  const files=await claim(filesDir,b.files,task.id,allFiles(task));can();
+  const was={status:task.status,ask:task.ask,reply:task.reply,replyFiles:task.replyFiles,talk:task.talk,answeredAt:task.answeredAt,auto:task.auto,dismissed:task.dismissed};
+  if(task.ask?.more&&task.reply)task.talk=[...(task.talk||[]),{...exchange(task),...(task.replyFiles?.length?{files:task.replyFiles}:{})}]; // An earlier message that was cut off stays in the record.
+  task.ask={question:'The person read what you said last and goes on.',options:[],context:String(task.answer||(was.ask?.more?'':was.ask?.context)||'').slice(0,20000),at:now(),done:task.finishedAt,more:true,after:true};
+  task.reply=text;task.replyFiles=files;task.answeredAt=now();delete task.dismissed;delete task.auto;task.status='answered';
+  await sendOn(task,()=>{for(const [k,v] of Object.entries(was))if(v===undefined)delete task[k];else task[k]=v;});
+}
+// Gives a waiting agent its answer, and lets it go on.
+async function answerTask(task,b){
+  const text=textField(b.text,8000),need=()=>{if(task.status!=='waiting'||!task.ask)throw error('This agent is not waiting for an answer',409);};need();
+  const files=await claim(filesDir,b.files,task.id,allFiles(task));need();delete task.ask.helper;delete task.ask.who;task.reply=text;task.replyFiles=files;task.answeredAt=now();task.status='answered';
+  await sendOn(task,()=>{task.status='waiting';});
+}
 // ---- Conversations: the secretary, the janitor and plain chats.
 const placeOf=chat=>chat.place?(chat.place.vault?state.vaults?.find(v=>v.id===chat.place.vault):state.projects.find(p=>p.id===chat.place.project)):null;
 const say=(chat,from,text,more={})=>{chat.messages.push({from,text,at:now(),...more});chat.messages=chat.messages.slice(-300);chat.updatedAt=now();};
@@ -852,7 +908,7 @@ const GEMINI_PLACE='Gemini can chat, but it cannot look at a project or vault in
 const chatBlocked=chat=>chat.provider==='gemini'&&(state.chats||[]).some(c=>c!==chat&&c.provider==='gemini'&&running.has(c.id));
 async function startChat(chat){
   if(full()||running.has(chat.id)||chatBlocked(chat))return;
-  const controller=new AbortController();running.set(chat.id,newRun(chat.id,{controller}));
+  const controller=new AbortController();running.set(chat.id,newRun(chat.id,{controller}));let told=[];
   chat.status='running';chat.error='';chat.answer='';chat.log='';chat.usageBefore=chat.usage;showBusy();
   void (async()=>{
     try{
@@ -866,17 +922,20 @@ async function startChat(chat){
       if(reviewer(chat.provider)&&!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id===chat.provider))))throw Error(nameFor(chat.provider)+' was not found. Check it in Settings.');
       if(chat.provider==='claude'&&!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id==='claude'))))throw Error('Claude was not found. Check it in Settings.');
       const library=chat.role==='chat'&&allowed(chat.provider,'notes')&&chat.place?.project?await sharedNotes(place,chat.title+' '+chat.messages.at(-1).text):null,shared=chat.session?null:library;if(shared?.given.length)say(chat,'note','Given '+shared.given.length+(shared.given.length===1?' note':' notes')+' from the studio vault: '+shared.given.slice(0,12).join(', ')+(shared.given.length>12?' and more':'')+'.');
-      const prompt=chatPrompt(chat,shared?.text||facts(chat.role,state,['secretary','supervisor'].includes(chat.role)?await getLimits():null)+(chat.role==='supervisor'?'\n'+await chartFacts():''),where),said=chat.messages.filter(m=>m.from!=='note');
-      const messages=chat.provider==='ollama'?[...said.slice(0,-1).slice(-30).map(m=>({role:m.from==='agent'?'assistant':'user',content:(m.from==='app'?'The app reports. This does not come from the person:\n':'')+m.text})),{role:'user',content:chat.role==='supervisor'?prompt:chatPrompt({...chat,session:'local'},facts(chat.role,state,null),where)}]:null;
+      const crew=chat.role==='secretary'?await agentList(true):null,known=crew?'\n'+agentFacts(crew,state.projects):'';
+      const prompt=chatPrompt(chat,shared?.text||facts(chat.role,state,['secretary','supervisor'].includes(chat.role)?await getLimits():null)+(chat.role==='supervisor'?'\n'+await chartFacts():'')+known,where),said=chat.messages.filter(m=>m.from!=='note');
+      const messages=chat.provider==='ollama'?[...said.slice(0,-1).slice(-30).map(m=>({role:m.from==='agent'?'assistant':'user',content:(m.from==='app'?'The app reports. This does not come from the person:\n':'')+m.text})),{role:'user',content:chat.role==='supervisor'?prompt:chatPrompt({...chat,session:'local'},facts(chat.role,state,null)+known,where)}]:null;
       if(controller.signal.aborted)throw Error('Stopped.');
       await runAgent(chat,{cwd,exe,controller,resume:chat.provider!=='ollama'&&isSession(chat.session),chat:true,prompt,files:!!place,messages,dirs:library?.dirs||[]});
       if(controller.signal.aborted)throw Error('Stopped.');
-      const {text,cards,dropped}=parseSteps(chat.role,chat.answer,state,place,chat.role==='supervisor'?{team:dispatch.team(),can:allowed,offered:await choices()}:null);
+      const {text,cards,dropped}=parseSteps(chat.role,chat.answer,state,place,chat.role==='supervisor'?{team:dispatch.team(),can:allowed,offered:await choices()}:crew?{agents:crew,said:chat.messages.findLast(m=>m.from==='you')?.text}:null);
       say(chat,'agent',text||(cards.length?'Here is what I suggest.':'I have nothing to add.'),{...(cards.length?{cards}:{}),...(dropped?{dropped}:{})});chat.status='idle';
+      // What the person told the secretary to pass on goes out at once, where they switched that on.
+      if(chat.role==='secretary'&&settings().passOn){told=cards.filter(k=>k.told);for(const k of told)k.status='busy';}
       // Where work may start by itself, plans do. Advice about the chart still waits for a click.
       if(chat.role==='supervisor'&&dispatch.team().auto)for(const k of cards)if(k.do!=='set_position')try{k.result=await superviseStep(k,'auto');k.status='done';}catch(e){k.why=e.message;}
     }catch(e){chat.status=controller.signal.aborted?'idle':'failed';chat.error=controller.signal.aborted?'':e.message;if(controller.signal.aborted)say(chat,'note','You stopped this reply.');}
-    finally{if(chat.provider==='gemini')await rm(geminiFiles(chat),{recursive:true,force:true}).catch(()=>{});running.delete(chat.id);chat.log=chat.answer='';if(limits[chat.provider]&&['codex','grok'].includes(chat.provider))limits[chat.provider].checkedAt=null;showBusy();if(chat.role==='supervisor')dispatch.kick(50);if(!controller.signal.aborted)tell(chatNotice(chat,nameFor(chat.provider)));await save().catch(e=>console.error('Failed to save chat',e));void startWaiting();}
+    finally{if(chat.provider==='gemini')await rm(geminiFiles(chat),{recursive:true,force:true}).catch(()=>{});running.delete(chat.id);for(const k of told)try{k.result=await doStep(chat,k);k.status='done';}catch(e){k.status='open';k.why=e.message;}chat.log=chat.answer='';if(limits[chat.provider]&&['codex','grok'].includes(chat.provider))limits[chat.provider].checkedAt=null;showBusy();if(chat.role==='supervisor')dispatch.kick(50);if(!controller.signal.aborted)tell(chatNotice(chat,nameFor(chat.provider)));await save().catch(e=>console.error('Failed to save chat',e));void startWaiting();}
   })();
 }
 async function sendChat(chat){chat.status='queued';await startChat(chat);if(!running.has(chat.id))await save();}
@@ -887,9 +946,11 @@ async function doStep(chat,card){
   if(chat.role==='secretary'){
     if(card.do==='new_task'){
       if(!state.projects.some(p=>p.id===card.projectId))throw error('That project is no longer listed.',409);
-      const t={id:randomUUID(),title:card.title,prompt:card.prompt,projectId:card.projectId,provider:card.provider,model:null,status:'queued',createdAt:now(),log:'',answer:''};state.tasks.unshift(t);
+      const real=card.edit&&card.provider==='ollama'&&everyFile(card.model);if(!!real!==!!card.real)throw error('What that model may change was switched since, so nothing was started. Ask the secretary again.',409);
+      const t=await makeTask({title:card.title,prompt:card.prompt,projectId:card.projectId,provider:card.provider,model:card.model,edit:card.edit});t.via='secretary';
       try{return await startOrLine(t)?'Started.':'Added. It starts when the current agent is done.';}catch(e){return 'Added to the queue, but it did not start: '+e.message;}
     }
+    if(card.do==='answer_task'){need('waiting');if(task.ask?.at!==card.askedAt||task.ask.helper)throw error('That agent has another question now, so nothing was sent.',409);await answerTask(task,{text:card.text});return 'Passed on.';}
     if(card.do==='run_task'){need('queued');return await startOrLine(task)?'Started.':'It starts when the current agent is done.';}
     if(card.do==='retry_task'){need('failed');await startTask(task);return 'Started again.';}
     if(card.do==='dismiss_task'){need('failed');task.dismissed=true;return 'Dismissed.';}
@@ -919,11 +980,11 @@ async function undoStep(chat,card){
   delete card.undo;return 'Put back.';
 }
 const TOOLS_PAGE={'/tools':['tools.html','text/html; charset=utf-8'],'/tools.css':['tools.css','text/css; charset=utf-8'],'/tools.js':['tools.js','text/javascript; charset=utf-8']};
-const staticRoutes={'/pulls':['pulls.html','text/html; charset=utf-8'],'/pulls.css':['pulls.css','text/css; charset=utf-8'],'/pulls.js':['pulls.js','text/javascript; charset=utf-8'],'/search.js':['search.js','text/javascript; charset=utf-8'],'/search.css':['search.css','text/css; charset=utf-8'],'/flow.js':['flow.js','text/javascript; charset=utf-8'],'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/attach.js':['attach.js','text/javascript; charset=utf-8'],'/steps.js':['steps.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
+const staticRoutes={'/pulls':['pulls.html','text/html; charset=utf-8'],'/pulls.css':['pulls.css','text/css; charset=utf-8'],'/pulls.js':['pulls.js','text/javascript; charset=utf-8'],'/search.js':['search.js','text/javascript; charset=utf-8'],'/search.css':['search.css','text/css; charset=utf-8'],'/stream.js':['stream.js','text/javascript; charset=utf-8'],'/changes.css':['changes.css','text/css; charset=utf-8'],'/flow.js':['flow.js','text/javascript; charset=utf-8'],'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/attach.js':['attach.js','text/javascript; charset=utf-8'],'/steps.js':['steps.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 Object.assign(staticRoutes,TOOLS_PAGE);
 Object.assign(staticRoutes,{'/godot':['godot.html','text/html; charset=utf-8'],'/godot.css':['godot.css','text/css; charset=utf-8'],'/godot.js':['godot.js','text/javascript; charset=utf-8']});
 for(const [name,type] of [['team.js','text/javascript'],['team.css','text/css']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];Object.assign(staticRoutes,{'/team':['team.html','text/html; charset=utf-8']});
-for(const [name,type] of [['panel.js','text/javascript'],['panel.css','text/css'],['rooms.js','text/javascript'],['rooms.css','text/css'],['review.js','text/javascript'],['make.js','text/javascript'],['synth.js','text/javascript']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];
+for(const [name,type] of [['give.js','text/javascript'],['give.css','text/css'],['panel.js','text/javascript'],['panel.css','text/css'],['rooms.js','text/javascript'],['rooms.css','text/css'],['review.js','text/javascript'],['make.js','text/javascript'],['synth.js','text/javascript']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];
 Object.assign(staticRoutes,{'/board':['board.html','text/html; charset=utf-8'],'/board.css':['board.css','text/css; charset=utf-8'],'/board.js':['board.js','text/javascript; charset=utf-8']});
 for(const [name,type] of [['research.js','text/javascript'],['research.css','text/css']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];Object.assign(staticRoutes,{'/research':['research.html','text/html; charset=utf-8']});
 const server=http.createServer(async(req,res)=>{
@@ -975,7 +1036,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&route==='/api/settings/try-notice'){if(!desktop)throw error('Only the desktop app can send notifications.',409);desktop.postMessage({type:'notice',kind:'try',title:'Notifications work',question:'This is what one looks like. Press it to open the app.',to:'/settings#general',seen:[]});return json(res,200,{ok:true});}
     if(req.method==='GET'&&route==='/api/settings'){const found=findCommand(['godot','godot4']);return json(res,200,{...settings(),me:state.me||null,godot:state.godot||'',godotFound:!!(state.godot||found),dataDir,version,desktop:!!desktop});}
     if(req.method==='POST'&&route==='/api/settings'){
-      const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);if(b.start!==undefined)next.start=oneOf(b.start,['building','home']);for(const k of ['notify','next','outside','around','approved'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}if(b.notices!==undefined){const list=Object.entries(b.notices||{});if(!list.every(([k,v])=>NOTICES.includes(k)&&typeof v==='boolean'))throw error('Choose on or off.');next.notices={...next.notices,...Object.fromEntries(list)};}if(b.together!==undefined){if(!Number.isInteger(b.together)||b.together<1||b.together>6)throw error('Choose 1 to 6 agents.');next.together=b.together;}
+      const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);if(b.start!==undefined)next.start=oneOf(b.start,['building','home']);for(const k of ['notify','next','outside','around','approved','passOn'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}if(b.notices!==undefined){const list=Object.entries(b.notices||{});if(!list.every(([k,v])=>NOTICES.includes(k)&&typeof v==='boolean'))throw error('Choose on or off.');next.notices={...next.notices,...Object.fromEntries(list)};}if(b.together!==undefined){if(!Number.isInteger(b.together)||b.together<1||b.together>6)throw error('Choose 1 to 6 agents.');next.together=b.together;}
       if(b.myName!==undefined){const name=textField(b.myName,60);state.me={...state.me,id:state.me?.id||newId(),name};}
       state.settings=next;await save();if(b.myName!==undefined||b.around!==undefined)void sayAround();desktop?.postMessage({type:'theme',theme:settings().theme});void startWaiting();return json(res,200,settings());
     }
@@ -1004,7 +1065,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='POST'&&route==='/api/rooms'){
       const b=await body(req);if(b.projectId){const p=state.projects.find(p=>p.id===b.projectId);if(!p)throw error('Project not found',404);p.rooms=setRooms(p.rooms,b,true);}
-      else state.look={...state.look,rooms:setRooms(state.look?.rooms,b)};await save();return json(res,200,{ok:true});
+      else state.look={...state.look,rooms:setRooms(state.look?.rooms,b,false,state.projects.map(p=>p.id))};await save();return json(res,200,{ok:true});
     }
     if(req.method==='POST'&&route==='/api/characters'){const b=await body(req);state.look={...state.look,people:setCharacter(state.look?.people,b.who,b.change)};await save();return json(res,200,state.look.people);}
     if(req.method==='POST'&&route==='/api/look/forget'){const {id}=await body(req),own=state.look?.own;if(!own||![...own.styles,...own.skies].some(d=>d.id===id))throw error('That design was not found',404);
@@ -1138,9 +1199,7 @@ const server=http.createServer(async(req,res)=>{
       if(req.method==='GET'&&vaultRoute[2]==='note'){const found=await vaultFile(v.path,url.searchParams.get('path'));if(found?.kind!=='note')throw error('Note not found',404);return json(res,200,{text:await readNote(found)});}
       if(req.method==='POST'&&vaultRoute[2]==='remove'){if(state.hub===v.id)delete state.hub;state.vaults=state.vaults.filter(x=>x!==v);await save();return json(res,200,{ok:true});} // The folder stays.
     }
-    if(req.method==='GET'&&['/api/chat-agents','/api/task-agents'].includes(route)){
-      const [own,others]=await Promise.all([getModels().catch(()=>[]),seeMachines()]),models=[...own.map(m=>({name:m.name,label:m.name+' (on this PC)'})),...others.flatMap(o=>(o.models||[]).map(m=>({name:m.name+'@'+o.id,label:m.name+' (on '+o.name+')',machine:o.name})))],offered=await choices(),handy=new Map(await Promise.all(models.map(async m=>{const at=modelPlace(m.name,machines());return [m.name,await canUseTools(at.model,at)];}))),onOther=new Map(models.map(m=>[m.name,m.machine]));return json(res,200,[...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot','grok'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(route==='/api/task-agents'&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.label})),...Object.keys(LOCALS).filter(id=>offered[id].models.length&&findLocal(id)).map(id=>({provider:id,model:null,name:LOCALS[id]+' (on this PC)',free:true,web:abilityOf(state.settings?.agents,id,'web')!=='never'}))].filter(a=>route==='/api/task-agents'?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,...(a.provider==='ollama'?{tools:handy.get(a.model),reach:everyFile(a.model)?'pc':'project',...(onOther.get(a.model)?{machine:onOther.get(a.model)}:{})}:{}),edit:allowed(a.provider,'edit')&&(a.provider!=='ollama'||handy.get(a.model)),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:useFor(control(a.provider))}));
-    }
+    if(req.method==='GET'&&['/api/chat-agents','/api/task-agents'].includes(route))return json(res,200,await agentList(route==='/api/task-agents'));
     if(req.method==='POST'&&route==='/api/chats'){
       const b=await body(req),role=oneOf(b.role,ROLES),provider=oneOf(b.provider,['claude','codex','gemini','copilot','grok','ollama']),text=textField(b.text,24000);let place=null;
       if(b.place?.vault){if(!state.vaults?.some(v=>v.id===b.place.vault))throw error('Vault not found',404);place={vault:b.place.vault};}else if(b.place?.project){if(!state.projects.some(p=>p.id===b.place.project))throw error('Project not found',404);place={project:b.place.project};}
@@ -1261,16 +1320,7 @@ const server=http.createServer(async(req,res)=>{
       else if(b.do==='allow'){if(b.confirm!==true)throw error('Confirm first.');dispatch.find(b.plan,b.job).job.ok=true;}
       else throw error('Unknown choice');await save();dispatch.kick(50);return json(res,200,await teamView());
     }
-    if(req.method==='POST'&&route==='/api/tasks'){
-      const b=await body(req);if(!['codex','claude','gemini','copilot','grok','ollama',...Object.keys(LOCALS)].includes(b.provider))throw error('Provider is not enabled.');
-      if(b.provider!=='ollama'&&!state.projects.some(p=>p.id===b.projectId))throw error('Select a project.');
-      const task={id:randomUUID(),title:textField(b.title,120),prompt:textField(b.prompt,24000),projectId:b.projectId||null,provider:b.provider,model:b.provider==='ollama'?textField(b.model,200):null,status:'queued',createdAt:now(),log:'',answer:'',...(b.edit===true?{edit:true}:{})};
-      if(b.use&&b.provider!=='ollama'){const {model='',effort=''}=b.use,own=pickUse((await choices())[b.provider],{model:model||control(b.provider).model,effort});if(!model)delete own.model;if(own.model||own.effort)task.use=own;}
-      if(task.edit&&!PERMISSIONS.edit.includes(task.provider))throw error('That agent cannot change files.');if(task.edit&&task.provider==='ollama'){if(everyFile(task.model)){delete task.edit;task.direct=true;}else if(!task.projectId)throw error('Select a project.');}
-      if(b.flow){if(!task.edit)throw error('Only a task that may change files in a copy can be handed on.');task.flow=readFlow(b.flow);const no=barred(task.flow.check,'check',task.projectId);if(no)throw error(no,403);}
-      if(b.card!==undefined){const p=boardProject(b.projectId);if(!(await readBoard(boardOf(p),state.me?.id,boardCopy(p))).cards.some(c=>c.id===b.card))throw error('That card is no longer on the board.',404);task.card=b.card;}
-      const bar=taskBar(task);if(bar)throw error(bar,403);const files=await claim(filesDir,b.files,task.id);if(files.length)task.files=files;state.tasks.unshift(task);await save();dispatch.kick(8500);return json(res,201,task);
-    }
+    if(req.method==='POST'&&route==='/api/tasks')return json(res,201,await makeTask(await body(req)));
     const changed=route.match(/^\/api\/tasks\/([\w-]+)\/changes(?:\/(add|undo|discard|more|check|try|stop|flow))?$/);
     if(changed){
       const task=state.tasks.find(t=>t.id===changed[1]),what=changed[2];if(!task?.work)throw error('That task has no changes.',404);const w=task.work,need=(...s)=>{if(!s.includes(w.state))throw error('That change is no longer waiting.',409);};
@@ -1284,11 +1334,7 @@ const server=http.createServer(async(req,res)=>{
       if(req.method==='POST'&&what){
         const b=await body(req);if(what==='stop'){trials.get(task.id)?.abort();return json(res,200,{ok:true});}
         if(what==='more'){
-          need('review');const text=textField(b.text,8000);if(!isSession(task.session))throw error('This conversation cannot be continued.',409);if(holding.has(task.id)||inUse(task.id))throw error('Another step on this change is still running.',409);if(!['review','completed','cancelled','failed','interrupted'].includes(task.status))throw error('The agent is not done yet.',409);
-          const files=await claim(filesDir,b.files,task.id,allFiles(task));if(w.state!=='review'||holding.has(task.id)||!['review','completed','cancelled','failed','interrupted'].includes(task.status))throw error('That change is no longer waiting.',409);
-          const was=task.status,f=task.flow,flowWas=f&&{...f};task.replyFiles=files;task.ask={question:'The person looked at your change and wants something different.',options:[],context:'',at:now()};task.reply=text;task.answeredAt=now();task.status='answered';
-          if(f&&f.state!=='off'){f.state='fix';f.round=0;delete f.why;delete f.sentHead;note(f,'You','Asked for something different');}
-          await sendOn(task,()=>{task.status=was;delete task.ask;delete task.reply;if(flowWas)task.flow=flowWas;});
+          need('review');await askMore(task,b);
           return json(res,200,{ok:true});
         }
         // Stops the handoff, or starts it again from a new check. A check that is at work now still finishes.
@@ -1384,7 +1430,7 @@ const server=http.createServer(async(req,res)=>{
       const raw=textField((await body(req)).path,2000).replace(/^"|"$/g,'');let file;try{file=await realpath(raw);if(!path.isAbsolute(raw)||!(await stat(file)).isFile())throw Error();}catch{throw error('That file was not found on this computer.');}
       if(!/^godot/i.test(path.basename(file))||!nativeExecutable(file))throw error('Choose the Godot program itself.');state.godot=file;await save();return json(res,200,{ok:true});
     }
-    if(req.method==='POST'&&/^\/api\/tasks\/[^/]+\/(run|cancel|delete|answer|retry|dismiss|keep)$/.test(route)){
+    if(req.method==='POST'&&/^\/api\/tasks\/[^/]+\/(run|cancel|delete|answer|say|retry|dismiss|keep)$/.test(route)){
       const [, , , id, action]=route.split('/'),task=state.tasks.find(t=>t.id===id);if(!task)throw error('Task not found',404);
       if(action==='run'){const b=await body(req);if(b.confirm!==true)throw error('Confirm execution first.');if(task.status!=='queued')throw error('Only queued tasks can run',409);delete task.auto;await startOrLine(task);}
       if(action==='keep'){
@@ -1392,10 +1438,9 @@ const server=http.createServer(async(req,res)=>{
         task.kept=await keepNote(v.path,everyone===true?null:p.notes,task.title,'# '+task.title+'\n\n'+(p?p.name+', ':'')+task.provider+', '+(task.finishedAt||now()).slice(0,10)+'\n\n'+task.answer+'\n');await save();return json(res,200,{ok:true,path:task.kept});
       }
       if(action==='answer'){
-        const b=await body(req),text=textField(b.text,8000),need=()=>{if(task.status!=='waiting'||!task.ask)throw error('This agent is not waiting for an answer',409);};need();
-        const files=await claim(filesDir,b.files,task.id,allFiles(task));need();delete task.ask.helper;delete task.ask.who;task.reply=text;task.replyFiles=files;task.answeredAt=now();task.status='answered';
-        await sendOn(task,()=>{task.status='waiting';});
+        await answerTask(task,await body(req));
       }
+      if(action==='say')await sayTo(task,await body(req));
       if(action==='retry'){const b=await body(req);if(b.confirm!==true)throw error('Confirm execution first.');if(task.status!=='failed')throw error('Only failed tasks can be tried again',409);delete task.auto;await startTask(task);}
       if(action==='dismiss'){if(task.status!=='failed')throw error('Only failed tasks can be dismissed',409);task.dismissed=true;await save();}
       if(action==='cancel'){

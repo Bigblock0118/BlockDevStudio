@@ -113,6 +113,7 @@ if(JSON.stringify(args)===JSON.stringify(['auth','status'])){
     assert.deepEqual([await rooms({off:['film']}),await rooms({projectId:p.id,rows:mine,off:['meeting']}),await rooms({off:['office']}),await rooms({projectId:'nope',off:[]}),await rooms({projectId:p.id,rows:[['work']]})],[200,200,400,404,400]);
     let kept=(await (await request('/api/state')).json()).state;assert.deepEqual([kept.look.rooms,kept.projects[0].rooms],[{off:['film']},{rows:mine,off:['meeting']}]);
     assert.equal((await request('/api/projects/'+p.id+'/update','POST',{layout:'files-top'})).status,200);assert.equal((await request('/api/projects/'+p.id+'/move','POST',{swap:'nope'})).status,404);kept=(await (await request('/api/state')).json()).state;assert.deepEqual(kept.projects[0].rooms,{off:['meeting']});
+    const cols=[[['office'],['work@'+p.id,'files@'+p.id]],[['chat','vault']]];assert.deepEqual([await rooms({cols}),await rooms({cols:[[['office'],['work@nope']]]})],[200,400]);assert.deepEqual((await (await request('/api/state')).json()).state.look.rooms.cols,cols);assert.equal(await rooms({cols:null}),200);
     assert.deepEqual([await rooms({off:[]}),await rooms({projectId:p.id,off:[]})],[200,200]);assert.deepEqual((await (await request('/api/state')).json()).state.look,lookBefore);
     // Room labels: only real rooms, tidied text, and an empty one goes back to the standard name.
     const label=async b=>(await request('/api/labels','POST',b)).status;

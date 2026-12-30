@@ -66,5 +66,5 @@ header{flex-wrap:wrap;gap:0 16px}header>div:first-child{flex:1 1 230px}
 .screen:hover,.screen:focus-visible{background:#ffffff26;box-shadow:inset 0 0 0 2px #ffd9ae}
 #side{display:grid;gap:18px}#side section{width:100%;padding-inline:0}
 /* Widescreen: the building fits the height of the window, and who is working, limits and tokens stand beside it. --shape is its width divided by its height. */
-@media(min-width:1700px){main:has(>#side){grid-template-columns:clamp(960px,calc((100dvh - 280px)*var(--shape,1)),60%) minmax(0,1fr);gap:24px}#side section{padding-block:8px}}
+@media(min-width:1700px){body:not(.wide) main:has(>#side){grid-template-columns:clamp(960px,calc((100dvh - 280px)*var(--shape,1)),60%) minmax(0,1fr);gap:24px}#side section{padding-block:8px}.wide #scene{width:100%;max-width:max(960px,calc((100dvh - 200px)*var(--shape,1)));margin-inline:auto}}
 @media(min-width:2600px){#side{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start;grid-template-rows:auto 1fr}#people{grid-row:1/span 2}#side section{grid-column:2;padding-block:0}}
