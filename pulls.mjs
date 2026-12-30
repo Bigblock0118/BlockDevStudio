@@ -17,8 +17,8 @@ const onlyVersion=patch=>{const l=String(patch||'').split('\n').filter(x=>/^[+-]
 const notesOf=(api,repo,c)=>api('repos/'+repo+'/check-runs/'+c.id+'/annotations?per_page=30').catch(()=>[]);
 async function changedIn(api,repo,p,main){
   const files=[];let more=false;for(let page=1;page<=3;page++){const f=await api('repos/'+repo+'/pulls/'+p.number+'/files?per_page=100&page='+page);files.push(...f);if(f.length<100)break;more=page===3;}
-  const pack=files.find(f=>f.filename==='package.json'),raised=pack&&p.base.ref===main?await Promise.all([versionIn(api,repo,p.base.ref),versionIn(api,repo,p.head.sha)]):['',''];
-  return {files:files.length,more,risky:files.filter(f=>[f.filename,f.previous_filename].some(n=>n&&acts(n))&&!(f===pack&&onlyVersion(f.patch))).map(f=>f.filename),release:raised[1]&&raised[0]!==raised[1]?{from:raised[0],to:raised[1]}:null};
+  const pack=files.find(f=>f.filename==='package.json'),plain=f=>['package.json','package-lock.json'].includes(f.filename)&&onlyVersion(f.patch),raised=pack&&p.base.ref===main?await Promise.all([versionIn(api,repo,p.base.ref),versionIn(api,repo,p.head.sha)]):['',''];
+  return {files:files.length,more,risky:files.filter(f=>[f.filename,f.previous_filename].some(n=>n&&acts(n))&&!plain(f)).map(f=>f.filename),release:raised[1]&&raised[0]!==raised[1]?{from:raised[0],to:raised[1]}:null};
 }
 export async function readPull(api,repo,number,{main,test='playtest',tips=new Map(),seen=new Map()}={}){
   const p=await api('repos/'+repo+'/pulls/'+number),head=p.head.sha,tip=b=>{if(!tips.has(b))tips.set(b,api('repos/'+repo+'/branches/'+b).then(x=>x.commit.sha));return tips.get(b);};

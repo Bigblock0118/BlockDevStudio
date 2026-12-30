@@ -8,7 +8,7 @@ import path from 'node:path';
 import {APP_SERVER} from './codex-app.mjs';
 import {claude} from './stand-in-claude.mjs';
 import {parseSteps} from '../staff.mjs';
-import {addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryOut} from '../changes.mjs';
+import {acts,addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryOut} from '../changes.mjs';
 import {editArgs,reviewArgs} from '../claude.mjs';
 import {findCommand} from '../providers.mjs';
 const there=p=>access(p).then(()=>true,()=>false),gitExe=findCommand(['git']);
@@ -88,6 +88,10 @@ test('approved changes respect opt-in, local work and conflicts, record attribut
     assert.equal(await readFile(file,'utf8'),'speed = 3\n');
   }finally{await rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
 });
+test('files that run things, steer agents or hold keys are known by their name, and game scripts are not',()=>{
+  for(const f of ['AGENTS.md','docs/CLAUDE.md','GEMINI.md','.mcp.json','.env','.env.local','server.key','id_rsa','cert.pem','a/b.pfx','.npmrc','.gitattributes','package-lock.json','scripts/build.js','tools/scripts/x/y.py','.claude/settings.json','.codex/config.toml','.cursor/rules/a.mdc','.vscode/tasks.json','.githooks/pre-commit','run.ps1','addons/x/plugin.gd','project.godot'])assert.ok(acts(f),f);
+  for(const f of ['scripts/player.gd','src/main.js','README.md','data/keys.json','scenes/environment.tscn','art/key.png','test/a.test.mjs','envelope.txt'])assert.ok(!acts(f),f);
+});
 test('a try-out uses fixed commands and hands over no keys',async()=>{
   const tmp=await mkdtemp(path.join(os.tmpdir(),'forge-try-'));
   try{
@@ -160,7 +164,7 @@ test('a handoff adds its change only at the end, and never after the person stop
     const tasks=[];for(const [id,file] of [['aaaa1111-1','stopped.txt'],['bbbb2222-2','added.txt']]){const work=await openCopy(git,dir,path.join(data,'work'),id);await writeFile(path.join(work.dir,file),'x');await record(git,work);tasks.push({id,projectId:'game',provider:'claude',title:file,prompt:'Add '+file,status:'review',edit:true,work});}
     await writeFile(path.join(data,'state.json'),JSON.stringify({projects:[{id:'game',name:'Game',path:dir,autoAdd:true}],tasks}));
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
-let p='';process.stdin.on('data',c=>p+=c).on('end',async()=>{if(p.includes('stopped.txt'))while(!require('fs').existsSync(${JSON.stringify(path.join(tmp,'go'))}))await new Promise(r=>setTimeout(r,20));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'looks good'}}));});
+let p='';process.stdin.on('data',c=>p+=c).on('end',async()=>{if(p.includes('stopped.txt'))while(!require('fs').existsSync(${JSON.stringify(path.join(tmp,'go'))}))await new Promise(r=>setTimeout(r,20));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Reading the change first.'}}));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'looks good'}}));});
 `,{mode:0o755});
     const {call,until}=await startTestServer(t,tmp,bin),of=async id=>(await call('/api/state')).state.tasks.find(t=>t.id===id),hand=(id,b)=>call('/api/tasks/'+id+'/changes/flow',b),set={check:'codex',tests:'auto'};
     assert.equal((await hand('aaaa1111-1',{on:true,confirm:true,set})).status,200);const check=(await of('aaaa1111-1')).flow.checkId;await until(check,'running');
