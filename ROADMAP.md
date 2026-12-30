@@ -50,6 +50,8 @@
 - [ ] Validate the Test builds page against a live test branch; take one update back out from the page; tell the person when a new build is ready.
 - [ ] Sharing with a co-developer.
 - [x] Toolbox page: installed add-ons as cards, with where each is used.
+- [x] Turn plugins on or off, and skills and connectors in Codex.
+- [ ] Turn Claude Code's separate skills and connectors on or off.
 - [x] Agents wait in the office for an answer, with answer cards and a reply box.
 - [x] Step-by-step guide for every page, and one place to find add-ons, connectors, models and game tools.
 - [x] Control panel: model, effort, on or off, a stop point, roles, permissions and projects per agent.
@@ -59,7 +61,7 @@
 - [x] Studio page: make 3D models with Meshy, with the cost shown first.
 - [x] Open installed game tools from projects, Studio files and Settings.
 - [ ] Studio page: make images, audio and video with connected tools, with the cost shown first.
-- [ ] Control panel, next part: plugins and connectors on or off; add-ons in tasks; open game tools.
+- [ ] Control panel, next part: add-ons in tasks.
 - [ ] Shared vault plus a vault per project, with read access per agent; talk between projects.
 - [ ] Several agents at once, agents waiting for an answer, and sessions started outside BlockDevStudio.
 

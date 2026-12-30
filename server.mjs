@@ -15,6 +15,8 @@ import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
 import {choices,held,may,pickUse,setControl,useArgs,useFor} from './controls.mjs';
 import {createPresence} from './presence.mjs';
 import {readToolbox} from './toolbox.mjs';
+import {claudeSwitches,codexSwitches,flip} from './switches.mjs';
+import os from 'node:os';
 import {findVaults,listVault,readNote,sendFile,vaultFile} from './vaults.mjs';
 import {listHistory,readHistory} from './history.mjs';
 import {tidy,untidy} from './cleanup.mjs';
@@ -221,6 +223,15 @@ function getToolbox(){
   if(!toolbox||toolbox.key!==key||Date.now()-toolbox.at>60e3){const scan={key,at:Date.now(),result:readToolbox(state.projects)};scan.result.catch(()=>{if(toolbox===scan)toolbox=null;});toolbox=scan;}
   return toolbox.result;
 }
+// ---- Add-on switches. One change at a time, so two presses cannot cross.
+let turning=Promise.resolve();
+const switchTools=()=>{const c=findProviderExecutable(providers.find(p=>p.id==='claude'));return {claude:nativeExecutable(c)?c:null,codex:resolveCodexLaunch(),home:os.homedir()};};
+async function getSwitches(){
+  const t=switchTools(),problems=[],get=async(name,found,read)=>{if(!found)return [];try{return await read();}catch(e){problems.push(name+': '+(e.status?e.message:'could not be read.'));return [];}};
+  const lists=await Promise.all([get('Claude Code',t.claude,()=>claudeSwitches(t.claude)),get('Codex',t.codex,()=>codexSwitches(t.codex,t.home))]);
+  return {items:lists.flat().map(({key,app,kind,name,on,plugin})=>({key,app,kind,name,on,plugin:plugin||''})),problems};
+}
+function turn(key,on){const go=turning.then(()=>flip(switchTools(),key,on));turning=go.catch(()=>{});return go.finally(()=>{toolbox=null;});}
 let agents=null;
 function getAgents(){if(!agents||Date.now()-agents.at>3000)agents={at:Date.now(),result:agentStates()};return agents.result;}
 // Asks the desktop app to show the system's folder window. The page itself has no access to it.
@@ -631,6 +642,8 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&route==='/api/more/connectors')return json(res,200,await findConnectors(url.searchParams.get('q')));
     if(req.method==='GET'&&route==='/api/more/models')return json(res,200,{models:await getModels().catch(()=>null),pull:pulling(),free:await freeSpace()});
     if(req.method==='POST'&&route==='/api/more/models'){const b=await body(req);if(b.stop===true)stopPull();else{if(b.confirm!==true)throw error('Confirm first.');void startPull(typeof b.model==='string'?b.model.trim():'');}return json(res,200,{ok:true});}
+    if(req.method==='GET'&&route==='/api/switches')return json(res,200,await getSwitches());
+    if(req.method==='POST'&&route==='/api/switches'){const b=await body(req);if(b.confirm!==true)throw error('Confirm first.');await turn(b.key,b.on);return json(res,200,{on:b.on});}
     if(req.method==='GET'&&route==='/api/toolbox')return json(res,200,await getToolbox());
     if(req.method==='GET'&&route==='/api/providers')return json(res,200,await detect());
     if(req.method==='GET'&&route==='/api/project-status'){const p=state.projects.find(p=>p.id===url.searchParams.get('id'));if(!p)throw error('Project not found',404);return json(res,200,await gitInfo(p.path));}

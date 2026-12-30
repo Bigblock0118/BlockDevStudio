@@ -164,6 +164,8 @@ Open **Studio** in the menu to look at GLB models, images, audio and video from 
 
 Open **Toolbox** in the sidebar, or http://127.0.0.1:4317/toolbox. It shows the plugins, skills, connectors, hooks and custom agents installed for Claude Code and Codex as cards, grouped by what they help with (guessed from names). Each card shows which agents have it and how often each project used it in the last 30 days. Filter by project, group, type, or what needs a look (sign-in, turned off, not used), and open a card for details.
 
+Open a card to turn a plugin on or off in Claude Code or Codex, or a skill or connector in Codex. The app asks the program itself to make the change (`claude plugin enable|disable`, and Codex's app server), then reads it back to check. It applies everywhere on the computer. Claude Code's own connectors and separate skills are not switched from here.
+
 It reads the settings folders `.claude` and `.codex` in your home folder and in registered projects, plus the sessions both tools save on this computer. Only names, counts, folders and times are kept, in memory; commands, inputs, results, addresses and conversation text are not. Codex does not record skill use, so those counts are estimates. Claude account connectors appear only after a session on this computer has loaded them.
 
 ## Not implemented yet
