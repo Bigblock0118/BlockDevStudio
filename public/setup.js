@@ -24,7 +24,17 @@ function projects(){
     const up=button('Move earlier',()=>go('/api/projects/'+p.id+'/move',{by:-1})),down=button('Move later',()=>go('/api/projects/'+p.id+'/move',{by:1}));up.disabled=!i;down.disabled=i===state.projects.length-1;
     const other=button('Change folder',async()=>{if(!setup?.desktop){const v=prompt('Paste the full path of the folder this project should use.',p.path);if(v?.trim())await change({path:v.trim().replace(/^"|"$/g,'')});return;}const r=await go('/api/projects/pick',{});if(r?.path)await change({path:r.path});});
     tools.append(up,down,other,button('Remove',()=>{if(confirm('Remove '+p.name+' from BlockDevStudio? Its folder and files stay where they are.'))go('/api/projects/'+p.id+'/remove',{}).then(find);}));
-    box.append(name,el('small','',p.path));if(gitless.get(p.id)){const g=el('div','nogit'),b=button('Start using Git',async()=>{if(await go('/api/projects/'+p.id+'/git',{confirm:true})){gitless.delete(p.id);gitCheck();}},'go');g.append(el('p','','Agents only work in folders that use Git. This starts it here and changes none of your files.'),b);box.append(g);}box.append(pair,tools);card.append(wingShot(p),box);return card;}));
+    box.append(name,el('small','',p.path));if(gitless.get(p.id)){const g=el('div','nogit'),b=button('Start using Git',async()=>{if(await go('/api/projects/'+p.id+'/git',{confirm:true})){gitless.delete(p.id);gitCheck();}},'go');g.append(el('p','','Agents only work in folders that use Git. This starts it here and changes none of your files.'),b);box.append(g);}
+    const setting=el('label','set'),words=el('div'),automatic=el('input');
+    automatic.type='checkbox';automatic.checked=p.autoAdd===true;
+    automatic.onchange=async e=>{
+      if(!e.isTrusted||(automatic.checked&&!confirm('Allow automatic local additions to '+p.name+' after another agent approves? You can review them afterward.'))){automatic.checked=p.autoAdd===true;return;}
+      automatic.disabled=true;
+      if(!await go('/api/projects/'+p.id+'/auto-add',{enabled:automatic.checked,path:p.path,confirm:true}))automatic.checked=p.autoAdd===true;
+      automatic.disabled=false;
+    };
+    words.append(el('b','','Add approved changes automatically'),el('small','','Ask a different agent to check the change. After approval and any required tests pass, it is added on this computer only.'));
+    setting.append(words,automatic);box.append(pair,tools,setting);card.append(wingShot(p),box);return card;}));
   if(!state.projects.length)$('mine').append(el('p','note','No projects yet. Add your first one below and it gets its own wing.'));
   if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus();
 }

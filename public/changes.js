@@ -15,9 +15,12 @@ function show(t,{api,load,say,checks,names,open,md,project,confirm}){
   const body=el('div','changes');body.append(el('p','note','Reading the changes.'));box.append(body,err);
   const draw=d=>{
     const files=el('div','files'),row=el('div','row'),parts=[];files.append(...d.files.map(f=>fileBox(t,f)));if(d.more)files.append(el('p','note',d.more+' more files are not shown.'));
+    for(const a of t.autoAdds||[])parts.push(el('p','note','Added automatically on '+new Date(a.at).toLocaleString()+'. Made by '+names[a.maker]+', checked by '+names[a.checker]+'.'));
     if(d.state==='added'){row.append(button('Take it back out',()=>confirm('Take this change back out of '+place+'? You can add it again later.')&&act('undo',{confirm:true})));parts.push(el('p','','It is in '+place+' on this computer, on '+w.into+'. Nothing was pushed to GitHub.'),files,row);body.replaceChildren(...parts);return;}
     if(d.state!=='review'){body.replaceChildren(el('p','note','It changed no files.'));return;}
-    parts.push(el('p','note',place+' is unchanged until you add this.'+(w.unsaved?' The copy was made without the '+w.unsaved+(w.unsaved===1?' unsaved change':' unsaved changes')+' in your project.':'')));
+    const current=checks.find(c=>c.id===w.autoReview&&c.checked===w.head);
+    const reason=!current?'Ask another agent to check this version.':['failed','cancelled','interrupted'].includes(current.status)?'The check did not finish successfully.':w.autoReason;
+    parts.push(el('p','note',(project?.autoAdd?'Waiting to add to '+place+'. '+reason:place+' is unchanged until you add this.')+(w.unsaved?' The copy was made without the '+w.unsaved+(w.unsaved===1?' unsaved change':' unsaved changes')+' in your project.':'')));
     const some=(l,n=l.length)=>l.slice(0,3).join(', ')+(n>3?' and '+(n-3)+' more':'');
     for(const o of d.near?.others||[]){const b=el('div','box warn');b.append(el('b','','Another change touches the same '+(o.count===1?'file':'files')),el('p','',some(o.files,o.count)+(o.count===1?' is':' are')+' also changed by “'+o.title+'”. Add one first. If the other then clashes, nothing is added and you can send it back to its agent.'),button('Look at the other change',()=>open(o.id)));parts.push(b);}
     if(d.near?.mine.length){const b=el('div','box warn');b.append(el('b','','You are working on the same '+(d.near.mine.length===1?'file':'files')),el('p','',some(d.near.mine)+(d.near.mine.length===1?' has':' have')+' unsaved changes in your project. Commit them before you add this.'));parts.push(b);}
@@ -28,7 +31,7 @@ function show(t,{api,load,say,checks,names,open,md,project,confirm}){
     else{
       row.append(button('Add to '+place,()=>confirm('Add this change to '+place+' on this computer? Nothing is pushed to GitHub.')&&act('add',{confirm:true,head:d.head}),'go'));
       if(d.trial&&d.trialReady)row.append(button(d.trial==='godot'?'Check that the game starts':'Run its tests',()=>confirm('This runs the changed code on your computer, so look through the changes first. Run it now?')&&act('try',{confirm:true}).then(ok=>ok&&get())));
-      if(!checks.some(c=>c.checked===w.head&&!['failed','cancelled','interrupted'].includes(c.status))){const other=t.provider==='codex'?'claude':'codex';row.append(button('Ask '+names[other]+' to check it',()=>confirm('This sends the change to '+(other==='codex'?'OpenAI':'Anthropic')+' and uses your plan. Start?')&&act('check',{confirm:true,provider:other})));}
+      if(!checks.some(c=>(!project?.autoAdd||(c.id===w.autoReview&&c.status!=='completed'))&&c.checked===w.head&&!['failed','cancelled','interrupted'].includes(c.status))){const other=t.provider==='codex'?'claude':'codex';row.append(button('Ask '+names[other]+' to check it',()=>confirm('This sends the change to '+(other==='codex'?'OpenAI':'Anthropic')+' and uses your plan. Start?')&&act('check',{confirm:true,provider:other})));}
       row.append(button('Throw away',()=>confirm('Throw away everything this agent changed? This cannot be undone.')&&act('discard',{confirm:true}),'quiet'));
     }
     parts.push(row);

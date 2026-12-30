@@ -29,6 +29,8 @@ Gemini and Copilot reviews and chats have been tested with stand-ins only. The a
 
 **Edits are off by default.** With **Let it change files** enabled, Claude or Codex works from the project's latest Git commit. Uncommitted changes stay in your working folder. Inspect the diff, request a second review, discard the changes, or add them locally without pushing. Review the code before running a proposed test or launching a game, since these run with your normal computer permissions.
 
+**Add approved changes automatically** is off by default under **Settings > Projects** for each project. Turn it on, then use **Look at changes** to ask a different agent to check the change. Only a standalone **looks good** approves that version. If Node tests or a Godot startup check are detected, run them there too. They must pass. Conflicts or uncommitted work leave the change waiting. Nothing is pushed. Find **Added automatically** on Home and open the task for the maker, checker, time and **Take it back out** while the change is still the latest local commit and unpublished.
+
 ### Planned
 
 - Run multiple agents at once and detect overlapping work across branches and pull requests.

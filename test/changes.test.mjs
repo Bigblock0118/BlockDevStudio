@@ -5,7 +5,8 @@ import {access,mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promi
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryOut} from '../changes.mjs';
+import {parseSteps} from '../staff.mjs';
+import {addApproved,approvalProblem,addChange,dropBranch,dropCopy,gitFor,godotErrors,openCopy,readChanges,record,takeBack,tryCommands,tryKind,tryOut} from '../changes.mjs';
 import {editArgs,reviewArgs} from '../claude.mjs';
 import {findCommand} from '../providers.mjs';
 const there=p=>access(p).then(()=>true,()=>false),gitExe=findCommand(['git']);
@@ -40,6 +41,46 @@ test('a change stays in its copy until it is added, and can be taken back',async
     const empty=path.join(tmp,'empty');await mkdir(empty);execFileSync('git',['init','-q',empty]);await assert.rejects(openCopy(git,empty,path.join(tmp,'work'),'99999999-a'),/no saved version/);
   }finally{await rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
 });
+test('agent suggestions cannot enable automatic additions',()=>{
+  const project={id:'p',name:'Game'},ticks=String.fromCharCode(96).repeat(3),reply=ticks+'steps\n[{"do":"auto-add","project":"Game","enabled":true}]\n'+ticks;
+  for(const role of ['secretary','janitor','supervisor'])assert.deepEqual(parseSteps(role,reply,{projects:[project],tasks:[]}).cards,[]);
+  assert.equal(project.autoAdd,undefined);
+});
+const maker=work=>({id:'m',provider:'codex',projectId:'p',title:'Speed',status:'review',work:{...work,autoReview:'c'}});
+const approval={id:'c',checkOf:'m',projectId:'p',checked:'rev',provider:'claude',status:'completed',answer:'Looks good.'};
+test('automatic additions require independent approval of the current revision and passing tests',()=>{
+  const t=maker({head:'rev'});
+  assert.match(approvalProblem(t,null),/Ask another/);
+  for(const [fields,reason] of [
+    [{answer:'needs work\nFix speed'},/corrections/],[{status:'failed'},/finish/],[{status:'waiting'},/finish/],
+    [{answer:'Maybe'},/clearly/],[{answer:'looks good\nNeeds work'},/clearly/],[{answer:''},/clearly/],
+    [{provider:'codex'},/different/],[{checked:'old'},/version/],[{id:'older'},/version/]
+  ])assert.match(approvalProblem(t,{...approval,...fields}),reason);
+  assert.match(approvalProblem(t,approval,'node'),/Run/);
+  t.work.check={ok:false,kind:'node'};assert.match(approvalProblem(t,approval,'node'),/did not pass/);
+  t.work.check.ok=true;assert.equal(approvalProblem(t,approval,'node'),'');
+});
+test('approved changes respect opt-in, local work and conflicts, record attribution and support undo',async()=>{
+  const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-auto-')));
+  try{
+    const {dir,g}=await repo(tmp),git=gitFor(gitExe,path.join(tmp,'none')),project={id:'p',path:dir};
+    const t=maker(await openCopy(git,dir,path.join(tmp,'work'),'abcd1234')),w=t.work,file=path.join(dir,'player.gd');
+    await writeFile(path.join(w.dir,'player.gd'),'speed = 8\n');await record(git,w);
+    const check={...approval,checked:w.head},add=()=>addApproved(git,project,t,check);
+    assert.equal(await add(),false);assert.equal(w.state,'review');
+    project.autoAdd=true;
+    w.check={kind:'node',ok:false};assert.equal(await add(),false);assert.match(w.autoReason,/did not pass/);
+    w.check.ok=true;await writeFile(file,'my work\n');
+    assert.equal(await add(),false);assert.match(w.autoReason,/uncommitted/);assert.equal(await readFile(file,'utf8'),'my work\n');
+    await writeFile(file,'speed = 1\njump = 2\n');
+    assert.equal(await add(),true,w.autoReason);assert.equal(await readFile(file,'utf8'),'speed = 8\n');
+    const [a]=t.autoAdds;assert.deepEqual([a.task,a.maker,a.checker,a.check,a.after],['m','codex','claude','c',w.after]);assert.ok(Date.parse(a.at));
+    await takeBack(git,w);assert.equal(g('rev-parse','HEAD'),w.base);assert.equal(await add(),false);
+    w.autoReview=check.id;await writeFile(file,'speed = 3\n');g('commit','-qam','other change');
+    assert.equal(await add(),false);assert.match(w.autoReason,/same places/);assert.equal(w.state,'review');assert.equal(t.autoAdds.length,1);
+    assert.equal(await readFile(file,'utf8'),'speed = 3\n');
+  }finally{await rm(tmp,{recursive:true,force:true});}
+});
 test('a try-out uses fixed commands and hands over no keys',async()=>{
   const tmp=await mkdtemp(path.join(os.tmpdir(),'forge-try-'));
   try{
@@ -70,6 +111,9 @@ out('Done in '+process.cwd());});
     child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(tmp,'data'),PATH:bin+path.delimiter+process.env.PATH},stdio:['ignore','pipe','inherit']});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
     const {token}=await (await fetch(url+'/api/bootstrap')).json(),call=async(route,b)=>{const r=await fetch(url+route,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return {status:r.status,...await r.json()};};
     const p=await call('/api/projects',{name:'Game',path:dir}),find=async id=>(await call('/api/state')).state.tasks.find(t=>t.id===id),until=async(id,want)=>{let t;for(let i=0;i<80;i++){t=await find(id);if(t.status===want)return t;await new Promise(r=>setTimeout(r,100));}assert.fail(t.status+': '+t.log);};
+    assert.equal((await call('/api/projects/'+p.id+'/auto-add',{enabled:true,path:dir,confirm:true})).status,403);
+    await call('/api/projects/'+p.id+'/update',{autoAdd:true});
+    assert.equal((await call('/api/state')).state.projects.find(x=>x.id===p.id).autoAdd,undefined);
     const make=async(prompt,edit=true)=>{const t=await call('/api/tasks',{title:'Speed',prompt,provider:'codex',projectId:p.id,edit});await call('/api/tasks/'+t.id+'/run',{confirm:true});return t.id;};
     assert.equal((await call('/api/tasks',{title:'x',prompt:'x',provider:'ollama',model:'m',edit:true})).status,400);
     const a=await make('EDIT speed'),done=await until(a,'review'),base='/api/tasks/'+a;assert.equal(done.work.files,1);assert.equal(await readFile(path.join(dir,'player.gd'),'utf8'),'speed = 1\njump = 2\n');assert.match(done.answer,/work/);
