@@ -1,17 +1,19 @@
-// Looks at 3D models, pictures, sound and video from a project or vault. It only reads files.
+// Looks at 3D models, pictures, sound and video from a project, a vault or a file library. Only a library takes new files.
 const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
-const kinds=[['model','3D models','◆'],['picture','Images','▣'],['sound','Audio','♪'],['video','Video','▶']],PAGE=80;
+const kinds=[['model','3D models','◆'],['picture','Images','▣'],['sound','Audio','♪'],['video','Video','▶'],['other','Documents and other','▤']],PAGE=80;
 const say=t=>{$('notice').textContent=t||'';$('notice').hidden=!t;},size=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?(n/1e6).toFixed(1)+' MB':Math.max(1,Math.round(n/1e3))+' KB',num=n=>n.toLocaleString();
 const button=(text,fn)=>{const b=el('button','',text);b.type='button';b.onclick=()=>fn(b);return b;};
 const tick=(text,on,fn)=>{const l=el('label'),i=el('input');i.type='checkbox';i.checked=on;i.onchange=()=>fn(i.checked);l.append(i,text);return l;};
 const pick=(name,list,value,fn)=>{const s=el('select');s.setAttribute('aria-label',name);s.append(...list.map(([v,t])=>new Option(t,v)));s.value=value;s.onchange=()=>fn(s.value);return s;};
-let token='',kind='model',asked='',items=[],shown=PAGE,from='',current=null,kept=null,turn=0;
-async function api(url){if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;const r=await fetch(url,{headers:{'X-Forge-Token':token}}),d=await r.json();if(!r.ok)throw Error(d.error||'That did not work.');return d;}
+let token='',place='',kind='model',asked='',items=[],shown=PAGE,from='',current=null,kept=null,turn=0;
+async function api(url,method='GET',body){if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;const r=await fetch(url,{method,body,headers:{'X-Forge-Token':token}}),d=await r.json();if(!r.ok)throw Error(d.error||'That did not work.');return d;}
+const types={model:/\.glb$/i,picture:/\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i,sound:/\.(mp3|wav|ogg|m4a|flac)$/i,video:/\.(mp4|webm|mov|m4v|ogv)$/i},isLibrary=()=>from.startsWith('library/');
 const fileUrl=i=>'/studio-files/'+i.from+'?path='+encodeURIComponent(i.path);
 const clock=s=>!Number.isFinite(s)?'':s<10?s.toFixed(2)+' s':Math.floor(s/60)+':'+String((s%60).toFixed(1)).padStart(4,'0');
 
 // Each viewer fills a pane and gives back a function that stops it.
 const views={
+  async other(item,p){p.view.classList.add('plain');p.view.append(el('p','note','There is no preview for this kind of file. Open it with the program that made it. It is in '+place+' under '+item.path+'.'));p.facts([]);},
   async model(item,p){
     const T=await import('./vendor/three.js');if(p.gone)return;
     const canvas=el('canvas','three');canvas.tabIndex=0;canvas.setAttribute('role','img');canvas.setAttribute('aria-label','3D view of '+item.title+'. Use the arrow keys to turn it, plus and minus to zoom.');
@@ -35,7 +37,7 @@ const views={
     p.tools.append(button('Reset view',home),range,tick('Grid',true,v=>{grid.visible=v;draw=true;}),tick('Wireframe',false,v=>{for(const m of mats)m.wireframe=v;draw=true;}),tick('Turn by itself',false,v=>spin=v));
     if(gltf.animations.length){mixer=new T.AnimationMixer(model);const play=button('Play',()=>{playing=!playing;play.textContent=playing?'Pause':'Play';}),use=n=>{action?.stop();action=mixer.clipAction(gltf.animations[n]);action.play();mixer.update(0);draw=true;};use(0);p.tools.append(pick('Animation',gltf.animations.map((a,i)=>[i,(a.name||'Animation '+(i+1))+', '+a.duration.toFixed(1)+' s']),'0',use),play);p.stop(()=>mixer.stopAllAction());}
     const m=n=>n<.01?(n*1000).toFixed(1)+' mm':n<1?(n*100).toFixed(1)+' cm':n.toFixed(2)+' m';
-    p.facts([['Size',m(dim.x)+' wide, '+m(dim.y)+' high, '+m(dim.z)+' deep'],['Triangles',num(Math.round(triangles))],['Parts',num(parts)],['Materials',num(mats.size)],['Textures',pics.size?num(pics.size)+', largest '+Math.max(...[...pics].map(t=>Math.max(t.image?.width||0,t.image?.height||0)))+' px':'None'],['Animations',num(gltf.animations.length)]]);
+    p.facts([['Size',m(dim.x)+' wide, '+m(dim.y)+' high, '+m(dim.z)+' deep'],['Triangles',num(Math.round(triangles))],['Parts',num(parts)],['Materials',num(mats.size)],['Textures',pics.size?num(pics.size)+', largest '+Math.max(...[...pics].map(t=>Math.max(t.image?.width||0,t.image?.height||0)))+' px':'None'],['Animations',num(gltf.animations.length)],...(!pics.size&&![...geos].some(g=>g.attributes.color)&&[...mats].every(m=>{const c=m.color;return !c||Math.max(c.r,c.g,c.b)-Math.min(c.r,c.g,c.b)<.02;})?[['Color','This file has no colors of its own']]:[])]);
   },
   async picture(item,p){
     const img=el('img','fit');img.alt=item.title;p.view.classList.add('pictures','check');p.view.append(img);await new Promise((r,j)=>{img.onload=r;img.onerror=()=>j(Error('This picture could not be opened.'));img.src=fileUrl(item);});if(p.gone)return;
@@ -58,7 +60,7 @@ const views={
     p.facts([['Length',clock(len)],['Channels',data.numberOfChannels===1?'Mono':data.numberOfChannels===2?'Stereo':String(data.numberOfChannels)],['Loudest point',peak?(20*Math.log10(peak)).toFixed(1)+' dB'+(peak>=.999?', may be clipped':''):'Silent']]);
   },
   async video(item,p){
-    const v=el('video');v.controls=true;v.preload='auto';p.view.append(v);p.stop(()=>{v.pause();v.removeAttribute('src');v.load();});p.hush=()=>v.pause();await new Promise((r,j)=>{v.onloadedmetadata=r;v.onerror=()=>j(Error('This video could not be played. It may use a format this app cannot read.'));v.src=fileUrl(item);});if(p.gone)return;v.onerror=null;
+    const v=el('video');v.controls=true;v.preload='auto';p.view.append(v);p.stop(()=>{v.pause();v.removeAttribute('src');v.load();});p.hush=()=>v.pause();await new Promise((r,j)=>{v.onloadedmetadata=r;v.onerror=()=>j(Error(/\.ogv$/i.test(item.path)?'Godot’s OGV videos cannot be played here. They still work in Godot.':'This video could not be played. It may use a format this app cannot read.'));v.src=fileUrl(item);});if(p.gone)return;v.onerror=null;
     const step=n=>{v.pause();v.currentTime=Math.max(0,Math.min(v.duration,v.currentTime+n/30));};
     p.tools.append(button('Step back',()=>step(-1)),button('Step forward',()=>step(1)),pick('Speed',[['0.25','Quarter speed'],['0.5','Half speed'],['1','Normal speed'],['2','Double speed']],'1',x=>v.playbackRate=Number(x)),tick('Loop',false,x=>v.loop=x),button('Save this picture',()=>{const c=el('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);c.toBlob(b=>{if(!b)return say('This picture could not be saved.');const a=el('a');a.href=URL.createObjectURL(b);a.download=item.title.replace(/[^\w .-]+/g,'_')+' at '+v.currentTime.toFixed(2)+'s.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);},'image/png');}));
     p.facts([['Size',v.videoWidth+' × '+v.videoHeight+' px'],['Length',clock(v.duration)],['One step','A thirtieth of a second']]);
@@ -67,7 +69,7 @@ const views={
 let panes=[];
 function pane(item){
   const box=el('article','pane'),head=el('header'),words=el('div'),view=el('div','view'),tools=el('div','tools'),facts=el('dl','facts'),state=el('p','state','Opening.'),stops=[];words.append(el('h2','',item.title),el('small','',item.path));head.append(words);view.append(state);box.append(head,view,tools,facts);tools.hidden=true;
-  const p={item,box,view,tools,gone:false,stop:f=>p.gone?f():stops.push(f),end(){p.gone=true;for(const f of stops.splice(0).reverse())try{f();}catch{}box.remove();},facts(list){facts.replaceChildren(...[...list,['File',size(item.size)]].map(([k,v])=>{const d=el('div');d.append(el('dt','',k),el('dd','',v));return d;}));}};
+  const p={item,box,view,tools,gone:false,stop:f=>p.gone?f():stops.push(f),end(){p.gone=true;for(const f of stops.splice(0).reverse())try{f();}catch{}box.remove();},facts(list){facts.replaceChildren(...[...(item.about?[['About',item.about]]:[]),...list,['File',size(item.size)]].map(([k,v])=>{const d=el('div');d.append(el('dt','',k),el('dd','',v));return d;}));}};
   const same=()=>kept===p;p.head=()=>{head.querySelector('button')?.remove();head.append(button(same()?'Stop comparing':'Keep to compare',()=>{if(same()){kept=null;if(current&&current!==p){p.end();panes=[current];}}else{if(kept){kept.end();panes=panes.filter(x=>x!==kept);}kept=p;say('');}for(const x of panes)x.head();}));};p.head();
   p.facts([]);views[item.kind](item,p).then(()=>{if(!p.gone){state.remove();tools.hidden=false;}},e=>{if(!p.gone){state.textContent=e.message;tools.hidden=true;}});return p;
 }
@@ -76,17 +78,29 @@ function open(item){
   $('empty').hidden=true;current=pane(item);panes=kept?[kept,current]:[current];$('stage').append(current.box);for(const x of panes)x.head();render();
 }
 function render(){
-  const q=$('find').value.trim().toLowerCase().split(/\s+/).filter(Boolean),all=items.filter(i=>q.every(w=>i.path.toLowerCase().includes(w))),list=all.filter(i=>i.kind===kind),box=$('list'),at=document.activeElement?.dataset?.path;
-  $('kinds').replaceChildren(...kinds.map(([k,name])=>{const b=button(name+' '+num(all.filter(i=>i.kind===k).length),()=>{kind=k;shown=PAGE;render();$('kinds').querySelector('[aria-pressed=true]').focus();});b.setAttribute('aria-pressed',String(k===kind));return b;}));
-  $('count').textContent=list.length?'':items.length?'Nothing here matches.':from?'No models, images, audio or video found here.':'Add a project or a vault first.';
+  const q=$('find').value.trim().toLowerCase().split(/\s+/).filter(Boolean),all=items.filter(i=>q.every(w=>(i.path+' '+(i.about||'')).toLowerCase().includes(w))),list=all.filter(i=>i.kind===kind),box=$('list'),at=document.activeElement?.dataset?.path;
+  $('kinds').replaceChildren(...kinds.filter(k=>k[0]!=='other'||isLibrary()).map(([k,name])=>{const b=button(name+' '+num(all.filter(i=>i.kind===k).length),()=>{kind=k;shown=PAGE;render();$('kinds').querySelector('[aria-pressed=true]').focus();});b.setAttribute('aria-pressed',String(k===kind));return b;}));
+  $('count').textContent=list.length?'':items.length?'Nothing here matches.':isLibrary()?'This library is empty. Add the first file above.':from?'No models, images, audio or video found here.':'Add a project or a vault first.';
   box.replaceChildren(...list.slice(0,shown).map(i=>{const b=button('',()=>open(i)),w=el('span');if(i.kind==='picture'){const m=el('img');m.loading='lazy';m.alt='';m.src=fileUrl(i);b.append(m);}else b.append(el('span','face',kinds.find(k=>k[0]===i.kind)[2]));w.append(el('b','',i.title),el('small','',(i.path.includes('/')?i.path.slice(0,i.path.lastIndexOf('/'))+' · ':'')+size(i.size)));b.append(w);b.title=i.path;b.dataset.path=i.path;if(current?.item===i)b.setAttribute('aria-current','true');return b;}));$('more').hidden=list.length<=shown;if(at)box.querySelector('[data-path="'+CSS.escape(at)+'"]')?.focus({preventScroll:true});
 }
 async function load(id){
   from=id;const mine=++turn;items=[];$('list').replaceChildren();$('count').textContent='Looking through the files.';try{sessionStorage.setItem('studio',id);}catch{}
-  try{const d=await api('/api/studio/items?from='+encodeURIComponent(id));if(mine!==turn)return;items=d.items.map(i=>({...i,from:id}));if(d.more)say('This folder is very large, so only part of it is shown.');if(!asked&&!items.some(i=>i.kind===kind))kind=kinds.find(([k])=>items.some(i=>i.kind===k))?.[0]||kind;shown=PAGE;render();}catch(e){if(mine===turn){$('count').textContent='';say(e.message);}}
+  $('add').hidden=!isLibrary();$('sent').textContent='';
+  try{const d=isLibrary()?await api('/api/library/'+id.slice(8),'POST'):await api('/api/studio/items?from='+encodeURIComponent(id));if(mine!==turn)return;place=$('where').textContent=d.dir||'';items=(d.items||d.files.map(f=>({...f,kind:Object.keys(types).find(k=>types[k].test(f.path))||'other',title:f.path.slice(f.path.lastIndexOf('/')+1)}))).map(i=>({...i,from:id}));if(!isLibrary()&&kind==='other')kind='model';if(d.more)say('This folder is very large, so only part of it is shown.');if(!asked&&!items.some(i=>i.kind===kind))kind=kinds.find(([k])=>items.some(i=>i.kind===k))?.[0]||kind;shown=PAGE;render();}catch(e){if(mine===turn){$('count').textContent='';say(e.message);}}
 }
+// One at a time, so a large batch does not crowd out the app.
+let sending=false;
+async function send(files){
+  if(sending||!files.length||!isLibrary())return;sending=true;$('choose').disabled=true;const to=from,saved=[],failed=[];
+  for(const [n,f] of files.entries()){$('sent').textContent='Saving '+(n+1)+' of '+files.length+': '+f.name;try{saved.push(await api('/api/library/'+to.slice(8)+'?'+new URLSearchParams({name:f.name,with:$('with').value,about:$('what').value}),'PUT',f));}catch(e){failed.push(f.name+': '+(e.message==='Failed to fetch'?'It could not be read. Folders cannot be added.':e.message));}}
+  sending=false;$('choose').disabled=false;$('pickfiles').value='';if(from===to){await load(to);if(saved.length){$('what').value='';const i=items.find(i=>i.path===saved.at(-1).path);if(i){kind=i.kind;open(i);}}}
+  $('sent').textContent=(saved.length?'Saved '+saved.map(s=>s.path).slice(0,6).join(', ')+(saved.length>6?' and '+(saved.length-6)+' more':'')+'. ':'')+(failed.length?'Not saved: '+failed.join(' '):'');
+}
+$('choose').onclick=()=>$('pickfiles').click();$('pickfiles').onchange=()=>send([...$('pickfiles').files]);$('add').querySelector('form').onsubmit=e=>e.preventDefault();
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(place);$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy this location',2000);}catch{say('It could not be copied. Select the text instead.');}};
+addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();e.dataTransfer.dropEffect=isLibrary()?'copy':'none';}});addEventListener('drop',e=>{if(!e.dataTransfer?.files.length)return;e.preventDefault();if(isLibrary()){$('add').open=true;send([...e.dataTransfer.files]);}});
 let typing;$('find').oninput=()=>{clearTimeout(typing);typing=setTimeout(()=>{shown=PAGE;render();},150);};$('more').onclick=()=>{shown+=PAGE;render();};$('from').onchange=()=>{asked='';load($('from').value);};
 try{
-  const s=(await api('/api/state')).state,group=(name,list,kind)=>{const g=el('optgroup');g.label=name;g.append(...list.map(x=>new Option(x.name,kind+'/'+x.id)));return list.length?[g]:[];};$('from').append(...group('Projects',s.projects,'project'),...group('Vaults',s.vaults||[],'vault'));
+  const s=(await api('/api/state')).state,group=(name,list,kind)=>{const g=el('optgroup');g.label=name;g.append(...list.map(x=>new Option(x.name,kind+'/'+x.id)));return list.length?[g]:[];};$('from').append(...(s.hub?group('File libraries',[...s.projects.filter(p=>p.notes).map(p=>({id:p.id,name:p.name+' library'})),{id:'everyone',name:'Library for every shared project'}],'library'):[]),...group('Projects',s.projects,'project'),...group('Vaults',s.vaults||[],'vault'));
   let last='';try{last=sessionStorage.getItem('studio')||'';}catch{}const ask=new URLSearchParams(location.hash.slice(1)),want=ask.get('from')||last;if(kinds.some(k=>k[0]===ask.get('kind')))kind=asked=ask.get('kind');if([...$('from').options].some(o=>o.value===want))$('from').value=want;if($('from').value)load($('from').value);else render();
 }catch{say('BlockDevStudio is not responding. Check that it is still running.');}

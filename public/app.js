@@ -41,7 +41,7 @@ const keep=(box,options,want)=>{const now=box.value||want;box.replaceChildren(..
 let needs='';
 function draft(){let d=null;try{d=JSON.parse(sessionStorage.getItem('draft'));sessionStorage.removeItem('draft');}catch{}if(!d||typeof d.text!=='string')return;$('prompt').value=d.text;$('prompt').rows=9;const p=state.projects.find(p=>p.name.toLowerCase()===String(d.project).toLowerCase());needs=p||!d.project?'':String(d.project).slice(0,80);if(p)$('project').value=p.id;$('edit').checked=d.edit===true;picks();$('prompt').focus();$('prompt').setSelectionRange(0,0);}
 // Model and effort for this one task. They start at what is set for the agent.
-const levels={none:'None',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',max:'Maximum',ultra:'Ultra'};let tuned='';
+const levels={none:'None',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',persistent:'Persistent',max:'Maximum',ultra:'Ultra'};let tuned='';
 function tune(who){
   const a=agents?.find(a=>a.provider===who),k=a?.offered,show=!!k&&(k.models.length>0||k.efforts.length>0&&!k.effortNeedsModel);$('tune').hidden=!show;if(!show){tuned='';return;}
   const key=JSON.stringify([who,k,a.now]);if(key!==tuned){tuned=key;$('model').replaceChildren(new Option(a.now.model?'As in Settings ('+(k.models.find(m=>m.id===a.now.model)?.name||a.now.model)+')':'As in Settings',''),...k.models.map(m=>new Option(m.name,m.id)));$('model').parentNode.hidden=!k.models.length;$('effort').value='';}

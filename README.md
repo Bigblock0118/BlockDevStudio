@@ -140,6 +140,12 @@ Watches a shared test branch (`playtest` unless changed) of a project hosted on 
 
 For a build that passed its checks and was marked as working, **Open one pull request** shows the text first. After you confirm, it creates a `test-build/...` branch at exactly that version and opens one pull request. Nothing is merged. It does not create the test branch, add updates to it, or take updates out.
 
+## File library
+
+Every project that shares notes has a `Library` folder in the studio vault, and `Everyone` has one for all of them. Each holds `Models`, `Pictures`, `Sounds`, `Videos`, `Documents` and `Other`. Add files on the Studio page, or save there from any program. An added file gets a note beside it (`barrel.glb.md`) with what it is, what made it and when. Nothing is ever replaced.
+
+Agents with the shared notes permission get a list of their own project's library and the one for everyone, best matches first. Claude and Copilot are given those folders to read while they cannot edit, and Codex can read them from its sandbox. A task that may change files asks for a library file in `library-files.txt`; the app checks the request, copies the file into the agent's copy of the project and shows it with the other changes for review.
+
 ## Studio page
 
 Open **Studio** in the menu to look at GLB models, images, audio and video from a project or vault. It only reads files, and serves media types only. The 3D view uses three.js r188 (MIT), kept in `public/vendor` so nothing loads from the web. To rebuild it, install `three@0.188.0` and `esbuild` in an empty folder, save `three-entry.txt` there as `entry.js`, and run `npx esbuild entry.js --bundle --minify --format=esm --legal-comments=none --outfile=three.js`. Models packed with Draco or Meshopt are not supported yet.

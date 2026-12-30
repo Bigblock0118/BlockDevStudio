@@ -74,7 +74,7 @@ function agents(){
   if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus({preventScroll:true});
 }
 // ---- The person's own settings for each agent.
-let controls=null;const levels={none:'None',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',max:'Maximum',ultra:'Ultra'};
+let controls=null;const levels={none:'None',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',persistent:'Persistent',max:'Maximum',ultra:'Ultra'};
 async function setAgent(id,change){say('');try{controls.now=await api('/api/controls',{id,change});}catch(e){say(e.message);}agents();roles();}
 function controlsFor(a){
   const k=controls?.offered[a.id];if(!k||a.state==='missing')return null;

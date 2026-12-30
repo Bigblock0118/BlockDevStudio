@@ -18,6 +18,7 @@ import {readToolbox} from './toolbox.mjs';
 import {findVaults,listVault,readNote,sendFile,vaultFile} from './vaults.mjs';
 import {listHistory,readHistory} from './history.mjs';
 import {tidy,untidy} from './cleanup.mjs';
+import {bringFiles,libraryFor,openLibrary,readLibrary,saveToLibrary} from './library.mjs';
 import {badName,keepNote,layOut,logBuild,notesFor,shareProject} from './hub.mjs';
 import {draftPr,ghApi,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
 import {addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
@@ -105,9 +106,14 @@ async function holdBack(id){
 // ---- The studio vault and the shared test builds.
 const hub=()=>state.vaults?.find(v=>v.id===state.hub)||null;
 // Notes for an agent: the Everyone folder plus this project's own folder. Solo projects get none.
-async function sharedNotes(project,about){
+async function sharedNotes(project,about,edit=false){
   const vault=hub();if(!vault||!project?.notes)return null;
-  try{return await notesFor(vault.path,project.notes,about);}catch{return {text:'',given:[],left:[],problem:true};}
+  try{const notes=await notesFor(vault.path,project.notes,about),lib=await libraryFor(vault.path,project.notes,about,{edit});return {...notes,text:notes.text+lib.text,files:lib.count,dirs:lib.dirs};}catch{return {text:'',given:[],left:[],files:0,dirs:[],problem:true};}
+}
+// Where the file library of a project is. "everyone" is the one that every shared project may use.
+function libraryPlace(id){
+  const vault=hub();if(!vault)throw error('Make the studio vault first. The library is kept inside it.',409);if(id==='everyone')return [vault.path,null];
+  const p=state.projects.find(p=>p.id===id);if(!p)throw error('Project not found',404);if(!p.notes)throw error(p.name+' does not share notes yet. Turn that on in Settings, under Shared notes, to give it a library.',409);return [vault.path,p.notes];
 }
 const buildReads=new Map();
 async function buildSetup(p){
@@ -248,7 +254,7 @@ async function startTask(task){
 // Codex may write in its own copy only: no network, no temporary folders, no other folders from its settings.
 const CODEX_EDIT=['workspace-write','-c','sandbox_workspace_write.network_access=false','-c','sandbox_workspace_write.writable_roots=[]','-c','sandbox_workspace_write.exclude_tmpdir_env_var=true','-c','sandbox_workspace_write.exclude_slash_tmp=true'];
 // Runs one turn of one agent. A chat brings its own words. A task uses the review rules.
-async function runAgent(task,{cwd,exe,controller,resume,chat=false,prompt='',files=false,messages=null,notes='',edit=false}){
+async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,prompt='',files=false,messages=null,notes='',edit=false}){
   const use=useFor(control(task.provider),task.use);
   if(task.provider==='codex'){
     const instruction=chat?prompt:(resume?'':ASK_RULES+'\n\n')+(edit?EDIT_RULES:'Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.')+'\n\n'+(resume?replyPrompt(task.ask.question,task.reply):notes+task.prompt);
@@ -281,13 +287,14 @@ async function runAgent(task,{cwd,exe,controller,resume,chat=false,prompt='',fil
     if(!task.answer&&!controller.signal.aborted)throw Error('Codex finished without a response. Check its sign-in and the events above.');
   } else if(task.provider==='claude'){
     await runClaudeReview(exe,cwd,chat?prompt:resume?replyPrompt(task.ask.question,task.reply):notes+task.prompt,controller.signal,{
-      ...(chat?{intro:'',files}:{}),...(edit?{edit:EDIT_RULES}:{}),extra:useArgs('claude',use),resume:resume?task.session:null,session:id=>{task.session=id;},
+      ...(chat?{intro:'',files}:{}),...(edit?{edit:EDIT_RULES}:{}),extra:[...useArgs('claude',use),...(edit?[]:dirs.map(d=>'--add-dir='+d))], // Never while it may edit: an added folder could then be changed.
+      resume:resume?task.session:null,session:id=>{task.session=id;},
       progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u),crew:(id,change)=>setCrew(task,id,change),limit:noteClaudeLimit
     });
   } else if(reviewer(task.provider)){
     await runReviewer(task.provider,exe,cwd,chat?prompt:resume?replyPrompt(task.ask.question,task.reply):(task.spare?await copyFiles(cwd):'')+notes+task.prompt,controller.signal,{
-      ...(chat?{intro:'',files}:{}),use,resume:resume?task.session:null,session:id=>{task.session=id;},progress:message=>append(task,message),answer:message=>{task.answer=(task.spare?plainPaths(message,cwd):message).slice(-MAX_LOG);},
+      ...(chat?{intro:'',files}:{}),dirs,use,resume:resume?task.session:null,session:id=>{task.session=id;},progress:message=>append(task,message),answer:message=>{task.answer=(task.spare?plainPaths(message,cwd):message).slice(-MAX_LOG);},
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>{if(u.total)task.usage=task.usageBefore;addUsage(task,u);}
     });
   } else {
@@ -310,8 +317,8 @@ async function resetWork(git,task){await recordWork(git,task);await resetCopy(gi
 async function executeTask(task,project,exe,controller,resume){
   let ended='failed'; // Shown only once the work is fully recorded.
   try {
-    const shared=resume||!allowed(task.provider,'notes')?null:await sharedNotes(project,task.title+' '+task.prompt);
-    if(shared){task.notes={given:shared.given,left:shared.left.length};append(task,shared.problem?'The studio vault could not be read, so no notes were given.\n':'Studio vault: '+shared.given.length+' notes given'+(shared.left.length?', '+shared.left.length+' did not fit':'')+'.\n');}
+    const shared=allowed(task.provider,'notes')?await sharedNotes(project,task.title+' '+task.prompt,!!task.edit):null;
+    if(shared&&!resume){task.notes={given:shared.given,left:shared.left.length};append(task,shared.problem?'The studio vault could not be read, so no notes were given.\n':'Studio vault: '+shared.given.length+(shared.given.length===1?' note':' notes')+' given'+(shared.left.length?', '+shared.left.length+' did not fit':'')+(shared.files?'. Library: '+shared.files+(shared.files===1?' file':' files')+' to choose from':'')+'.\n');}
     let cwd=project?.path;
     if(task.edit){
       const git=await copyGit();
@@ -324,7 +331,7 @@ async function executeTask(task,project,exe,controller,resume){
       const git=await copyGit();await dropSpare(git,task);task.spare=await openCopy(git,project.path,path.join(dataDir,'work'),task.id);await save();
       append(task,'Gemini reads a temporary copy of your last saved version.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
     }
-    if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:shared?.text||''});
+    if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:shared?.text||'',dirs:shared?.dirs||[]});
     if(controller.signal.aborted)ended='cancelled';
     else{
       if(resume)(task.talk||=[]).push({question:task.ask.question,answer:task.reply,at:now()});
@@ -336,6 +343,8 @@ async function executeTask(task,project,exe,controller,resume){
   finally{
     if(task.spare)try{await dropSpare(await copyGit(),task);}catch{append(task,'The temporary copy could not be removed yet. It is removed the next time BlockDevStudio starts.\n');}
     if(task.edit&&openWork(task)&&ended!=='waiting')try{
+      const vault=hub(),got=vault&&project?.notes&&allowed(task.provider,'notes')?await bringFiles(vault.path,project.notes,workDir(task)):null;
+      if(got){append(task,'From the library: '+got.done.length+(got.done.length===1?' file':' files')+' copied in.\n'+got.refused.map(r=>'Not copied: '+r+'\n').join(''));if(got.refused.length)task.answer=(task.answer+'\n\nNot copied from the library:\n'+got.refused.map(r=>'- '+r).join('\n')).slice(-MAX_LOG);}
       const git=await copyGit();await recordWork(git,task);
       if(!task.work.files){await closeWork(git,task,'none');append(task,'No files were changed.\n');}
       else{append(task,task.work.files+(task.work.files===1?' file':' files')+' changed in the copy. Your project is unchanged.\n');if(ended==='completed')ended='review';}
@@ -380,11 +389,11 @@ async function startChat(chat){
       if(chat.provider==='codex'&&!(exe=resolveCodexLaunch()))throw Error('Codex was not found. Check it in Settings.');
       if(reviewer(chat.provider)&&!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id===chat.provider))))throw Error(NAMES[chat.provider]+' was not found. Check it in Settings.');
       if(chat.provider==='claude'&&!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id==='claude'))))throw Error('Claude was not found. Check it in Settings.');
-      const shared=chat.role==='chat'&&allowed(chat.provider,'notes')&&chat.place?.project&&!chat.session?await sharedNotes(place,chat.title+' '+chat.messages.at(-1).text):null;if(shared?.given.length)say(chat,'note','Given '+shared.given.length+(shared.given.length===1?' note':' notes')+' from the studio vault: '+shared.given.slice(0,12).join(', ')+(shared.given.length>12?' and more':'')+'.');
+      const library=chat.role==='chat'&&allowed(chat.provider,'notes')&&chat.place?.project?await sharedNotes(place,chat.title+' '+chat.messages.at(-1).text):null,shared=chat.session?null:library;if(shared?.given.length)say(chat,'note','Given '+shared.given.length+(shared.given.length===1?' note':' notes')+' from the studio vault: '+shared.given.slice(0,12).join(', ')+(shared.given.length>12?' and more':'')+'.');
       const prompt=chatPrompt(chat,shared?.text||facts(chat.role,state,chat.role==='secretary'?await getLimits():null),where),said=chat.messages.filter(m=>m.from!=='note');
       const messages=chat.provider==='ollama'?[...said.slice(0,-1).slice(-30).map(m=>({role:m.from==='you'?'user':'assistant',content:m.text})),{role:'user',content:chatPrompt({...chat,session:'local'},facts(chat.role,state,null),where)}]:null;
       if(controller.signal.aborted)throw Error('Stopped.');
-      await runAgent(chat,{cwd,exe,controller,resume:chat.provider!=='ollama'&&isSession(chat.session),chat:true,prompt,files:!!place,messages});
+      await runAgent(chat,{cwd,exe,controller,resume:chat.provider!=='ollama'&&isSession(chat.session),chat:true,prompt,files:!!place,messages,dirs:library?.dirs||[]});
       if(controller.signal.aborted)throw Error('Stopped.');
       const {text,cards,dropped}=parseSteps(chat.role,chat.answer,state,place);
       say(chat,'agent',text||(cards.length?'Here is what I suggest.':'I have nothing to add.'),{...(cards.length?{cards}:{}),...(dropped?{dropped}:{})});chat.status='idle';
@@ -447,10 +456,10 @@ const server=http.createServer(async(req,res)=>{
       // Pictures packed inside a 3D model reach the page as blob addresses, which it makes itself.
       res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' blob: data:; img-src 'self' blob: data:; frame-ancestors 'none'; base-uri 'none'");
     }if(route==='/vault')res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/vault-files; HttpOnly; SameSite=Strict');const [name,mime]=staticRoutes[route];res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store'});const file=await readFile(path.join(base,'public',name));return res.end(name.endsWith('.html')&&settings().theme!=='system'?String(file).replace('<html lang="en">','<html lang="en" data-theme="'+settings().theme+'">'):file);}
-    const media=req.method==='GET'&&route.match(/^\/(?:vault-files|studio-files\/(project|vault))\/([\w-]+)$/);
+    const media=req.method==='GET'&&route.match(/^\/(?:vault-files|studio-files\/(project|vault|library))\/([\w-]+)$/);
     if(media){
       if(!String(req.headers.cookie||'').split(/;\s*/).includes('forge_media='+mediaToken)||req.headers['sec-fetch-site']==='cross-site')throw error('Unauthorized',403);
-      const v=(media[1]==='project'?state.projects:state.vaults)?.find(v=>v.id===media[2]),found=v&&await vaultFile(v.path,url.searchParams.get('path'));if(!found||found.kind==='note')throw error('File not found',404);
+      const v=media[1]==='library'?{path:await openLibrary(...libraryPlace(media[2]))}:(media[1]==='project'?state.projects:state.vaults)?.find(v=>v.id===media[2]),found=v&&await vaultFile(v.path,url.searchParams.get('path'));if(!found||found.kind==='note')throw error('File not found',404);
       return sendFile(req,res,found);
     }
     if(req.method==='GET'&&!route.startsWith('/api/')&&String(req.headers.accept||'').includes('text/html')){res.writeHead(404,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});return res.end(await readFile(path.join(base,'public','missing.html')));}
@@ -522,6 +531,9 @@ const server=http.createServer(async(req,res)=>{
         if(b.confirm!==true)throw error('Confirm first.');const s=await buildSetup(p),pr=await openPr(s.api,s.repo,s.where,b.sha,{title:textField(b.title,200),body:textField(b.body,60000)},marks()[b.sha]?.result==='works');buildReads.delete(p.id);return json(res,201,pr);
       }
     }
+    const lib=route.match(/^\/api\/library\/([\w-]+)$/);
+    if(lib&&req.method==='POST'){const dir=await openLibrary(...libraryPlace(lib[1]));return json(res,200,{dir,...await readLibrary(dir)});}
+    if(lib&&req.method==='PUT'){const [root,project]=libraryPlace(lib[1]),q=k=>String(url.searchParams.get(k)||'').slice(0,2000);return json(res,201,await saveToLibrary(root,project,{name:q('name').slice(0,240),from:req,madeWith:q('with'),about:q('about')}));}
     if(req.method==='GET'&&route==='/api/studio/items'){const [,kind,id]=String(url.searchParams.get('from')).match(/^(project|vault)\/([\w-]+)$/)||[],v=(kind==='project'?state.projects:kind==='vault'?state.vaults:null)?.find(v=>v.id===id);if(!v)throw error('Project or vault not found',404);return json(res,200,await listVault(v.path,{kinds:['model','picture','video','sound']}));}
     const vaultRoute=route.match(/^\/api\/vaults\/([\w-]+)\/(items|note|remove)$/);
     if(vaultRoute){

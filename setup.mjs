@@ -46,7 +46,7 @@ export async function findProjects(registered,{home=os.homedir(),max=4000}={}){
 // ---- Connecting agents. Every command here is fixed; nothing comes from the page.
 const installs={claude:['winget','install','--exact','--id','Anthropic.ClaudeCode'],copilot:['winget','install','--exact','--id','GitHub.Copilot'],codex:['npm.cmd','install','-g','@openai/codex'],
   // The official one-line installer, written without a pipe because cmd would read one as its own.
-  grok:['powershell.exe','-NoProfile','-Command','iex','(irm','https://x.ai/cli/install.ps1)']};
+  grok:['powershell.exe','-NoProfile','-Command','iex','(irm','https://x.ai/cli/unified/install.ps1)']};
 const signIns={claude:['auth','login'],codex:['login'],copilot:[],gemini:[],grok:['login']};
 const run=(file,args)=>new Promise(resolve=>execFile(file,args,{timeout:12000,maxBuffer:64*1024,windowsHide:true,shell:false},(e,out='',err='')=>resolve({ok:!e,out,err})));
 function launchOf(id){

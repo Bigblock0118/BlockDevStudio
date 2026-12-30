@@ -37,7 +37,7 @@ test('terminal steps are fixed commands and refuse unsafe paths',()=>{
   const at=command=>({launch:()=>({command,prefix:[]})});
   assert.deepEqual(terminalArgs('claude','signin',at('C:\\Program Files\\claude.exe')).slice(-3),['C:\\Program Files\\claude.exe','auth','login']);
   assert.deepEqual(terminalArgs('codex','install').slice(-4),['npm.cmd','install','-g','@openai/codex']);assert.ok(terminalArgs('claude','install')[3].includes(' '));
-  assert.equal(terminalArgs('claude','signin',at('C:\\a&calc\\claude.exe')),null);assert.deepEqual(terminalArgs('grok','install').slice(-6),['powershell.exe','-NoProfile','-Command','iex','(irm','https://x.ai/cli/install.ps1)']);assert.deepEqual(terminalArgs('grok','signin',at('C:\\g\\grok.exe')).slice(-2),['C:\\g\\grok.exe','login']);assert.equal(terminalArgs('gemini','install'),null);assert.equal(terminalArgs('constructor','signin',at('x')),null);
+  assert.equal(terminalArgs('claude','signin',at('C:\\a&calc\\claude.exe')),null);assert.deepEqual(terminalArgs('grok','install').slice(-6),['powershell.exe','-NoProfile','-Command','iex','(irm','https://x.ai/cli/unified/install.ps1)']);assert.deepEqual(terminalArgs('grok','signin',at('C:\\g\\grok.exe')).slice(-2),['C:\\g\\grok.exe','login']);assert.equal(terminalArgs('gemini','install'),null);assert.equal(terminalArgs('constructor','signin',at('x')),null);
 });
 test('every saved look exists in the drawing code',async()=>{
   const code=await readFile(new URL('../public/office.js',import.meta.url),'utf8');globalThis.matchMedia=()=>({matches:true});
