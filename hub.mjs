@@ -15,7 +15,7 @@ async function folder(root,rel){
 }
 export async function layOut(root,name){
   await folder(root,EVERYONE);await folder(root,PROJECTS);
-  await place(path.join(root,'Start here.md'),'# '+name+'\n\n- **'+EVERYONE+'** holds notes for every shared project.\n- **'+PROJECTS+'** has one folder for each shared project. Only agents working on that project are given its notes.\n');
+  await place(path.join(root,'Start here.md'),'# '+name+'\n\n- **'+EVERYONE+'** holds notes for every shared project.\n- **'+PROJECTS+'** has one folder for each shared project. Only agents working on that project are given its notes.\n- Notes in a folder named **Reference** are only for people. Agents are not handed those.\n');
 }
 export async function shareProject(root,name){
   if(badName(name))throw fail('That name cannot be used for a folder.');
@@ -26,7 +26,9 @@ const words=s=>new Set(String(s).toLowerCase().match(/[\p{L}\d]{4,}/gu)||[]);
 export async function notesFor(root,project,about,max=MAX_NOTES){
   const scopes=[EVERYONE+'/',PROJECTS+'/'+project+'/'],want=words(about),{items}=await listVault(root);
   const score=i=>(/(^|\/)start here\.md$/i.test(i.path)?1000:0)+[...words(i.path+' '+i.title+' '+i.text+' '+(i.tags||[]).join(' '))].filter(w=>want.has(w)).length;
-  const mine=items.filter(i=>i.kind==='note'&&scopes.some(s=>i.path.startsWith(s))).map(i=>({...i,score:score(i)})).sort((a,b)=>b.score-a.score||b.changed-a.changed);
+  // Notes in a folder named Reference are for people. Agents are not handed those.
+  // A note about one library file is given with the library list instead.
+  const mine=items.filter(i=>{const own=i.kind==='note'&&scopes.find(s=>i.path.startsWith(s)),rest=own&&i.path.slice(own.length);return own&&!/^(.*\/)?reference\//i.test(rest)&&!/^Library\/.*\.[a-z0-9]{1,12}\.md$/i.test(rest);}).map(i=>({...i,score:score(i)})).sort((a,b)=>b.score-a.score||b.changed-a.changed);
   const given=[],left=[],parts=[];let size=0;
   for(const i of mine){
     const found=i.size<=max-size?await vaultFile(root,i.path):null;let text='';if(found)try{text=(await readNote(found)).trim();}catch{}

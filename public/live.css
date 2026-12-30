@@ -58,3 +58,4 @@ a.sign{pointer-events:auto;color:#ffd9ae;text-decoration:underline;z-index:1}.ta
 
 .rename{margin:8px 0 0;font-size:14px}
 .rename a{color:var(--accent)}
+.door{position:absolute;z-index:0;border-radius:4px}.door:hover{background:#ffffff14;box-shadow:inset 0 0 0 2px #ffd9ae}

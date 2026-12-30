@@ -3,6 +3,7 @@ import {existsSync} from 'node:fs';
 import {readFile,readdir,stat} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {findMeshy,MESHY_VERSION} from './meshy.mjs';
 import {paidRoute} from './reviewers.mjs';
 import {hasAlternateRoute,subscriptionStatus} from './claude.mjs';
 import {findCommand,findProviderExecutable,getModels,nativeExecutable,providers,resolveCodexLaunch} from './providers.mjs';
@@ -44,10 +45,14 @@ export async function findProjects(registered,{home=os.homedir(),max=4000}={}){
 }
 
 // ---- Connecting agents. Every command here is fixed; nothing comes from the page.
-const installs={claude:['winget','install','--exact','--id','Anthropic.ClaudeCode'],copilot:['winget','install','--exact','--id','GitHub.Copilot'],codex:['npm.cmd','install','-g','@openai/codex']};
-const signIns={claude:['auth','login'],codex:['login'],copilot:[],gemini:[]};
+const installs={claude:['winget','install','--exact','--id','Anthropic.ClaudeCode'],copilot:['winget','install','--exact','--id','GitHub.Copilot'],codex:['npm.cmd','install','-g','@openai/codex'],
+  // The official one-line installer, written without a pipe because cmd would read one as its own.
+  grok:['powershell.exe','-NoProfile','-Command','iex','(irm','https://x.ai/cli/unified/install.ps1)']};
+installs.meshy=['npm.cmd','install','-g','meshy-cli@'+MESHY_VERSION];
+const signIns={meshy:['auth','login'],claude:['auth','login'],codex:['login'],copilot:[],gemini:[],grok:['login']};
 const run=(file,args)=>new Promise(resolve=>execFile(file,args,{timeout:12000,maxBuffer:64*1024,windowsHide:true,shell:false},(e,out='',err='')=>resolve({ok:!e,out,err})));
 function launchOf(id){
+  if(id==='meshy'){const file=findMeshy();return file?{command:file,prefix:[]}:null;}
   if(id==='codex')return resolveCodexLaunch();
   const file=findProviderExecutable(providers.find(p=>p.id===id));return nativeExecutable(file)?{command:file,prefix:[]}:null;
 }
@@ -57,6 +62,10 @@ export async function agentStates({env=process.env,exec=run,launch=launchOf,mode
     const base={id:p.id,name:p.name,runs:p.runnable,canInstall:!!installs[p.id],docs:p.setup?.docs||(p.id==='ollama'?'https://ollama.com/download':'')};
     if(p.id==='ollama'){const list=await models().catch(()=>null);return {...base,state:!list?'missing':list.length?'ready':'empty',models:list?.map(m=>m.name)||[]};}
     const go=launch(p.id);if(!go)return {...base,state:'missing'};
+    if(p.id==='grok'){
+      if(Object.keys(env).some(k=>k.toUpperCase()==='XAI_API_KEY'&&env[k]))return {...base,state:'other'};
+      const r=await exec(go.command,[...go.prefix,'models']),said=r.out+r.err;return {...base,state:/api[ _]key/i.test(said)?'other':r.ok&&/you are logged in/i.test(said)?'found':'signin'};
+    }
     if(!p.runnable)return {...base,state:'found'};
     if(p.id==='claude'){
       if(hasAlternateRoute(env))return {...base,state:'other'};
@@ -97,7 +106,7 @@ export function cleanDesign(kind,v){
 }
 export const LOOKS=Object.freeze({styles:['classic','cabin','castle','space','arcade','garden','beach'],skies:['night','sunset','day','snow'],layouts:['work-top','files-top','work-top-flip','files-top-flip']});
 // ---- Room labels. Only changed ones are saved. The page has the standard names.
-export const ROOMS=Object.freeze({shared:['chat','vault','studio','model','pr','spare','wait'],project:['work','meeting','files','lounge']});
+export const ROOMS=Object.freeze({shared:['chat','vault','studio','model','art','sound','film','pr','spare','wait'],project:['work','meeting','files','lounge']});
 export function setLabel(labels,room,name,project=false){
   if(!(ROOMS.project.includes(room)||!project&&ROOMS.shared.includes(room))||typeof name!=='string')throw Object.assign(Error('That room label cannot be changed.'),{status:400});
   const next={...labels},text=name.replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,24).replace(/[\uD800-\uDBFF]$/,'').trim();if(text)next[room]=text;else delete next[room];return next;

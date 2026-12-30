@@ -1,6 +1,7 @@
 // The pixel-art building. Knows nothing about where the data comes from.
 // floors: [{id, name, queued}]
 // agent: {id, provider, status:'running'|'waiting'|'done'|'failed'|'out', kind, floor, parent?, reporting?}
+// room: art | model | sound | film, when the work is on such a file
 // kind: read | run | write | think | talk | pr | vault | model | studio
 // Agents on floor 'none' belong to no project and sit in the chat room.
 const Office=(()=>{
@@ -29,12 +30,12 @@ const Office=(()=>{
     for(const s of own.skies||[])skies[s.id]={name:s.name,bg:s.bands[0],bands:s.bands,stars:s.stars};
   }
   const wingRows={'work-top':0,'files-top':1};
-  const names={files:'Files',work:'Work',meeting:'Meeting',lounge:'Break',vault:'Shared vault',studio:'Studio meeting',model:'3D workshop',pr:'Shipping',chat:'Chat room',spare:'Open floor',wait:'Waiting area'};
+  const names={files:'Files',work:'Work',meeting:'Meeting',lounge:'Break',vault:'Shared vault',studio:'Studio meeting',model:'3D workshop',art:'Art room',sound:'Sound room',film:'Screening room',pr:'Shipping',chat:'Chat room',spare:'Open floor',wait:'Waiting area'};
   // A project's own label comes first, then the one for the whole building, then the standard name.
   const labelOf=(room,look,project)=>project?.labels?.[room]||look?.labels?.[room]||names[room];
-  const wing=[[['work',76],['meeting',56]],[['files',62],['lounge',70]]],shared=['vault','studio','model','pr','chat'];
-  const slots={files:[14,28,42,52],work:[15,39,63,27,51],meeting:[8,48,20,36],lounge:[14,28,46,60],vault:[14,30,46,58],studio:[8,58,22,44,33],model:[12,26,58],pr:[10,24,36],chat:[14,34,54,24,44],office:[11,24,37]};
-  const place=a=>a.floor==='none'&&a.status!=='waiting'&&a.status!=='failed'?'chat':a.status==='waiting'||a.status==='failed'?'office':a.status==='done'||a.status==='out'?'lounge':({read:'files',talk:'meeting',pr:'pr',vault:'vault',model:'model',studio:'studio'})[a.kind]||'work';
+  const wing=[[['work',76],['meeting',56]],[['files',62],['lounge',70]]],shared=['vault','studio','model','art','sound','film','pr','chat'];
+  const slots={files:[14,28,42,52],work:[15,39,63,27,51],meeting:[8,48,20,36],lounge:[14,28,46,60],vault:[14,30,46,58],studio:[8,58,22,44,33],model:[12,26,58],art:[12,34,50],sound:[13,33,53],film:[14,34,54],pr:[10,24,36],chat:[14,34,54,24,44],office:[11,24,37]};
+  const place=a=>a.floor==='none'&&a.status!=='waiting'&&a.status!=='failed'?'chat':a.status==='waiting'||a.status==='failed'?'office':a.status==='done'||a.status==='out'?'lounge':({read:'files',talk:'meeting',pr:'pr',vault:'vault',model:'model',art:'art',sound:'sound',film:'film',studio:'studio'})[a.room||a.kind]||'work';
   const still=matchMedia('(prefers-reduced-motion: reduce)');
   const inset=m=>shared.includes(m.room)&&m.w>100?33:0;
 
@@ -136,6 +137,9 @@ const Office=(()=>{
     vault(r,o,f){books(r,o+3,f-38,29,3);books(r,o+34,f-38,29,3);},
     studio(r,o,f){r(o+11,f-43,44,24,'#20242c');r(o+13,f-41,40,20,'#16243a');for(const [x,y] of [[19,-36],[31,-27],[43,-35],[35,-37]])r(o+x,f+y,4,4,'#69c7a0');r(o+22,f-33,10,1,'#4d7fa0');r(o+35,f-32,8,1,'#4d7fa0');},
     model(r,o,f){r(o+34,f-30,24,30,'#2c333d');r(o+36,f-28,20,18,'#11151a');r(o+36,f-10,20,2,'#8a97a5');r(o+4,f-36,22,2,'#6f7b88');r(o+6,f-42,5,6,'#e2607e');r(o+13,f-41,4,5,'#69c7a0');r(o+19,f-43,5,7,'#6ea2ff');},
+    art(r,o,f){r(o+4,f-41,24,18,'#8a6238');r(o+6,f-39,20,14,'#9fd0ea');r(o+6,f-31,20,6,'#6fb06a');r(o+19,f-37,4,4,'#ffe08a');r(o+11,f-33,2,3,'#7a5a3e');r(o+9,f-37,6,5,'#4f8a55');r(o+36,f-37,24,2,'#6f7b88');for(let i=0;i<5;i++){r(o+37+i*5,f-42,3,5,['#d8574b','#f0b04a','#69c7a0','#6ea2ff','#b48cf2'][i]);}r(o+38,f-28,20,14,'#f4efe0');r(o+41,f-26,5,5,'#d8574b');r(o+48,f-24,7,6,'#6ea2ff');r(o+40,f-16,2,16,'#8a6a45');r(o+54,f-16,2,16,'#8a6a45');r(o+47,f-31,2,3,'#8a6a45');},
+    sound(r,o,f){for(let i=0;i<8;i++)for(let j=0;j<3;j++)r(o+2+i*8,f-43+j*6,7,5,(i+j)%2?'#2c3440':'#343e4c');for(const x of [3,51]){r(o+x,f-24,12,24,'#20242c');r(o+x+3,f-22,6,6,'#59626f');r(o+x+5,f-20,2,2,'#15181d');r(o+x+2,f-13,8,8,'#59626f');r(o+x+4,f-11,4,4,'#15181d');}},
+    film(r,o,f){r(o+6,f-43,54,28,'#20242c');r(o+4,f-43,3,30,'#8f2f3f');r(o+59,f-43,3,30,'#8f2f3f');},
     chat(r,o,f){r(o+2,f-12,20,7,'#3d6b78');r(o+2,f-5,20,4,'#4f8794');r(o+46,f-12,20,7,'#3d6b78');r(o+46,f-5,20,4,'#4f8794');r(o+12,f-41,44,20,'#20242c');for(const [x,y,w,k] of [[15,-38,18,'#e9ecef'],[30,-31,22,'#8fd3ff'],[15,-25,12,'#e9ecef']])r(o+x,f+y,w,4,k);},
     pr(r,o,f){r(o+44,f-38,20,38,'#20242c');r(o+46,f-36,16,36,'#27466b');for(let i=0;i<5;i++)r(o+46,f-30+i*7,16,1,'#1b3352');r(o+53,f-31,2,14,'#8ff0d2');r(o+52,f-29,4,2,'#8ff0d2');r(o+50,f-27,8,2,'#8ff0d2');r(o+3,f-7,41,3,'#3a434f');for(let i=0;i<5;i++)r(o+5+i*8,f-4,3,4,'#20242c');},
     spare(r,o,f){plant(r,o+12,f);plant(r,o+108,f);},
@@ -157,6 +161,9 @@ const Office=(()=>{
     meeting(r,o,f){r(o+13,f-8,30,3,'#b98a5e');r(o+26,f-5,4,5,'#6b4a30');},
     studio(r,o,f){r(o+13,f-8,40,3,'#b98a5e');r(o+18,f-5,3,5,'#6b4a30');r(o+45,f-5,3,5,'#6b4a30');},
     chat(r,o,f){r(o+26,f-8,16,3,'#b98a5e');r(o+32,f-5,4,5,'#6b4a30');r(o+29,f-11,3,3,'#e9ecef');r(o+36,f-11,3,3,'#e9a35c');},
+    art(r,o,f,t){const k=Math.floor(t*2)%4;r(o+41+k*3,f-20,3,1,'#69c7a0');r(o+41,f-20,k*3,1,'#69c7a0');},
+    sound(r,o,f,t){r(o+18,f-11,30,3,'#c08a5a');r(o+20,f-8,2,8,'#5b3e28');r(o+44,f-8,2,8,'#5b3e28');r(o+22,f-20,22,9,'#11151a');for(let i=0;i<6;i++){const h=2+Math.abs(Math.round(Math.sin(t*3+i*1.7)*4));r(o+24+i*3,f-12-h,2,h,h>4?'#f0b04a':'#69c7a0');}},
+    film(r,o,f,t){const k=Math.floor(t*.7)%3;r(o+9,f-40,48,22,['#27466b','#4a3560','#2f5550'][k]);r(o+9,f-24,48,6,['#1b3352','#33244a','#23413d'][k]);r(o+14+Math.floor(t*6)%36,f-30,5,6,'#ffe08a');r(o+49,f-38,4,4,'#f4ecc8');for(const x of [8,28,48]){r(o+x,f-7,12,5,'#8f2f3f');r(o+x+1,f-2,2,2,'#20242c');r(o+x+9,f-2,2,2,'#20242c');}},
     model(r,o,f,t){const w=[8,6,3,6][Math.floor(t*4)%4];r(o+46-w/2,f-20,w,8,'#e9a35c');r(o+46-w/2,f-20,Math.max(1,w/3),8,'#ffd0a0');r(o+37+Math.floor(t*6)%16,f-27,3,3,'#e9ecef');},
     pr(r,o,f,t){for(let i=0;i<2;i++){const x=(t*7+i*20)%36;r(o+3+x,f-13,6,6,'#c99a63');r(o+5+x,f-13,2,6,'#8f6a3e');}},
     office(r,o,f,t,m){
@@ -176,13 +183,14 @@ const Office=(()=>{
     constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d');this.base=document.createElement('canvas');this.people=new Map();this.rooms=[];this.heads=[];this.was='';this.you=false;this.desk=false;this.held=false;this.look={};}
     // Works out every room: {room, x, w, y, h, f: floor line, project?}
     plan(){
-      const n=this.floors.length,pairs=Math.max(1,Math.ceil(n/2)),section=FH*2+HEAD,side=pairs===1?1:pairs-1,tall=Math.max(FH*4,section*pairs),bottom=ROOF+tall;
+      const n=this.floors.length,pairs=Math.max(1,Math.ceil(n/2)),section=FH*2+HEAD,tall=Math.max(FH*5,section*pairs),bottom=ROOF+tall;
       this.H=bottom+4;this.rooms=[];this.heads=[];
       const add=(room,x,w,y,h,project)=>this.rooms.push({room,x,w,y,h,f:y+h-3,project,busy:new Set()});
-      const upper=side===1?[['vault','studio']]:[['vault'],['studio']],lower=side===1?[['model','pr']]:[['model'],['pr']];
-      lower.unshift(['chat']);while(upper.length<side){upper.push(['spare']);lower.splice(1,0,['spare']);}
+      // Two rows above the office and two below. A taller building gives the busiest rooms a whole row, then has open floors.
+      const upper=[['vault','studio'],['model','art']],lower=[['sound','film'],['chat','pr']];
+      for(let more=Math.floor((tall-FH*5)/FH),i=0;i<more;i++)if(i===0)lower.splice(1,1,['chat'],['pr']);else if(i===1)upper.splice(0,1,['vault'],['studio']);else if(i%2)upper.push(['spare']);else lower.unshift(['spare']);
       const stack=(rows,y)=>rows.forEach((row,i)=>row.forEach((room,j)=>add(room,INNER+j*INW/row.length,INW/row.length,y+i*FH,FH)));
-      stack(upper,ROOF);add('office',INNER,INW,ROOF+side*FH,tall-(side*2+1)*FH);stack(lower,bottom-(side+1)*FH);
+      stack(upper,ROOF);add('office',INNER,INW,ROOF+upper.length*FH,tall-(upper.length+lower.length)*FH);stack(lower,bottom-lower.length*FH);
       this.floors.forEach((project,i)=>{
         const right=i%2===1,count=right?Math.floor(n/2):Math.ceil(n/2),y=bottom-(count-Math.floor(i/2))*section,left=right?WING+CORE:0;
         this.heads.push({project,x:left,y,right,colors:styles[project.style]?.walls||walls[i%walls.length]});
@@ -294,7 +302,7 @@ const Office=(()=>{
     signs(){
       const at=(key,text,x,y,w,h,head=false)=>({key,text,left:(x+3)/W*100,top:y/this.H*100,width:(w-5)/W*100,height:h/this.H*100,head}),out=[];
       for(const h of this.heads)out.push(at('h'+h.project.id,h.project.name,h.x,h.y,WING,HEAD,true));
-      for(const m of this.rooms)if(m.room==='office')out.push(at('wait',labelOf('wait',this.look),m.x,m.y,74,BAND,true),at('you',cast.manager?.name?cast.manager.name:'Your office',m.x+80,m.y,52,BAND,true));else out.push({...at(m.room+(m.project?.id||m.y),labelOf(m.room,this.look,m.project),m.x,m.y,m.w,BAND),room:m.room});
+      for(const m of this.rooms)if(m.room==='office')out.push(at('wait',labelOf('wait',this.look),m.x,m.y,74,BAND,true),at('you',cast.manager?.name?cast.manager.name:'Your office',m.x+80,m.y,52,BAND,true));else out.push({...at(m.room+(m.project?.id||m.y),labelOf(m.room,this.look,m.project),m.x,m.y,m.w,BAND),room:m.room,project:m.project?.id,deep:m.h/this.H*100});
       return {ratio:W/this.H,signs:out};
     }
   }

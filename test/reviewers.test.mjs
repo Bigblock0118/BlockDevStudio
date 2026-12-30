@@ -16,9 +16,9 @@ function fake(lines,{code=0,hang=false,sheet=null}={}){
     const c=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),exitCode:null,signalCode:null});Object.assign(seen,{file,args,options,input:''});c.stdin.on('data',d=>seen.input+=d);
     if(sheet)writeFileSync(args.find(a=>a.startsWith('--usage-output-file=')).slice(20),JSON.stringify(sheet));if(!hang)setImmediate(()=>{for(const l of lines)c.stdout.write((typeof l==='string'?l:JSON.stringify(l))+'\n');c.stderr.write('SECRET account');c.exitCode=code;c.stdout.end();c.emit('close',code);});return c;}};
 }
-async function go(kind,f,{resume=null,env={},signal=new AbortController().signal}={}){
+async function go(kind,f,{resume=null,use=null,env={},signal=new AbortController().signal}={}){
   const got={log:'',answer:'',session:null,usage:null,did:[]};let error=null;
-  try{await runReviewer(kind,'x.exe','/repo','LOOK AT FIRE',signal,{resume,progress:t=>got.log+=t,answer:t=>got.answer=t,activity:(...a)=>got.did.push(a),usage:u=>got.usage=u,session:s=>got.session=s},{env,spawn:f.spawn,stop:f.stop});}catch(e){error=e.message;}
+  try{await runReviewer(kind,'x.exe','/repo','LOOK AT FIRE',signal,{resume,use,progress:t=>got.log+=t,answer:t=>got.answer=t,activity:(...a)=>got.did.push(a),usage:u=>got.usage=u,session:s=>got.session=s},{env,spawn:f.spawn,stop:f.stop});}catch(e){error=e.message;}
   return {...got,error};
 }
 test('Gemini and Copilot get only reading flags, and the prompt stays off the command line',async()=>{
@@ -26,6 +26,10 @@ test('Gemini and Copilot get only reading flags, and the prompt stays off the co
   assert.deepEqual(copilotArgs.filter(a=>a.startsWith('--available-tools')),['--available-tools=view','--available-tools=grep','--available-tools=glob']);for(const t of ['write','shell','url'])assert.ok(copilotArgs.includes('--deny-tool='+t));
   for(const a of [...geminiArgs,...copilotArgs])assert.doesNotMatch(a,/allow-all|yolo|dangerously|allow-tool|autopilot|accept-edits/);
   for(const kind of ['gemini','copilot']){const f=fake([]);await go(kind,f,{env:{COPILOT_ALLOW_ALL:'true',PATH:'p'}});assert.doesNotMatch(f.seen.args.join(' '),/FIRE/);assert.match(f.seen.input,/do not modify any file[\s\S]*LOOK AT FIRE/);assert.equal(f.seen.options.shell,false);assert.deepEqual(f.seen.options.env,{PATH:'p'});}
+});
+test('a chosen model and effort reach Gemini and Copilot without changing what they may do',async()=>{
+  const g=fake([]),c=fake([]);await go('gemini',g,{use:{model:'pro',effort:'high'}});await go('copilot',c,{use:{model:'big',effort:'low'}});
+  assert.deepEqual(g.seen.args,[...geminiArgs,'--model','pro','--effort','high']);const flags=c.seen.args.slice(0,-1);assert.deepEqual(flags,[...copilotArgs.map(a=>a==='auto'?'big':a),'--reasoning-effort','low']);
 });
 test('Gemini events become an answer, usage and a conversation to continue',async()=>{
   const f=fake([{event:'init',conversation_id:id,init:{}},'not json',{event:'step_update',step_update:{step_type:'agent_response',text_delta:'All '}},{event:'result',result:{status:'SUCCESS',response:'All good.\n',usage:{input_tokens:10,cache_read_tokens:4,output_tokens:2}}}]);
@@ -61,7 +65,7 @@ const fs=require('fs');let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{i
     const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const url='http://127.0.0.1:'+port,env={...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:data,PATH:bin+path.delimiter+process.env.PATH};for(const k of ['GEMINI_API_KEY','GOOGLE_API_KEY','GOOGLE_GEMINI_BASE_URL'])delete env[k];
     child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env,stdio:['ignore','pipe','inherit']});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
     const {token}=await (await fetch(url+'/api/bootstrap')).json(),call=async(route,b)=>{const r=await fetch(url+route,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return {status:r.status,data:await r.json()};};
-    const p=(await call('/api/projects',{name:'Game',path:dir})).data;assert.ok((await call('/api/task-agents')).data.some(a=>a.provider==='gemini'));assert.ok(!(await call('/api/chat-agents')).data.some(a=>a.provider==='gemini'));
+    const p=(await call('/api/projects',{name:'Game',path:dir})).data;assert.ok((await call('/api/task-agents')).data.some(a=>a.provider==='gemini'));assert.deepEqual((await call('/api/chats',{role:'chat',provider:'gemini',text:'hi',place:{project:p.id}})).status,400);
     assert.equal((await call('/api/tasks',{title:'x',prompt:'x',provider:'gemini',projectId:p.id,edit:true})).status,400);
     const t=(await call('/api/tasks',{title:'Look',prompt:'Look',provider:'gemini',projectId:p.id})).data;assert.equal((await call('/api/tasks/'+t.id+'/run',{confirm:true})).status,200);
     let now;for(let i=0;i<80;i++){now=(await call('/api/state')).data.state.tasks[0];if(['completed','failed'].includes(now.status))break;await new Promise(r=>setTimeout(r,100));}

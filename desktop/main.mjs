@@ -1,10 +1,11 @@
 // The desktop window around the local server. The page gets no Electron access.
+import {spawn} from 'node:child_process';
 import {app,BrowserWindow,nativeTheme,Menu,Notification,dialog,session,shell,utilityProcess} from 'electron';
 import {mkdirSync} from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {copyState,hasState,isAppPage,isWebLink} from './rules.mjs';
+import {copyState,hasState,isAppPage,isInstaller,isWebLink} from './rules.mjs';
 const root=path.join(path.dirname(fileURLToPath(import.meta.url)),'..');
 // A copy run from source keeps using its own data folder, like the browser version.
 const dataDir=process.env.FORGE_DATA_DIR||(app.isPackaged?path.join(app.getPath('userData'),'data'):path.join(root,'.forge-data'));
@@ -17,13 +18,14 @@ const show=()=>{if(!win)return;if(win.isMinimized())win.restore();win.show();win
 
 function startServer(port){
   return new Promise((resolve,reject)=>{
-    server=utilityProcess.fork(path.join(root,'server.mjs'),[],{env:{...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:dataDir},cwd:app.getPath('home'),stdio:['ignore','ignore','pipe'],serviceName:'BlockDevStudio server'});
+    server=utilityProcess.fork(path.join(root,'server.mjs'),[],{env:{...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:dataDir,FORGE_INSTALLED:app.isPackaged&&process.platform==='win32'?'1':''},cwd:app.getPath('home'),stdio:['ignore','ignore','pipe'],serviceName:'BlockDevStudio server'});
     server.stderr.on('data',s=>{stderr=(stderr+s).slice(-2000);});
     server.on('message',m=>{
       if(['ready','theme'].includes(m?.type)&&['system','light','dark'].includes(m.theme)){nativeTheme.themeSource=m.theme;win?.setBackgroundColor(paint());}
       if(m?.type==='ready')resolve();
       if(m?.type==='busy')busy=m.busy===true;
       if(m?.type==='waiting')tell(m);
+      if(m?.type==='update'&&app.isPackaged&&isInstaller(m.file,dataDir))update(m.file);
       if(m?.type==='pick')dialog.showOpenDialog(win,{title:'Choose a project folder',properties:['openDirectory']}).then(r=>r.filePaths[0]||'',()=>'').then(path=>server?.postMessage({type:'picked',path}));
     });
     server.once('exit',()=>{server=null;busy=false;reject(Error(stderr.trim()||'The local server stopped.'));if(!closing&&origin)failed(stderr.trim()||'The local server stopped.');});
@@ -36,6 +38,13 @@ function stopServer(){
     const child=server,timer=setTimeout(()=>child.kill(),5000);
     child.once('exit',()=>{clearTimeout(timer);resolve();});child.postMessage('stop');
   });
+}
+// Stops everything first, then starts the installer, which opens the new version when it is done.
+let updating=false;
+async function update(file){
+  if(updating||closing)return;updating=closing=true;await stopServer();
+  const child=spawn(file,['--updated','--force-run'],{detached:true,stdio:'ignore',shell:false});
+  child.once('error',()=>{dialog.showErrorBox('The update could not start','BlockDevStudio was not changed. Open it again to keep using this version.');app.exit(1);});child.once('spawn',()=>{child.unref();app.quit();});
 }
 function failed(message){dialog.showErrorBox('BlockDevStudio had to stop',message);app.quit();}
 function tell({title,question,id}){
@@ -74,7 +83,9 @@ async function start(){
     if(closing||!busy)return;
     if(dialog.showMessageBoxSync(win,{type:'question',message:'An agent is still working',detail:'Closing BlockDevStudio stops its task.',buttons:['Keep open','Stop and close'],defaultId:0,cancelId:0,noLink:true})===0)e.preventDefault();
   });
-  win.on('closed',()=>{win=null;});await win.loadURL(origin+'/');
+  win.on('closed',()=>{win=null;});
+  // Going to another page before the first one is done is not a failure.
+  await win.loadURL(origin+'/').catch(e=>{if(e.code!=='ERR_ABORTED')throw e;});
 }
 app.on('web-contents-created',(_,page)=>{
   page.setWindowOpenHandler(({url})=>{if(isWebLink(url))setImmediate(()=>shell.openExternal(url));return {action:'deny'};});

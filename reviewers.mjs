@@ -5,6 +5,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {ASK_RULES,isSession} from './asks.mjs';
+import {useArgs} from './controls.mjs';
 import {reason} from './failures.mjs';
 import {killTree} from './processes.mjs';
 
@@ -13,6 +14,9 @@ const RULES='Repository review only. Read files within the current folder. Follo
 export const geminiArgs=Object.freeze(['--mode','plan','--sandbox','--disable-slash-commands','--input-format','stream-json','--output-format','stream-json']);
 // Copilot sees three reading tools and nothing else. Deny rules win over anything allowed in its own settings.
 export const copilotArgs=Object.freeze(['--output-format','json','--model','auto',...['view','grep','glob'].map(t=>'--available-tools='+t),...['write','shell','url','memory'].map(t=>'--deny-tool='+t),'--disable-builtin-mcps','--disallow-temp-dir','--no-ask-user','--no-auto-update']);
+
+// A plain chat gets no tools. The deny rules hold even where an older Copilot reads an empty tool list as every tool.
+export const copilotChatArgs=Object.freeze([...copilotArgs.filter(a=>!/^--(available-tools|deny-tool)=/.test(a)),'--available-tools=',...['read','write','shell','url','memory'].map(t=>'--deny-tool='+t)]);
 
 // A key or another address would bill per use instead of using the plan. The app never takes that route by itself.
 const set=(env,test)=>Object.keys(env).some(k=>env[k]&&test(k.toUpperCase()));
@@ -41,7 +45,7 @@ const inside=(cwd,file)=>typeof file!=='string'?'':path.isAbsolute(file)?path.re
 const KINDS={
   gemini:{
     name:'Gemini',
-    args:resume=>[...geminiArgs,...(resume?['--conversation',resume]:[])],
+    args:(resume,use)=>[...geminiArgs,...useArgs('gemini',use),...(resume?['--conversation',resume]:[])],
     input:text=>JSON.stringify({event:'user',message:{content:text}})+'\n',
     read(e,on){
       const id=e.conversation_id||e.step_update?.conversation_id||e.result?.conversation_id;if(isSession(id))on.session(id);
@@ -55,7 +59,7 @@ const KINDS={
   },
   copilot:{
     name:'Copilot',
-    args:resume=>[...copilotArgs,...(resume?['--resume='+resume]:[])],
+    args:(resume,use,files=true)=>[...(files?copilotArgs:copilotChatArgs).map((a,i,all)=>all[i-1]==='--model'?use?.model||a:a),...useArgs('copilot',{effort:use?.effort}),...(resume?['--resume='+resume]:[])],
     input:text=>text,
     read(e,on,cwd){
       const d=e.data||{};
@@ -66,18 +70,18 @@ const KINDS={
     }
   }
 };
-export async function runReviewer(id,executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},session=()=>{},resume=null},{env=process.env,spawn=start,stop=killTree}={}){
+export async function runReviewer(id,executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},session=()=>{},resume=null,use=null,intro=null,files=true,dirs=[]},{env=process.env,spawn=start,stop=killTree}={}){
   const kind=KINDS[id];
   if(paidRoute[id](env))throw Error(kind.name+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.');
   if(resume&&!isSession(resume))throw Error('This '+kind.name+' conversation cannot be continued.');
   if(signal.aborted)return;
-  progress('Starting '+kind.name+' to read and report.\n');
+  progress('Starting '+kind.name+(intro===null?' to read and report.\n':' for the conversation.\n'));
   const mine={...env};for(const k of Object.keys(mine))if(k.toUpperCase()==='COPILOT_ALLOW_ALL')delete mine[k];
   const notes=id==='copilot'?await mkdtemp(path.join(os.tmpdir(),'blockdevstudio-usage-')):null,sheet=notes&&path.join(notes,'usage.json');
   if(signal.aborted){if(notes)await rm(notes,{recursive:true,force:true});return;}
-  const child=spawn(executable,[...kind.args(resume),...(sheet?['--usage-output-file='+sheet]:[])],{cwd,env:mine,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
+  const child=spawn(executable,[...kind.args(resume,use,files),...(id==='copilot'&&files?dirs.map(d=>'--add-dir='+d):[]),...(sheet?['--usage-output-file='+sheet]:[])],{cwd,env:mine,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
   const exit=new Promise((resolve,reject)=>{child.once('error',()=>reject(Error(kind.name+' could not start.')));child.once('close',resolve);});void exit.catch(()=>{});
-  child.stdin.on('error',()=>{});child.stdin.end(kind.input(resume?prompt:RULES+ASK_RULES+'\n\n'+prompt));
+  child.stdin.on('error',()=>{});child.stdin.end(kind.input(intro!==null?intro+prompt:resume?prompt:RULES+ASK_RULES+'\n\n'+prompt));
   let why='',noise='';child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);}); // Read for the reason only, never saved: it may hold account details.
   const abort=()=>stop(child);signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();
   let buffer='',said='',done=false,failed=false;

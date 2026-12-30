@@ -8,7 +8,7 @@ import {killTree} from './processes.mjs';
 const exec=promisify(execFile);
 const fail=(message,status=409)=>Object.assign(Error(message),{status});
 const MAX_FILE=60000,MAX_ALL=600000;
-export const EDIT_RULES='You may change files, but only inside the current folder. It is a separate copy of the project, and the person reviews every change before it reaches the real project. Follow repository instructions where they fit these rules. Do not commit, push, switch branches, install dependencies, contact external services, read credentials or touch anything outside this folder. Keep the change as small as the task allows. End with a short summary: what you changed, how to check it, and what you could not check.';
+export const EDIT_RULES='You may change files, but only inside the current folder. It is a separate copy of the project, and the person reviews every change before it reaches the real project. Follow repository instructions where they fit these rules. Do not commit, push, switch branches, install dependencies, contact external services, read credentials or touch anything outside this folder. Save each new file in the folder this project already uses for that kind of file, with a plain name that says what it is. If there is none, make one clear folder for that kind. Keep the change as small as the task allows. End with a short summary: what you changed, how to check it, and what you could not check.';
 
 // Hooks and signing are off, so the app's own Git steps never run project scripts or open a window.
 export function gitFor(executable,noHooks){

@@ -1,7 +1,7 @@
 {
 const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
-const runs={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Local model'},maker={claude:'Anthropic',codex:'OpenAI',gemini:'Google',copilot:'GitHub'},canEdit=id=>['claude','codex'].includes(id),names={...runs,cursor:'Cursor',grok:'Grok'},openWork=t=>['open','review'].includes(t.work?.state),OPEN=['running','cancelling','answered'];
+const runs={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',ollama:'Local model'},maker={claude:'Anthropic',codex:'OpenAI',gemini:'Google',copilot:'GitHub'},canEdit=id=>!!agents?.find(a=>a.provider===id)?.edit,names={...runs,cursor:'Cursor',grok:'Grok'},openWork=t=>['open','review'].includes(t.work?.state),OPEN=['running','cancelling','answered'];
 let token='',state={projects:[],tasks:[],chats:[]},active=null,activity=null,agents=null,limits=null,was='',opened='',shown='',many=6,failed=[],git=new Map();
 const say=t=>{$('notice').textContent=t||'';$('notice').hidden=!t;if(t)$('notice').scrollIntoView({block:'nearest'});};
 async function api(url,b){if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;const res=await fetch(url,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,...(b?{'Content-Type':'application/json'}:{})},body:b?JSON.stringify(b):undefined});if(res.status===403)token='';const d=await res.json();if(!res.ok)throw Error(d.error||'That did not work.');return d;}
@@ -22,6 +22,9 @@ function about(t){
 }
 function card(t,...tools){const c=el('article','task '+t.status),n=button(t.title,()=>open(t.id),'name'),d=el('div','do');d.append(...tools);c.append(face(t.provider),n,el('small','',about(t)),d);return c;}
 const link=(text,to,cls='btn')=>{const a=el('a',cls,text);a.href=to;return a;};
+// Buttons to open a project in the programs that are for it.
+let programs=null;
+const opens=p=>(programs?.tools||[]).filter(t=>t.path&&t.projects&&programs.projects[p.id]?.includes(t.id)).map(t=>{const b=button('Open in '+t.name.replace('Visual Studio Code','VS Code'),async()=>{say('');try{let r=await api('/api/tools/'+t.id+'/open',{project:p.id});if(r.gap&&confirm(p.name+' was last saved with Godot '+r.gap.project+', and yours is '+r.gap.program+'. Opening it can change its files, and other people’s '+r.gap.project+' may then not open it. Save it in Git first. Open it anyway?'))r=await api('/api/tools/'+t.id+'/open',{project:p.id,agreed:true});}catch(e){say(e.message);}});b.className='text';b.dataset.key=t.id+p.id;return b;});
 function render(){
   const live=t=>OPEN.includes(t.status)||t.status==='queued'&&t.go,needs=state.tasks.filter(t=>['waiting','review'].includes(t.status)||t.status==='failed'&&!t.dismissed),busy=state.tasks.filter(live),saved=state.tasks.filter(t=>t.status==='queued'&&!t.go),done=state.tasks.filter(t=>['completed','cancelled','interrupted'].includes(t.status)||t.status==='failed'&&t.dismissed);
   const chats=(state.chats||[]).filter(c=>['running','queued'].includes(c.status));
@@ -32,19 +35,33 @@ function render(){
   fill('saved',saved.map(t=>card(t,button('Start',()=>act(t,'run',{confirm:true}),'go'),button('Delete',()=>remove(t)))));
   fill('done',done.slice(0,many).map(t=>card(t,button('Open',()=>open(t.id)))));$('done').hidden=false;$('more').hidden=done.length<=many;if(!done.length)$('done').querySelector('.cards').append(el('p','empty','Finished work shows up here, with each agent’s answer.'));
   document.title=(needs.length?'('+needs.length+') ':'')+'BlockDevStudio';
-  $('projects').querySelector('.cards').replaceChildren(...state.projects.map(p=>{const c=el('article','project'),g=git.get(p.id),d=el('div');d.append(link('Test builds','/builds#'+p.id,''),link('See its rooms','/live',''));c.append(el('b','',p.name),el('small','',!g?'Checking its files':!g.available?'Not in Git yet, so agents cannot work here':'On '+g.branch+(g.dirty?', '+g.changed+(g.changed===1?' unsaved change':' unsaved changes'):', nothing unsaved')),d);return c;}));
+  $('projects').querySelector('.cards').replaceChildren(...state.projects.map(p=>{const c=el('article','project'),g=git.get(p.id),d=el('div');d.append(link('Test builds','/builds#'+p.id,''),link('See its rooms','/live',''),...opens(p));c.append(el('b','',p.name),el('small','',!g?'Checking its files':!g.available?'Not in Git yet, so agents cannot work here':'On '+g.branch+(g.dirty?', '+g.changed+(g.changed===1?' unsaved change':' unsaved changes'):', nothing unsaved')),d);return c;}));
   if(!state.projects.length)$('projects').querySelector('.cards').append(el('p','empty','Add your first project so agents have something to work on.'));
   picks();detail();
 }
 const keep=(box,options,want)=>{const now=box.value||want;box.replaceChildren(...options.map(([v,t])=>new Option(t,v)));if(options.some(o=>o[0]===now))box.value=now;};
+// A request the Guide wrote for you. If it is for one project and that is not here, nothing else is picked for it.
+let needs='';
+function draft(){let d=null;try{d=JSON.parse(sessionStorage.getItem('draft'));sessionStorage.removeItem('draft');}catch{}if(!d||typeof d.text!=='string')return;$('prompt').value=d.text;$('prompt').rows=9;const p=state.projects.find(p=>p.name.toLowerCase()===String(d.project).toLowerCase());needs=p||!d.project?'':String(d.project).slice(0,80);if(p)$('project').value=p.id;$('edit').checked=d.edit===true;picks();$('prompt').focus();$('prompt').setSelectionRange(0,0);}
+// Model and effort for this one task. They start at what is set for the agent.
+const levels={none:'None',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',persistent:'Persistent',max:'Maximum',ultra:'Ultra'};let tuned='';
+const modelNow=()=>($('model-name').hidden?$('model').value:$('model-name').value.trim());
+function tune(who){
+  const a=agents?.find(a=>a.provider===who),k=a?.offered,show=!!k&&(k.models.length>0||k.typed||k.efforts.length>0);$('tune').hidden=!show;if(!show){tuned='';return;}
+  const key=JSON.stringify([who,k,a.now]);if(key!==tuned){tuned=key;$('model').replaceChildren(new Option(a.now.model?'As in Settings ('+(k.models.find(m=>m.id===a.now.model)?.name||a.now.model)+')':'As in Settings',''),...k.models.map(m=>new Option(m.name,m.id)));$('model').hidden=!!k.typed;$('model-name').hidden=!k.typed;$('model-name').value='';$('model-name').placeholder=a.now.model?'As in Settings ('+a.now.model+')':'As in Settings';$('model').parentNode.hidden=!k.models.length&&!k.typed;$('effort').value='';}
+  const m=modelNow(),was=$('effort').value,list=k.effortNeedsModel&&!m&&!a.now.model?[]:k.models.find(x=>x.id===(m||a.now.model))?.efforts||k.efforts;$('effort').parentNode.hidden=!list.length;$('effort').replaceChildren(new Option(m?'The model’s own standard':a.now.effort?'As in Settings ('+(levels[a.now.effort]||a.now.effort)+')':'As in Settings',''),...list.map(e=>new Option(levels[e]||e,e)));$('effort').value=list.includes(was)?was:'';
+  const say=[k.models.find(x=>x.id===(m||a.now.model))?.name||m||a.now.model,$('effort').value?levels[$('effort').value]||$('effort').value:!m&&a.now.effort?levels[a.now.effort]||a.now.effort:''].filter(Boolean);$('tune').querySelector('summary').textContent='Model and effort: '+(say.length?say.join(', '):'standard');
+}
 const saved=k=>{try{return localStorage.getItem(k)||'';}catch{return '';}},store=(k,v)=>{try{localStorage.setItem(k,v);}catch{}};
 function picks(){
-  keep($('project'),state.projects.map(p=>[p.id,p.name]),saved('project'));if(!state.projects.length)$('project').replaceChildren(new Option('No projects yet',''));
+  keep($('project'),[...(needs?[['','Choose a project']]:[]),...state.projects.map(p=>[p.id,p.name])],saved('project'));if(needs)$('project').value='';if(!state.projects.length)$('project').replaceChildren(new Option('No projects yet',''));
   if(agents)keep($('agent'),agents.map(a=>[a.provider+'|'+(a.model||''),a.name]),saved('agent'));
-  const [who]=$('agent').value.split('|'),p=state.projects.find(p=>p.id===$('project').value),local=who==='ollama',none=agents&&!agents.length,blocked=!!none||!local&&!p;
-  $('edit-row').hidden=!canEdit(who)||!!none;const edits=$('edit').checked&&canEdit(who);
+  const [who]=$('agent').value.split('|'),p=state.projects.find(p=>p.id===$('project').value),local=who==='ollama',none=agents&&!agents.length,out=!!p&&!!agents?.find(a=>a.provider===who)?.keepOut?.includes(p.id),blocked=!!none||!!needs||out||!local&&!p;
+  tune(who);$('edit-row').hidden=!canEdit(who)||!!none;const edits=$('edit').checked&&canEdit(who);
   const n=$('agent-note');n.replaceChildren();
-  if(none)n.append('No agent was found on this computer. ',link('Connect one','/settings#agents',''));
+  if(none)n.append('No agent is ready here. ',link('Connect one or switch one on','/settings#agents',''));
+  else if(needs)n.append('This task is for '+needs+'. ',link('Add its folder as a project first','/settings#projects',''),', or choose the project it should go to.');
+  else if(out)n.append(names[who]+' is kept out of '+p.name+'. Pick another agent, or ',link('change its permissions','/settings#roles',''),'.');
   else if(!local&&!p)n.append('Agents need a project. ',link('Add one','/settings#projects',''));
   else if(local)n.textContent='Runs on this PC and sees only what you write here'+(p?.notes?' and '+p.name+'’s shared notes':'')+'.';
   else if(who)n.textContent=names[who]+' reads the project'+(p?.notes?' and its shared notes':'')+(edits?', works in a separate copy, and cannot push or merge.'+(git.get(p?.id)?.dirty?' Your unsaved changes are not in that copy.':''):' and reports back. It cannot change files.')+' Start sends what it reads to '+maker[who]+' and uses your plan.'+(who==='gemini'&&git.get(p?.id)?.dirty?' It reads your last saved version, without your unsaved changes.':'');
@@ -53,7 +70,7 @@ function picks(){
 async function add(start){
   const text=$('prompt').value.trim();if(!text){$('prompt').focus();return;}const [provider,model]=$('agent').value.split('|'),line=text.split('\n')[0].trim(),title=line.length>90?line.slice(0,88).replace(/\s+\S*$/,'')+'…':line;say('');
   for(const b of $('buttons').children)b.disabled=true;
-  try{const t=await api('/api/tasks',{title,prompt:text,projectId:$('project').value||null,provider,model,edit:$('edit').checked&&canEdit(provider)});$('prompt').value='';$('edit').checked=false;if(start)await api('/api/tasks/'+t.id+'/run',{confirm:true});}catch(e){say(e.message);}
+  try{const t=await api('/api/tasks',{title,prompt:text,projectId:$('project').value||null,provider,model,edit:$('edit').checked&&canEdit(provider),...(!$('tune').hidden&&(modelNow()||$('effort').value)?{use:{model:modelNow(),effort:$('effort').value}}:{})});tuned='';$('prompt').value='';$('edit').checked=false;if(start)await api('/api/tasks/'+t.id+'/run',{confirm:true});}catch(e){say(e.message);}
   await load().catch(()=>{});picks();
 }
 const remove=t=>{if(confirm('Delete “'+t.title+'” and its answer?'))return act(t,'delete');};
@@ -61,7 +78,7 @@ function open(id){opened=id;shown='';detail();if(!$('detail').open)$('detail').s
 function detail(){
   const t=state.tasks.find(t=>t.id===opened);if(!opened)return;if(!t){$('detail').close();return;}
   const checks=state.tasks.filter(c=>c.checkOf===t.id),key=JSON.stringify([t.work,checks.map(c=>[c.status,c.answer]),t.status,t.answer,t.kept,t.log?.length,t.go,active===t.id]);if(key===shown)return;shown=key;
-  $('d-title').textContent=t.title;$('d-about').textContent=names[t.provider]+(t.model?' ('+t.model+')':'')+' · '+about(t);
+  $('d-title').textContent=t.title;$('d-about').textContent=names[t.provider]+(t.model||t.ran?' ('+(t.model||[t.ran.model,t.ran.effort&&t.ran.effort+' effort'].filter(Boolean).join(', '))+')':'')+' · '+about(t);
   const box=$('d-body'),md=x=>Markdown(x,{embed:(b,w,a)=>b.append(a||w),link:(b,w,x)=>{if(/^https:/i.test(w)){const a=el('a','',x);a.href=w;a.target='_blank';a.rel='noopener noreferrer';b.append(a);}else b.append(x);}}),fold=(name,text)=>{const d=el('details');d.append(el('summary','',name),el('pre','plain',text));return d;};
   const openNow=[...box.querySelectorAll('details[open] summary')].map(s=>s.textContent);box.replaceChildren();
   for(const q of t.talk||[])box.append(el('h3','','It asked'),el('p','',q.question),el('h3','','You answered'),el('p','',q.answer));
@@ -77,18 +94,20 @@ function detail(){
 }
 function plans(){
   const back=t=>new Date(t).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'});
-  $('usage').querySelector('.cards').replaceChildren(...['claude','codex'].map(id=>{const i=limits?.[id]||{windows:[]},c=el('div','plan'+(i.out?' out':''));c.append(el('b','',names[id]+(i.out?' is out of usage':'')));
+  $('usage').querySelector('.cards').replaceChildren(...['claude','codex'].map(id=>{const i=limits?.[id]||{windows:[]},c=el('div','plan'+(i.out?' out':''));c.append(el('b','',names[id]+(i.off?' is switched off':i.out?' is out of usage':i.held?' is paused at your '+i.stopAt+'% stop point':'')));
     for(const w of i.windows||[]){const past=w.resetsAt&&w.resetsAt<Date.now(),known=w.used!=null&&!past,l=el('div','limit'),k=el('div','track'),b=el('i');b.style.width=(known?Math.max(0,100-w.used):0)+'%';b.style.background=w.used>=90?'var(--red)':w.used>=70?'var(--accent)':'var(--green)';k.append(b);l.append(el('span','',w.label+(w.resetsAt&&!past?', resets '+back(w.resetsAt):'')),el('strong','',past?'Reset':known?Math.max(0,Math.round(100-w.used))+'% left':'Within the limit'));if(known)l.append(k);c.append(l);}
     if(i.message)c.append(el('p','note',i.message));return c;}));
 }
 async function load(){const d=await api('/api/state'),now=JSON.stringify(d)+Math.floor(Date.now()/6e4);if(now===was)return;was=now;state=d.state;active=d.active;activity=d.activity;render();}
-async function status(){await Promise.all(state.projects.map(async p=>{try{git.set(p.id,await api('/api/project-status?id='+encodeURIComponent(p.id)));}catch{}}));render();}
+async function status(){if(!programs)programs=await api('/api/tools').catch(()=>null);await Promise.all(state.projects.map(async p=>{try{git.set(p.id,await api('/api/project-status?id='+encodeURIComponent(p.id)));}catch{}}));render();}
 $('task-form').onsubmit=e=>{e.preventDefault();add(true);};$('later').onclick=()=>add(false);$('prompt').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('task-form').requestSubmit();}};
-$('project').onchange=()=>{store('project',$('project').value);picks();};$('edit').onchange=picks;$('agent').onchange=()=>{store('agent',$('agent').value);picks();};
+$('project').onchange=()=>{needs='';store('project',$('project').value);picks();};$('edit').onchange=picks;$('model').onchange=$('effort').onchange=$('model-name').oninput=picks;$('agent').onchange=()=>{store('agent',$('agent').value);picks();};
 $('clear').onclick=async()=>{for(const t of [...failed])if(!await act(t,'dismiss'))break;};$('more').onclick=()=>{many+=20;render();};$('d-close').onclick=()=>$('detail').close();$('detail').onclose=()=>{opened='';};$('detail').onclick=e=>{if(e.target===$('detail'))$('detail').close();};
 (async()=>{
-  let lost=false;const poll=async()=>{try{await load();if(lost){lost=false;say('');}}catch{lost=true;say('BlockDevStudio is not responding. Check that it is still running.');}setTimeout(poll,1500);};await poll();const direct=()=>{const id=location.hash.slice(1);if(state.tasks.some(t=>t.id===id))open(id);};direct();addEventListener('hashchange',direct);
+  let lost=false;const poll=async()=>{try{await load();if(lost){lost=false;say('');}}catch{lost=true;say('BlockDevStudio is not responding. Check that it is still running.');}setTimeout(poll,1500);};await poll();draft();const direct=()=>{const id=location.hash.slice(1);if(state.tasks.some(t=>t.id===id))open(id);};direct();addEventListener('hashchange',direct);
   const every=(fn,ms)=>{const go=async()=>{try{await fn();}catch{}setTimeout(go,ms);};go();};
-  every(async()=>{agents=await api('/api/task-agents');picks();},60e3);every(status,30e3);every(async()=>{limits=await api('/api/limits');plans();},60e3);
+  every(async()=>{agents=await api('/api/task-agents');const e=$('edit').checked;picks();$('edit').checked=e;},60e3);every(status,30e3);every(async()=>{limits=await api('/api/limits');plans();},60e3);
 })();
+// Says when a newer version is ready. Nothing is downloaded until you ask for it in Settings.
+api('/api/update').then(d=>{if(d.found?.newer){$('newer').replaceChildren('Version '+d.found.version+' of BlockDevStudio is ready. ',link('See what is new and update','/settings#about',''));$('newer').hidden=false;}},()=>{});
 }

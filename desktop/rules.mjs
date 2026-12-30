@@ -5,6 +5,8 @@ export function isAppPage(url,origin){try{return !!origin&&new URL(url).origin==
 export function isWebLink(url){try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password;}catch{return false;}}
 export const hasState=dir=>existsSync(path.join(dir,'state.json'));
 // Copies projects and tasks from an older folder. Never changes the old one or replaces newer data.
+// Only an installer that the server fetched into its own updates folder may be started.
+export function isInstaller(file,dataDir){return typeof file==='string'&&path.dirname(file)===path.join(dataDir,'updates')&&/^BlockDevStudio-Setup-\d+\.\d+\.\d+\.exe$/.test(path.basename(file));}
 export function copyState(from,to){
   const file=[path.join(from,'.forge-data','state.json'),path.join(from,'state.json')].find(existsSync);
   if(!file)throw Error('There is no saved BlockDevStudio data in that folder.');

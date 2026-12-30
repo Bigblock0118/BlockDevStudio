@@ -20,8 +20,10 @@
 - [ ] Implement separate Claude/Ollama profiles, honoring managed settings.
 - [x] Prioritize setup guidance and CLI detection for Claude Code, Codex, Antigravity and GitHub Copilot.
 - [x] Read-only tasks for Gemini (Antigravity) and GitHub Copilot through their official CLIs. Tested with stand-ins only; not yet run with real accounts on Windows.
-- [ ] Gemini and Copilot: model choice, chats, and changing files in their own copy.
-- [ ] Cursor and Grok Build integrations after the priority providers.
+- [x] Gemini and Copilot: model choice and chats. Tested with stand-ins only.
+- [ ] Gemini and Copilot: changing files in their own copy.
+- [x] Install, sign in and sign-in state for Grok Build, which now includes Cursor's agent.
+- [ ] Read-only tasks for Grok Build, with its usage and no paid use unless switched on.
 - [ ] Stream structured tool events, errors, cancellation and session resume; distinguish detection from auth.
 - [ ] Confirm cost and account route explicitly; no paid fallback.
 
@@ -49,14 +51,25 @@
 - [ ] Sharing with a co-developer.
 - [x] Toolbox page: installed add-ons as cards, with where each is used.
 - [x] Agents wait in the office for an answer, with answer cards and a reply box.
-- [ ] Shared vault plus a vault per project, with read access per agent; Meshy workshop through the official Meshy CLI; talk between projects.
+- [x] Step-by-step guide for every page, and one place to find add-ons, connectors, models and game tools.
+- [x] Control panel: model, effort, on or off, a stop point, roles, permissions and projects per agent.
+- [x] List of coding agents that could be added, with setup steps and plan links.
+- [x] Studio page: view and compare 3D models, images, audio and video.
+- [x] File library in the studio vault, listed for agents and able to supply files to their changes.
+- [x] Studio page: make 3D models with Meshy, with the cost shown first.
+- [x] Open installed game tools from projects, Studio files and Settings.
+- [ ] Studio page: make images, audio and video with connected tools, with the cost shown first.
+- [ ] Control panel, next part: plugins and connectors on or off; add-ons in tasks; open game tools.
+- [ ] Shared vault plus a vault per project, with read access per agent; talk between projects.
 - [ ] Several agents at once, agents waiting for an answer, and sessions started outside BlockDevStudio.
 
 ## Milestone 4 — distribution
 - [x] Desktop app with a Windows installer and import of older data.
 - [x] Build and run the desktop app on the owner’s Windows PC.
 - [ ] Validate installing it and importing older data there.
-- [ ] Code signing, automatic updates and first-run onboarding.
+- [x] Update button that installs a newer release after a press.
+- [ ] Try a real update from one installed version to the next on Windows.
+- [ ] Code signing and first-run onboarding.
 - [ ] Accessibility and cross-platform UI verification.
 - [ ] Trademark/domain clearance before public launch.
 - [ ] Optional secure remote access only after threat modeling and authentication.

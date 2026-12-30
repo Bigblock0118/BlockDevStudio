@@ -1,4 +1,4 @@
-# BlockDevStudio v0.2
+# BlockDevStudio v0.3
 
 **Your projects. Your agents. One studio.**
 
@@ -21,6 +21,8 @@ npm run dist
 
 It lands in `dist`. It is not code-signed, so Windows SmartScreen warns the first time you run it. `npm run desktop` opens the app without installing it and uses the same `.forge-data` folder as the browser version, so run one of them at a time.
 
+**Updates.** When `main` gets a new version number and its tests pass, GitHub Actions builds the installer and publishes it as a release in this private repository. **Settings, About** shows a newer version and what changed. **Update and restart** downloads it with the GitHub CLI and your own sign-in, compares it with the checksum GitHub gives, saves a copy of your data in `backups`, and runs the installer. It waits while an agent works. Raise `version` in `package.json` for each version you want to publish. The installer is not code-signed.
+
 The window shows only BlockDevStudio's own pages. Other https links open in your normal browser, pages have no access to Electron or Node, and all permission requests are refused. The npm version of Codex still needs Node.js installed.
 
 ## Windows quick start (browser version)
@@ -37,7 +39,9 @@ Stop the server with Ctrl+C in the terminal. Logs and tasks persist in the local
 ## What is working
 
 - Register multiple local folders and inspect Git branch / working-tree status.
-- Detect Codex, Claude, Antigravity, GitHub Copilot, Cursor and Grok executables on PATH. Detection is not authentication verification. The generic agent executable is intentionally not treated as Cursor because Grok Build also uses that name; Cursor discovery requires cursor-agent on PATH.
+- Detect Codex, Claude, Antigravity, GitHub Copilot and Grok Build executables. Detection is not authentication verification. Cursor's command line agent is now part of Grok Build, so one card covers both; it can be installed and signed in from Settings but cannot take tasks yet. The generic agent executable is not treated as Grok Build.
+- Choose a model, an effort and a stop point for each agent, switch it off, and set its roles, permissions and projects under Settings. The server enforces them, not only the page.
+- Chat with Claude, Codex, Gemini, Copilot or a local model. In a chat Copilot gets no tools, and Gemini works in an empty folder of its own and cannot be pointed at a project.
 - Discover locally listed Ollama models at 127.0.0.1:11434; cloud/remote-looking model names are excluded. Local Ollama chat uses 32K context and does not read files or call tools.
 - Launch an explicit Codex read-only audit with no automatic approval, stream its execution-event summary, and store assistant output.
 - Launch Claude Code plan-mode reviews with a first-party subscription preflight, read-only tool allowlist, and structured result. No raw auth or stderr data is retained.
@@ -48,6 +52,17 @@ The launcher accepts native CLI executables or the official Codex npm JavaScript
 
 ## Home page
 Describe a task, pick a project and an agent, then choose **Start** or **Save for later**. A task started while another agent is busy waits its turn. After a restart, nothing starts by itself. Below are the tasks that need you, the ones running, and finished answers. Every page has the same menu at the top.
+
+## Guide and Get more
+**Guide** (http://127.0.0.1:4317/guide) has numbered steps for every part, with a button to the right place. **How this works** on each page opens its steps. When you change a page, change its steps in `public/guide.js`; a test checks that every link in it leads somewhere.
+
+**Get more** (http://127.0.0.1:4317/more) is where to look for:
+- **Game tools**: a short list with links to official pages. The list is in `public/more.js`.
+- **Plugins**: read from the lists Claude Code saved on this computer. It shows the line to paste; the app installs nothing.
+- **Connectors**: searches the public MCP registry when you press Search, and sends only your words. Anyone can list a connector there, so check the maker. A line to paste appears only when the address is plain and needs no key.
+- **Models**: downloads a model into Ollama on this computer after you confirm. Cloud models are refused.
+
+Claude tasks started here still run without plugins and connectors.
 
 ## Letting an agent change files
 Turn on **Let it change files** on the home page before you start a Claude or Codex task. It is off for every new task.
@@ -64,7 +79,7 @@ Open **Settings** in the menu, or http://127.0.0.1:4317/settings. It has one par
 Every page has a light and a dark mode. It follows your computer until you choose one, in Settings or with the button in the menu. All colors live in `public/theme.css`.
 
 - **New project**: give a name and a place. It makes the folder with a README and starts Git, without a commit.
-- **Projects**: pick a folder (desktop app), paste a path, or add one of the projects found on this computer: Git folders, and Godot, Unity, Unreal and GameMaker folders that are not in Git yet. Agents need Git, so those get a **Start using Git** button, which changes no files. It looks next to the folders Claude Code and Codex already use and in common places such as Documents. Several copies of one repository are grouped, newest first. Removing a project never touches its folder.
+- **Projects**: pick a folder (desktop app), paste a path, or add one of the projects found on this computer: Git folders, and Godot, Unity, Unreal and GameMaker folders that are not in Git yet. Agents need Git, so those get a **Start using Git** button, which changes no files. It looks next to the folders Claude Code and Codex already use and in common places such as Documents. Several copies of one repository are grouped, newest first. **Change folder** points a project at another copy and keeps its tasks. Removing a project never touches its folder.
 - **Agents**: each card shows whether the agent is connected. **Install** and **Sign in** open a visible terminal with the official command, and the card updates by itself. Sign-in status comes from the official CLIs; account details are not kept. An agent that uses an API key is marked as not using your subscription.
 - **Bring in your chats**: lists conversations saved by Claude Code and Codex in your home folder and copies one to the chat room. The original is only read. When you carry on, the copied words are sent to the agent as a new conversation.
 - **Characters**: change the manager (name, skin, hair, beard, glasses, hat, outfit, colors, desk and chair), the secretary, the janitor, and each agent's color and head.
@@ -90,7 +105,7 @@ Both can take tasks that read a project and report back. They cannot change file
 Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is one building:
 
 - **Secretary and janitor**: click one to talk. See below.
-- **Shared rooms in the center**: a chat room, a vault, a studio meeting room, a 3D workshop and a Shipping room around your office. Shipping is used when a command pushes or opens a pull request. Click the vault or chat room sign to open its page. Nothing sends agents to the vault, studio or workshop yet.
+- **Shared rooms in the center**: a chat room, a vault, a studio meeting room, a 3D workshop, an art room, a sound room, a screening room and a Shipping room around your office. Agents go to the workshop, art, sound or screening room when they read or write that kind of file, and to Shipping when a command pushes or opens a pull request. Click a room with an underlined name to open its page. The file room in a project's wing opens that project in the Studio. Nothing sends agents to the vault or studio meeting room yet.
 - **Your office and waiting area** in the middle. An agent that asks you a question or fails sits here. Click it to open its chat bubble: pick an answer card or write your own, and the agent carries on. A failed agent offers **Try again** or **Dismiss**, and leaves after a day.
 - **A wing per project** on either side, with a file room (reading), a work room (thinking, writing, running commands), a meeting room (questions and talking to subagents; queued tasks are notes on its board) and a break room (finished in the last ten minutes).
 - **Subagents** are smaller versions of their main agent and walk back to it to report. Claude tasks started here currently have no access to subagents, so expect them only from Codex.
@@ -120,12 +135,30 @@ Suggestions are cards. The app checks each one against that role's fixed list, d
 Open **Vaults**, or http://127.0.0.1:4317/vault, to browse the pictures, videos, notes and sounds in an Obsidian vault or any folder. Search, filter by type or folder, and open notes with working links. Hidden folders are left out, nothing is written, pictures from the web are not loaded, and canvases and bases are not shown.
 
 ### Studio vault
-One vault can be the studio vault, shared by several projects. It has an `Everyone` folder and a folder per project under `Projects`. Choose the projects that share it on the Vaults page. A task or a project chat is then given the notes in `Everyone` and in its own project's folder, up to about 40,000 characters, with the most related notes first. The task shows which notes it was given. This decides what an agent is handed; it does not stop a read-only agent from opening other files on the computer. A finished answer can be kept as a new note, and existing notes are never replaced.
+Notes in a folder named `Reference` are for people: the app does not hand them to agents. One vault can be the studio vault, shared by several projects. It has an `Everyone` folder and a folder per project under `Projects`. Choose the projects that share it on the Vaults page. A task or a project chat is then given the notes in `Everyone` and in its own project's folder, up to about 40,000 characters, with the most related notes first. The task shows which notes it was given. This decides what an agent is handed; it does not stop a read-only agent from opening other files on the computer. A finished answer can be kept as a new note, and existing notes are never replaced.
 
 ## Test builds page
 Watches a shared test branch (`playtest` unless changed) of a project hosted on GitHub. It lists each tested version, its updates and who added them, its check results and its download. Mark a build as working or as having a problem; the mark is also added to `Test builds.md` in the studio vault. Reading uses the official GitHub CLI (`gh`) with its own sign-in.
 
 For a build that passed its checks and was marked as working, **Open one pull request** shows the text first. After you confirm, it creates a `test-build/...` branch at exactly that version and opens one pull request. Nothing is merged. It does not create the test branch, add updates to it, or take updates out.
+
+## File library
+
+Every project that shares notes has a `Library` folder in the studio vault, and `Everyone` has one for all of them. Each holds `Models`, `Pictures`, `Sounds`, `Videos`, `Documents` and `Other`. Add files on the Studio page, or save there from any program. An added file gets a note beside it (`barrel.glb.md`) with what it is, what made it and when. Nothing is ever replaced.
+
+Agents with the shared notes permission get a list of their own project's library and the one for everyone, best matches first. Claude and Copilot are given those folders to read while they cannot edit, and Codex can read them from its sandbox. A task that may change files asks for a library file in `library-files.txt`; the app checks the request, copies the file into the agent's copy of the project and shows it with the other changes for review.
+
+## Game tools
+
+**Settings, Game tools** lists programs found on this computer, such as Godot, Blender, Blockbench, Krita, Aseprite, Audacity, Obsidian, VS Code and CapCut. They are looked for on PATH, in the list of installed programs that Windows keeps, and where you say they are. A project can be opened in Godot or a code editor from the home page, and a file in a matching tool from the Studio. Only programs in `tools.mjs` can start, with separate arguments and never through a shell. The app asks first when the project's Godot version is different. Agents cannot open them.
+
+## Making models with Meshy
+
+The Studio page can make a 3D model from words with the official Meshy CLI (`meshy-cli`, installed from npm) and its browser sign-in. Keys and other addresses in the environment are not passed on. The price comes from the tool's own dry run, which sends nothing. Pressing the button with the price starts one model, with that price as the limit. If the start is unclear, the app says so and never sends it again. A model that was paid for but not fetched can be fetched again without a new charge. Agents cannot start one.
+
+## Studio page
+
+Open **Studio** in the menu to look at GLB models, images, audio and video from a project or vault. It only reads files, and serves media types only. The 3D view uses three.js r188 (MIT), kept in `public/vendor` so nothing loads from the web. To rebuild it, install `three@0.188.0` and `esbuild` in an empty folder, save `three-entry.txt` there as `entry.js`, and run `npx esbuild entry.js --bundle --minify --format=esm --legal-comments=none --outfile=three.js`. Models packed with Draco or Meshopt are not supported yet.
 
 ## Toolbox page
 
@@ -135,7 +168,7 @@ It reads the settings folders `.claude` and `.codex` in your home folder and in 
 
 ## Not implemented yet
 
-Cursor and Grok execution adapters; approval prompts beyond the initial task launch; PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
+A Grok Build (with Cursor) execution adapter; approval prompts beyond the initial task launch; PR management, task collision prevention, live GPU telemetry, shared Obsidian memory and mobile access. There is no automatic model routing, paid API fallback, token/cost estimate, account credential management, or editing mode. Native app packaging is also future work. Local Ollama runs are prompt-only; use paste-in context for now. No automatic agent collaboration or cross-provider data sharing.
 
 ## Claude review limitations
 
