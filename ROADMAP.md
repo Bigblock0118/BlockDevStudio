@@ -65,7 +65,9 @@
 - [ ] Studio page: make images, audio and video with connected tools, with the cost shown first.
 - [ ] Control panel, next part: add-ons in tasks.
 - [ ] Shared vault plus a vault per project, with read access per agent; talk between projects.
-- [ ] Several agents at once, agents waiting for an answer, and sessions started outside BlockDevStudio.
+- [x] Show Claude Code, Codex and Copilot sessions started outside BlockDevStudio, without their words.
+- [ ] The same for Gemini, Grok Build and Cursor, where they save something readable.
+- [ ] Several agents at once.
 
 ## Milestone 4 — distribution
 - [x] Desktop app with a Windows installer and import of older data.

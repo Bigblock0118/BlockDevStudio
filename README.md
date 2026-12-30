@@ -4,6 +4,8 @@
 
 Working project name by BigBlock0118. Previously called Forge; the internal FORGE_PORT/FORGE_DATA_DIR variables and .forge-data directory remain compatible with the prototype.
 
+New here, or an agent starting work? Read [where it stands](docs/STATUS.md) first.
+
 A standalone local-first dashboard for development agents, separate from Stone and Embers. Use it as a Windows desktop app, or in a browser with Node.js 22+ and no npm packages.
 
 ## Desktop app
@@ -111,6 +113,8 @@ Open **Live agents** in the sidebar, or http://127.0.0.1:4317/live. The page is 
 - **Subagents** are smaller versions of their main agent and walk back to it to report. Claude tasks started here currently have no access to subagents, so expect them only from Codex.
 
 **How questions work**: Codex and Claude are told to end with one question when only you can decide something. The task then stops, so it uses nothing while it waits, and your answer resumes the same conversation with the same read-only limits. If another agent is busy, your answer is sent when it ends. After a restart, questions are still there but nothing resumes until you answer. Resuming needs the conversation saved by the CLI, so Claude tasks started here now appear in Claude Code's own history on this computer, as Codex tasks already did. Ollama tasks cannot ask.
+
+**Agents outside the app**: Claude Code, Codex and Copilot sessions that you run in their own windows show up with a dashed name tag. The page looks at the session files these tools save in your home folder, at most every five seconds and only while it is open. It takes the folder, branch, time, kind of step and the name of a file being opened, never words or commands, and keeps this in memory. A session belongs to a project when its folder is inside the project, a worktree of it, or another copy of the same GitHub repository; the rest are listed under **Other folders**. Ten quiet minutes send an agent to the break room and an hour removes it. A permission question inside those programs is not written to the files, so it looks like work. They can be watched here, not controlled. Turn it off in **Settings, General**.
 
 **Your character** sits at the desk while you use the computer. On Windows, a small PowerShell process reads how many seconds have passed since the last keyboard or mouse input, only while the page is open. It does not read keys, windows or apps. Under five minutes counts as here. Elsewhere, or if that is blocked, only activity on the page counts.
 

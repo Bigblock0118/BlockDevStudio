@@ -14,6 +14,7 @@ import {ASK_RULES,isSession,parseAsk,replyPrompt} from './asks.mjs';
 import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
 import {choices,held,may,pickUse,setControl,useArgs,useFor} from './controls.mjs';
 import {createPresence} from './presence.mjs';
+import {outsideAgents} from './outside.mjs';
 import {readToolbox} from './toolbox.mjs';
 import {claudeSwitches,codexSwitches,flip} from './switches.mjs';
 import os from 'node:os';
@@ -89,7 +90,7 @@ async function gitInfo(dir){
   }catch{return {available:false,branch:null,dirty:null};}
 }
 // ---- Choices from the Settings page.
-const settings=()=>({theme:['light','dark'].includes(state.settings?.theme)?state.settings.theme:'system',notify:state.settings?.notify!==false,next:state.settings?.next!==false});
+const settings=()=>({theme:['light','dark'].includes(state.settings?.theme)?state.settings.theme:'system',notify:state.settings?.notify!==false,next:state.settings?.next!==false,outside:state.settings?.outside!==false});
 function tell(message){if(settings().notify)desktop?.postMessage(message);}
 // ---- The person's settings for each agent.
 const control=id=>state.settings?.agents?.[id]||{};
@@ -218,6 +219,16 @@ function noteClaudeLimit(info){
 // Only present inside the desktop app.
 const desktop=process.parentPort;
 const presence=createPresence();
+// Sessions started in other windows. Looked for only while the building is open, at most every five seconds.
+let others=null;const mine=new Set();
+function getOutside(){
+  if(!settings().outside)return Promise.resolve([]);
+  if(!others||others.done&&Date.now()-others.at>5000){
+    const scan={at:Date.now(),done:false},work=path.resolve(dataDir)+path.sep;others=scan;
+    scan.result=outsideAgents({projects:state.projects.map(p=>({id:p.id,path:p.path})),skip:s=>{for(const t of [...state.tasks,...(state.chats||[])])if(t.session)mine.add(t.session);return mine.has(s.id)||(path.resolve(s.cwd)+path.sep).startsWith(work);}}).catch(()=>[]).finally(()=>{scan.done=true;scan.at=Date.now();});
+  }
+  return others.result;
+}
 let toolbox=null;
 // Reading a month of sessions takes a moment, so share one scan for a minute.
 function getToolbox(){
@@ -513,12 +524,13 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&route==='/api/state')return json(res,200,{state,active:active?.id||null,activity:active?.activity||null,crew:active?[...active.crew.values()]:[]});
     if(req.method==='GET'&&route==='/api/limits')return json(res,200,await getLimits());
     if(req.method==='GET'&&route==='/api/presence')return json(res,200,presence.read());
+    if(req.method==='GET'&&route==='/api/outside')return json(res,200,await getOutside());
     if(req.method==='GET'&&route==='/api/setup')return json(res,200,{agents:await getAgents(),desktop:!!desktop,terminal:process.platform==='win32'});
     if(req.method==='GET'&&route==='/api/projects/find')return json(res,200,await findProjects(state.projects.map(p=>p.path)));
     if(req.method==='POST'&&route==='/api/projects/pick')return json(res,200,{path:await pickFolder()});
     if(req.method==='GET'&&route==='/api/settings'){const found=findCommand(['godot','godot4']);return json(res,200,{...settings(),godot:state.godot||'',godotFound:!!(state.godot||found),dataDir,version,desktop:!!desktop});}
     if(req.method==='POST'&&route==='/api/settings'){
-      const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);for(const k of ['notify','next'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}
+      const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);for(const k of ['notify','next','outside'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}
       state.settings=next;await save();desktop?.postMessage({type:'theme',theme:settings().theme});return json(res,200,settings());
     }
     if(req.method==='GET'&&route==='/api/update')return json(res,200,updateView(url.searchParams.get('look')==='no'?fresh.found:await lookForUpdate(url.searchParams.get('look')==='now')));

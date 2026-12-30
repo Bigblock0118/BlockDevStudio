@@ -1,0 +1,164 @@
+import {open,readFile,readdir,stat} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+// Agents that work outside BlockDevStudio, seen from the session files that Claude Code,
+// Codex and Copilot write on this computer. Files are only read. What leaves this module is the program,
+// folder, branch, time and kind of step, and the name of a file it opens. Never words or commands.
+const MIN=60e3,TAIL=256*1024,HEAD=64*1024,MOST=20,ID=/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
+export const WORKING=10*MIN,IDLE=60*MIN; // Quiet this long: no longer counted as working, and no longer shown.
+const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const base=p=>typeof p==='string'?p.split(/[\\/]/).pop().slice(0,80):'';
+const PR=/\bgit\s+push\b|\bgh\s+pr\s+create\b/;
+
+async function part(file,size,from,length){
+  const h=await open(file,'r');try{const b=Buffer.alloc(Math.min(length,size)),{bytesRead}=await h.read(b,0,b.length,from);return b.toString('utf8',0,bytesRead);}finally{await h.close();}
+}
+const rows=text=>{const out=[];for(const l of text.split('\n')){if(!l)continue;try{const v=JSON.parse(l);if(isObj(v))out.push(v);}catch{}}return out;}; // A cut first or last line is skipped.
+
+function claudeStep(tool){
+  const n=String(tool.name||''),i=isObj(tool.input)?tool.input:{};
+  if(n==='AskUserQuestion'||n==='ExitPlanMode')return {kind:'ask'};
+  if(['Edit','Write','MultiEdit','NotebookEdit'].includes(n))return {kind:'write',detail:base(i.file_path||i.notebook_path)};
+  if(['Bash','PowerShell'].includes(n))return {kind:PR.test(String(i.command||''))?'pr':'run'};
+  if(n==='Task'||n==='Agent')return {kind:'talk',detail:'to its subagents'};
+  if(['Read','Grep','Glob','LS','WebFetch','WebSearch'].includes(n))return {kind:'read',detail:n==='Read'?base(i.file_path):''};
+  return {kind:'think'};
+}
+// Reads backwards to the newest entry that says what the agent is doing.
+export function claudeState(list){
+  let cwd='',branch='',step=null;
+  for(const v of [...list].reverse()){
+    if(!cwd&&typeof v.cwd==='string')cwd=v.cwd;if(!branch&&typeof v.gitBranch==='string')branch=v.gitBranch;
+    if(!step&&!v.isMeta){
+      const c=v.message?.content,blocks=Array.isArray(c)?c:[];
+      if(v.type==='assistant'){const tool=blocks.filter(b=>b?.type==='tool_use').pop();step=tool?claudeStep(tool):['end_turn','stop_sequence'].includes(v.message?.stop_reason)?{kind:'end'}:{kind:'think'};}
+      else if(v.type==='user')step=JSON.stringify(c||'').includes('[Request interrupted by user')?{kind:'end'}:{kind:'think'};
+      else if(v.type==='system'&&v.subtype==='turn_duration')step={kind:'end'};
+    }
+    if(cwd&&branch&&step)break;
+  }
+  return {cwd,branch,step};
+}
+export function codexState(list){
+  let cwd='',step=null;
+  for(const v of [...list].reverse()){
+    const p=isObj(v.payload)?v.payload:{};
+    if(!cwd&&v.type==='turn_context'&&typeof p.cwd==='string')cwd=p.cwd;
+    if(!step&&v.type==='event_msg'){
+      if(['task_complete','turn_complete','turn_aborted'].includes(p.type))step={kind:'end'};
+      else if(['task_started','turn_started','user_message','agent_reasoning'].includes(p.type))step={kind:'think'};
+    }
+    if(!step&&v.type==='response_item'){
+      if(['function_call','custom_tool_call','local_shell_call'].includes(p.type)){
+        const n=String(p.name||''),said=String(p.arguments||p.input||'');
+        step=n==='request_user_input'?{kind:'ask'}:n==='apply_patch'||/apply_patch/.test(said)?{kind:'write'}:/spawn_agent|send_input|wait_agent|send_message/.test(n)?{kind:'talk',detail:'to its subagents'}:n==='view_image'?{kind:'read'}:/exec|shell|write_stdin/.test(n)||p.type==='local_shell_call'?{kind:PR.test(said)?'pr':'run'}:{kind:'think'};
+      }else if(p.type==='web_search_call')step={kind:'read'};
+      else if(/_output$|^reasoning$|^message$/.test(p.type||''))step={kind:'think'};
+    }
+    if(cwd&&step)break;
+  }
+  return {cwd,step};
+}
+
+export function copilotState(list){
+  let step=null;
+  for(const v of [...list].reverse()){
+    const d=isObj(v.data)?v.data:{};
+    if(['assistant.turn_end','session.task_complete','session.shutdown','abort'].includes(v.type))step={kind:'end'};
+    else if(v.type==='tool.execution_start'){const n=String(d.toolName||'');step=/ask_user/.test(n)?{kind:'ask'}:/edit|create|write|patch/.test(n)?{kind:'write'}:/shell|bash|exec/.test(n)?{kind:PR.test(JSON.stringify(d.arguments||''))?'pr':'run'}:/task|agent/.test(n)?{kind:'talk',detail:'to its subagents'}:/view|read|grep|glob|search|fetch/.test(n)?{kind:'read'}:{kind:'think'};}
+    else if(['assistant.turn_start','tool.execution_complete','user.message','assistant.message'].includes(v.type))step={kind:'think'};
+    if(step)break;
+  }
+  return {cwd:'',step};
+}
+const reads={claude:claudeState,codex:codexState,copilot:copilotState};
+const heads=new Map(),states=new Map(); // Files that did not change are not read again.
+async function codexHead(f){
+  if(heads.has(f.file))return heads.get(f.file);
+  let v={};try{const text=await part(f.file,f.size,0,1024*1024),line=text.slice(0,text.indexOf('\n'));v=JSON.parse(line);}catch{}
+  const p=isObj(v.payload)?v.payload:{},spawn=isObj(p.source)?p.source.subagent?.thread_spawn:null;
+  const r={cwd:typeof p.cwd==='string'?p.cwd:'',branch:typeof p.git?.branch==='string'?p.git.branch:'',helper:isObj(p.source),parent:typeof spawn?.parent_thread_id==='string'?spawn.parent_thread_id:'',name:typeof spawn?.agent_nickname==='string'?spawn.agent_nickname:'',exec:p.source==='exec',started:Date.parse(p.timestamp||v.timestamp)||null};
+  if(v.type==='session_meta')heads.set(f.file,r);return r;
+}
+const look=async(out,file,since,more)=>{try{const s=await stat(file);if(s.mtimeMs>=since&&s.size)out.push({file,size:s.size,at:s.mtimeMs,began:s.birthtimeMs||null,...more});}catch{}};
+async function recent(home,since){
+  const out=[],root=path.join(home,'.claude','projects');
+  for(const d of await readdir(root,{withFileTypes:true}).catch(()=>[]))if(d.isDirectory()){
+    const dir=path.join(root,d.name),list=await readdir(dir).catch(()=>[]);
+    await Promise.all(list.filter(f=>ID.test(f)).map(f=>look(out,path.join(dir,f),since,{provider:'claude',id:ID.exec(f)[1]})));
+  }
+  const walk=async(dir,deep)=>{const list=await readdir(dir,{withFileTypes:true}).catch(()=>[]);await Promise.all(list.map(e=>e.isDirectory()?deep<3&&walk(path.join(dir,e.name),deep+1):ID.test(e.name)&&look(out,path.join(dir,e.name),since,{provider:'codex',id:ID.exec(e.name)[1]})));};
+  await walk(path.join(home,'.codex','sessions'),0);
+  const pilot=path.join(home,'.copilot','session-state');
+  await Promise.all((await readdir(pilot).catch(()=>[])).filter(n=>ID.test(n+'.jsonl')).map(n=>look(out,path.join(pilot,n,'events.jsonl'),since,{provider:'copilot',id:n})));
+  return out.sort((a,b)=>b.at-a.at);
+}
+async function copilotHead(f){
+  const text=await readFile(path.join(path.dirname(f.file),'workspace.yaml'),'utf8').catch(()=>''),of=k=>{const v=new RegExp('^'+k+':[ \\t]*(.*)$','m').exec(text)?.[1].trim()||'';if(v.startsWith('"'))try{return JSON.parse(v);}catch{}return v.replace(/^'(.*)'$/,'$1');};
+  return {cwd:of('cwd').replace(/^\\\\\?\\(?!UNC\\)/,''),branch:of('branch')};
+}
+async function helpers(f,since){
+  const dir=path.join(f.file.slice(0,-6),'subagents'),out=[];
+  await Promise.all((await readdir(dir).catch(()=>[])).filter(n=>/^agent-[\w-]+\.jsonl$/.test(n)).slice(-200).map(n=>look(out,path.join(dir,n),since,{provider:'claude',id:n.slice(6,-6)})));
+  return out.sort((a,b)=>b.at-a.at).slice(0,6);
+}
+async function read(f){
+  const was=states.get(f.file);if(was&&was.at===f.at&&was.size===f.size)return was.result;
+  let result={cwd:'',branch:'',step:null};
+  try{
+    // One long entry can fill the end of a file, so look further back once.
+    for(const n of [TAIL,TAIL*32]){result=reads[f.provider](rows(await part(f.file,f.size,Math.max(0,f.size-n),n)));if(result.step||n>=f.size)break;}
+    if(!result.cwd&&f.provider==='claude')result.cwd=claudeState(rows(await part(f.file,f.size,0,HEAD))).cwd;
+  }catch{}
+  states.set(f.file,{at:f.at,size:f.size,result});return result;
+}
+
+// Which project a folder belongs to: inside it, a worktree of it, or another copy of the same repository.
+const same=p=>{const n=path.resolve(p).replace(/[\\/]+$/,'');return process.platform==='win32'?n.toLowerCase():n;};
+const inside=(dir,root)=>{const a=same(dir),b=same(root);return a===b||a.startsWith(b+path.sep);};
+const remote=url=>String(url||'').trim().replace(/^(\w+:\/\/)?([^@/]*@)?/,'').replace(':','/').replace(/\.git$|\/$/g,'').toLowerCase();
+const repos=new Map();
+export async function repoOf(dir){
+  if(!dir||!path.isAbsolute(dir))return null;const key=same(dir),was=repos.get(key);if(was&&Date.now()-was.at<5*MIN)return was.repo;
+  let repo=null,at=path.resolve(dir);
+  for(let i=0;i<30&&!repo;i++){
+    const dot=path.join(at,'.git');
+    try{
+      const s=await stat(dot);let git=dot;
+      if(s.isFile()){git=path.resolve(at,/^gitdir:\s*(.+)$/m.exec(await readFile(dot,'utf8'))[1].trim());const common=await readFile(path.join(git,'commondir'),'utf8').catch(()=>'');if(common)git=path.resolve(git,common.trim());}
+      const config=await readFile(path.join(git,'config'),'utf8').catch(()=>''),url=/\[remote "origin"\][^[]*?\n\s*url\s*=\s*(.+)/.exec(config)?.[1];
+      repo={git:same(git),remote:url?remote(url):''};
+    }catch{const up=path.dirname(at);if(up===at)break;at=up;}
+  }
+  repos.set(key,{at:Date.now(),repo});return repo;
+}
+export async function projectFor(cwd,projects){
+  if(!cwd)return null;
+  const hit=projects.filter(p=>inside(cwd,p.path)).sort((a,b)=>b.path.length-a.path.length)[0];if(hit)return {id:hit.id,copy:false};
+  const repo=await repoOf(cwd);if(!repo)return null;
+  for(const p of projects){const r=await repoOf(p.path);if(r&&(r.git===repo.git||r.remote&&r.remote===repo.remote))return {id:p.id,copy:true};}
+  return null;
+}
+
+// skip(session) leaves out what BlockDevStudio started itself, which the page already shows.
+export async function outsideAgents({home=os.homedir(),projects=[],skip=()=>false,now=Date.now()}={}){
+  const all=await recent(home,now-IDLE),mains=[],kids=[];
+  for(const f of all.slice(0,150)){
+    const h=f.provider==='codex'?await codexHead(f):f.provider==='copilot'?await copilotHead(f):null;if(h?.helper){if(h.parent)kids.push({f,h});continue;}
+    const r=await read(f),cwd=r.cwd||h?.cwd||'';if(!r.step||!cwd||skip({provider:f.provider,id:f.id,cwd,exec:!!h?.exec,started:h?.started}))continue;
+    mains.push({f,h,r,cwd});if(mains.length>=MOST)break;
+  }
+  const out=[];
+  for(const {f,h,r,cwd} of mains){
+    const quiet=now-f.at>WORKING,status=r.step.kind==='ask'?'waiting':r.step.kind==='end'?'idle':quiet?'quiet':'running',place=await projectFor(cwd,projects),crew=[];
+    if(status==='running'){
+      for(const k of f.provider==='claude'?(await helpers(f,now-2*MIN)).map(k=>({f:k,name:'Subagent'})):kids.filter(k=>k.h.parent===f.id&&now-k.f.at<2*MIN).slice(0,6).map(k=>({f:k.f,name:k.h.name||'Subagent'}))){
+        const s=(await read(k.f)).step;if(s)crew.push({id:k.f.id,name:k.name,kind:s.kind==='end'||s.kind==='ask'?'talk':s.kind,detail:s.detail||'',state:s.kind==='end'?'reporting':'working'});
+      }
+    }
+    out.push({id:f.provider+'-'+f.id,provider:f.provider,projectId:place?.id||null,copy:!!place?.copy,folder:cwd,branch:(r.branch||h?.branch||'').slice(0,120),status,kind:['ask','end'].includes(r.step.kind)?'think':r.step.kind,detail:r.step.detail||'',at:new Date(f.at).toISOString(),crew});
+  }
+  for(const m of [heads,states])if(m.size>500)m.clear();
+  return out;
+}

@@ -1,5 +1,8 @@
 # BlockDevStudio development instructions
 
+## Start here
+Read `docs/STATUS.md` first: what is built, what was decided, what is not tested and what is next. Keep it current in the same pull request as your change.
+
 ## Purpose
 Build a local-first multi-provider AI development dashboard, initially optimized for game development workflows. Keep it separate from any game repository.
 

@@ -1,0 +1,67 @@
+# Where BlockDevStudio stands
+
+Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, and `README.md` explains each page. Update this page in the same pull request as your change.
+
+_Last updated: December 30, 2026, for version 0.4.1._
+
+## What it is
+
+One desktop app for a small game studio to run its AI agents, projects, notes, builds and assets. It runs on your own computer and is used with several game projects at once. It is private to the studio.
+
+## What works now
+
+| Page | What it does |
+| --- | --- |
+| Home | Give an agent a task, answer its questions, look through its changes, see usage left |
+| Building | Everyone at work, as pixel characters in rooms per project. Includes Claude Code, Codex and Copilot running outside the app |
+| Chat room | Chats with an agent that are not tasks, plus a secretary and a janitor |
+| Test builds | Builds from the shared `playtest` branch: checks, play, save to a synced folder, one pull request when a build works |
+| Vaults | Pictures, videos, sounds and notes from Obsidian vaults, read-only |
+| Studio | View and compare 3D models, images, audio and video. Make models with Meshy, with the cost shown first |
+| Toolbox | Installed add-ons, where they are used, and switches for many of them |
+| Get more | Places to find add-ons, agents, models and game tools |
+| Settings | Projects, agents, roles, permissions, looks, labels, updates |
+
+Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama models. Only Claude Code and Codex may change files, each in a separate copy that a person looks through first.
+
+## Decisions that hold
+
+- It is its own desktop app. An Android version comes after the desktop app is done.
+- The Block N Jimbo vault is the shared hub, split by project. Agents get only the notes of the project they work on. The app's code stays in this repository, not in the vault.
+- Work in progress goes to a game's `playtest` branch. Builds from it are what everyone plays. A build that works goes to `main` as one pull request.
+- Every project linked to GitHub gets a `playtest` branch.
+- Playable builds are shared through a synced folder with a section per game.
+- The janitor only cleans up and organizes. It gets no other abilities.
+- Every page has light and dark mode and clear settings, and every feature has short steps in the Guide.
+- Files that agents or tools make are saved in the organized library, where other agents can find them.
+- Nothing pays for usage by itself. Paid routes and credits need a person's yes each time.
+- Steam is for research. Steam, YouTube and TikTok pages are wanted later.
+
+## How a change gets out
+
+1. Work on a branch, run `npm test`, and look at the pages in light and dark, wide and narrow.
+2. Open one pull request to `main`. A person merges it.
+3. A new `version` in `package.json` on `main` makes GitHub build the installer and publish a release. **Update and restart** in Settings then offers it.
+
+## Not tested yet
+
+- A full update from one installed version to the next through the button.
+- Making a brand new `playtest` branch from the app on the real GitHub.
+- Saving a build with the button on the page, and syncing it to a second computer.
+- Opening Godot from the app, and making a real Meshy model.
+
+## Next
+
+1. Tasks for Grok Build, which includes Cursor's agent.
+2. Let an agent use add-ons that a person picked for a task.
+3. Several agents at once.
+4. Make images, audio and video with connected tools, with the cost shown first.
+5. A shared task board, and handoffs from a co-developer in the building.
+
+## Traps
+
+- One agent runs at a time, by design for now.
+- Page scripts and styles must be separate files: the content policy blocks inline ones.
+- GitHub answers 415 if a build artifact is downloaded with the header that release files need.
+- Claude Code reports its limits only while it works.
+- Pull request 10 holds older work that conflicts with `main`. Do not merge it.
