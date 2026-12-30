@@ -16,7 +16,7 @@ import {canPost,choices,held,may,pickUse,setControl,useArgs,useFor} from './cont
 import {createPresence} from './presence.mjs';
 import {outsideAgents} from './outside.mjs';
 import {abilitiesFor,abilityRules} from './abilities.mjs';
-import {claim,forget,packed,paths,receive,sweep} from './files.mjs';
+import {claim,forget,packed,paths,receive,shownPicture,sweep} from './files.mjs';
 import {holdsKey,levelOf,needsFiles,parsePosts,post,postRules,POSTS} from './posting.mjs';
 import {readToolbox} from './toolbox.mjs';
 import {claudeSwitches,codexSwitches,flip} from './switches.mjs';
@@ -24,7 +24,7 @@ import os from 'node:os';
 import {findVaults,listVault,readNote,sendFile,vaultFile} from './vaults.mjs';
 import {listHistory,readHistory} from './history.mjs';
 import {tidy,untidy} from './cleanup.mjs';
-import {bringFiles,libraryFor,openLibrary,readLibrary,saveToLibrary} from './library.mjs';
+import {ADDED_RULE,bringFiles,libraryFor,openLibrary,readLibrary,saveToLibrary} from './library.mjs';
 import {chooseTool,findTools,launch,openTool,shownFile,TOOLS} from './tools.mjs';
 import {backUp,checkUpdate,fetchUpdate} from './updates.mjs';
 import {createMeshy} from './meshy.mjs';
@@ -358,11 +358,12 @@ function askStep(task,step,signal){
 }
 // Runs one turn of one agent. A chat brings its own words. A task uses the review rules.
 async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,prompt='',files=false,messages=null,notes='',edit=false}){
-  const added=await addedFiles(task,{chat,files,resume,cwd}),extra=added?.text||'';if(added?.dir&&task.provider!=='gemini')dirs=[...dirs,added.dir];
+  const added=await addedFiles(task,{chat,files,resume,cwd,edit}),extra=added?.text||'';if(added?.dir&&task.provider!=='gemini')dirs=[...dirs,added.dir];
+  const pictures=(added?.pictures||[]).map(p=>p.name?path.join(filesDir,task.id,p.name):p),reply=resume&&!chat?extra+replyPrompt(task.ask.question,task.reply):'';
   const use=chat?useFor(control(task.provider)):task.ran||{}; // A task uses exactly what was checked and recorded when it started.
   if(task.provider==='codex'){
-    const instruction=chat?extra+prompt:(resume?'':ASK_RULES+'\n\n')+(edit?EDIT_RULES:'Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.')+'\n\n'+(resume?replyPrompt(task.ask.question,task.reply):extra+notes+task.prompt);
-    const shots=(added?.pictures||[]).map(p=>'--image='+(p.name?path.join(filesDir,task.id,p.name):p));
+    const instruction=chat?extra+prompt:(resume?'':ASK_RULES+'\n\n')+(edit?EDIT_RULES:'Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.')+'\n\n'+(resume?reply:extra+notes+task.prompt);
+    const shots=pictures.map(p=>'--image='+p);
     if(resume&&!isSession(task.session))throw Error('This Codex conversation cannot be continued.');
     const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox',...(edit?CODEX_EDIT:['read-only']),...(chat?['--skip-git-repo-check']:[]),'--json',...useArgs('codex',use),...(resume?['resume',...shots,task.session]:shots),'-'],{cwd,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
     child.stdin.on('error',()=>{});child.stdin.end(instruction);
@@ -392,15 +393,15 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
     if(!task.answer&&!controller.signal.aborted)throw Error('Codex finished without a response. Check its sign-in and the events above.');
   } else if(task.provider==='claude'){
     const able=chat||task.checkOf?null:abilitiesFor(state.settings?.agents,'claude',{edit});if(able&&!resume)notes=abilityRules(able,edit)+'\n\n'+notes;
-    await runClaudeReview(exe,cwd,chat?extra+prompt:resume?replyPrompt(task.ask.question,task.reply):extra+notes+task.prompt,controller.signal,{
+    await runClaudeReview(exe,cwd,chat?extra+prompt:resume?reply:extra+notes+task.prompt,controller.signal,{
       ...(chat?{intro:'',files}:{}),...(edit?{edit:EDIT_RULES}:{}),...(able?{able,roots:edit?added?.dir?[added.dir]:[]:dirs,approve:step=>askStep(task,step,controller.signal)}:{}),extra:[...useArgs('claude',use),...(edit?added?.dir?['--add-dir='+added.dir]:[]:dirs.map(d=>'--add-dir='+d))],pictures:added?.dir?[]:added?.pictures||[], // Never while it may edit: an added folder could then be changed.
       resume:resume?task.session:null,session:id=>{task.session=id;},
       progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u),crew:(id,change)=>setCrew(task,id,change),limit:noteClaudeLimit
     });
   } else if(reviewer(task.provider)){
-    await runReviewer(task.provider,exe,cwd,chat?extra+prompt:resume?replyPrompt(task.ask.question,task.reply):(task.spare?await copyFiles(cwd):'')+extra+notes+task.prompt,controller.signal,{
-      ...(chat?{intro:'',files}:{}),dirs,use,resume:resume?task.session:null,session:id=>{task.session=id;},progress:message=>append(task,message),answer:message=>{task.answer=(task.spare?plainPaths(message,cwd):message).slice(-MAX_LOG);},
+    await runReviewer(task.provider,exe,cwd,chat?extra+prompt:resume?reply:(task.spare?await copyFiles(cwd):'')+extra+notes+task.prompt,controller.signal,{
+      ...(chat?{intro:'',files}:{}),dirs,use,pictures,resume:resume?task.session:null,session:id=>{task.session=id;},progress:message=>append(task,message),answer:message=>{task.answer=(task.spare?plainPaths(message,cwd):message).slice(-MAX_LOG);},
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>{if(u.total)task.usage=task.usageBefore;addUsage(task,u);}
     });
   } else {
@@ -416,11 +417,17 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
     if(!done)throw Error('The local model stopped in the middle of its answer. Check that Ollama is still running, then try again.');if(!task.answer.trim())throw Error('The local model gave an empty answer. Try again, or choose another model.');
   }
 }
-// Files you added go along with your words. In a chat only those of the last message do; the rest are already in the conversation.
-async function addedFiles(task,{chat,files,resume,cwd}){
-  const list=chat?task.messages.filter(m=>m.from==='you').at(-1)?.files:resume?null:task.files;if(!list?.length)return null;
-  if(task.provider==='ollama'||chat&&!files&&task.provider!=='gemini')return packed(filesDir,task.id,list,{who:NAMES[task.provider],pictures:task.provider!=='copilot'});
-  return paths(filesDir,task.id,list,task.provider==='gemini'?cwd:null);
+// Files you added go along with your words: those of a new task, of your answer, or of the last chat message.
+// The earlier ones are already in the conversation, but an agent that can open files keeps its access to them.
+// Gemini's chats share one folder, so a chat's files are there only while it answers.
+const geminiFiles=chat=>path.join(dataDir,'chat-room-gemini','added-'+chat.id);
+const allFiles=t=>[...(t.files||[]),...(t.talk||[]).flatMap(q=>q.files||[]),...(t.replyFiles||[]),...(t.messages||[]).flatMap(m=>m.files||[])];
+async function addedFiles(task,{chat,files,resume,cwd,edit}){
+  const all=allFiles(task),list=(chat?task.messages.filter(m=>m.from==='you').at(-1)?.files:resume?task.replyFiles:task.files)||[];if(!all.length)return null;
+  if(task.provider==='ollama'||chat&&!files&&task.provider!=='gemini')return list.length?packed(filesDir,task.id,list):null;
+  const got=await paths(filesDir,task.id,list,task.provider==='gemini'?chat?geminiFiles(task):path.join(cwd,'added-files'):null,all);
+  if(list.length&&task.provider==='gemini'&&got.pictures.length)got.text+='Look at the pictures with your view_file tool.\n\n';
+  if(list.length&&edit)got.text+=ADDED_RULE;return got;
 }
 async function copyFiles(dir){return fileList((await (await copyGit()).at(dir,['ls-files','-z'])).out.split('\0'));}
 async function dropSpare(git,task){if(!task.spare)return;await dropCopy(git,task.spare);await dropBranch(git,task.spare);delete task.spare;}
@@ -447,8 +454,8 @@ async function executeTask(task,project,exe,controller,resume){
     if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:(online?rules+'\n\n':'')+(shared?.text||''),dirs:shared?.dirs||[]});
     if(controller.signal.aborted)ended='cancelled';
     else{
-      if(resume)(task.talk||=[]).push({question:task.ask.question,answer:task.reply,at:now()});
-      delete task.reply;delete task.ask;
+      if(resume)(task.talk||=[]).push({question:task.ask.question,answer:task.reply,at:now(),...(task.replyFiles?.length?{files:task.replyFiles}:{})});
+      delete task.reply;delete task.replyFiles;delete task.ask;
       const ask=task.provider!=='ollama'&&isSession(task.session)?parseAsk(task.answer):null;
       if(ask){task.ask={...ask,at:now()};ended='waiting';append(task,'Waiting for your answer.\n');}else ended='completed';
     }
@@ -456,8 +463,8 @@ async function executeTask(task,project,exe,controller,resume){
   finally{
     if(task.spare)try{await dropSpare(await copyGit(),task);}catch{append(task,'The temporary copy could not be removed yet. It is removed the next time BlockDevStudio starts.\n');}
     if(task.edit&&openWork(task)&&ended!=='waiting')try{
-      const vault=hub(),got=vault&&project?.notes&&allowed(task.provider,'notes')?await bringFiles(vault.path,project.notes,workDir(task)):null;
-      if(got){append(task,'From the library: '+got.done.length+(got.done.length===1?' file':' files')+' copied in.\n'+got.refused.map(r=>'Not copied: '+r+'\n').join(''));if(got.done.length)task.answer=(task.answer+'\n\nCopied in from the library:\n'+got.done.map(d=>'- '+d).join('\n')).slice(-MAX_LOG);if(got.refused.length)task.answer=(task.answer+'\n\nNot copied from the library:\n'+got.refused.map(r=>'- '+r).join('\n')).slice(-MAX_LOG);}
+      const vault=hub(),shares=vault&&project?.notes&&allowed(task.provider,'notes'),mine=allFiles(task).length?path.join(filesDir,task.id):null,got=shares||mine?await bringFiles(shares?vault.path:null,shares?project.notes:null,workDir(task),mine):null;
+      if(got){append(task,'Files asked for: '+got.done.length+(got.done.length===1?' file':' files')+' copied in.\n'+got.refused.map(r=>'Not copied: '+r+'\n').join(''));if(got.done.length)task.answer=(task.answer+'\n\nCopied into the project’s copy:\n'+got.done.map(d=>'- '+d).join('\n')).slice(-MAX_LOG);if(got.refused.length)task.answer=(task.answer+'\n\nNot copied in:\n'+got.refused.map(r=>'- '+r).join('\n')).slice(-MAX_LOG);}
       const git=await copyGit();await recordWork(git,task);
       if(!task.work.files){await closeWork(git,task,'none');append(task,'No files were changed.\n');}
       else{append(task,task.work.files+(task.work.files===1?' file':' files')+' changed in the copy. Your project is unchanged.\n');if(ended==='completed')ended='review';}
@@ -524,7 +531,7 @@ async function startChat(chat){
       const {text,cards,dropped}=parseSteps(chat.role,chat.answer,state,place);
       say(chat,'agent',text||(cards.length?'Here is what I suggest.':'I have nothing to add.'),{...(cards.length?{cards}:{}),...(dropped?{dropped}:{})});chat.status='idle';
     }catch(e){chat.status=controller.signal.aborted?'idle':'failed';chat.error=controller.signal.aborted?'':e.message;if(controller.signal.aborted)say(chat,'note','You stopped this reply.');}
-    finally{running.delete(chat.id);if(chat.provider==='gemini')await rm(path.join(dataDir,'chat-room-gemini','added-files'),{recursive:true,force:true}).catch(()=>{});chat.log=chat.answer='';if(chat.provider==='codex')limits.codex.checkedAt=null;showBusy();await save().catch(e=>console.error('Failed to save chat',e));void startWaiting();}
+    finally{if(chat.provider==='gemini')await rm(geminiFiles(chat),{recursive:true,force:true}).catch(()=>{});running.delete(chat.id);chat.log=chat.answer='';if(chat.provider==='codex')limits.codex.checkedAt=null;showBusy();await save().catch(e=>console.error('Failed to save chat',e));void startWaiting();}
   })();
 }
 async function sendChat(chat){chat.status='queued';await startChat(chat);if(!running.has(chat.id))await save();}
@@ -581,12 +588,17 @@ const server=http.createServer(async(req,res)=>{
       res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/studio-files; HttpOnly; SameSite=Strict');
       // Pictures packed inside a 3D model reach the page as blob addresses, which it makes itself.
       res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' blob: data:; img-src 'self' blob: data:; frame-ancestors 'none'; base-uri 'none'");
-    }if(route==='/vault')res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/vault-files; HttpOnly; SameSite=Strict');const [name,mime]=staticRoutes[route];res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store'});const file=await readFile(path.join(base,'public',name));return res.end(name.endsWith('.html')&&settings().theme!=='system'?String(file).replace('<html lang="en">','<html lang="en" data-theme="'+settings().theme+'">'):file);}
+    }if(['/','/live','/chats','/settings','/setup'].includes(route))res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/added; HttpOnly; SameSite=Strict');if(route==='/vault')res.setHeader('Set-Cookie','forge_media='+mediaToken+'; Path=/vault-files; HttpOnly; SameSite=Strict');const [name,mime]=staticRoutes[route];res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store'});const file=await readFile(path.join(base,'public',name));return res.end(name.endsWith('.html')&&settings().theme!=='system'?String(file).replace('<html lang="en">','<html lang="en" data-theme="'+settings().theme+'">'):file);}
     const media=req.method==='GET'&&route.match(/^\/(?:vault-files|studio-files\/(project|vault|library))\/([\w-]+)$/);
     if(media){
       if(!String(req.headers.cookie||'').split(/;\s*/).includes('forge_media='+mediaToken)||req.headers['sec-fetch-site']==='cross-site')throw error('Unauthorized',403);
       const v=media[1]==='library'?{path:await openLibrary(...libraryPlace(media[2]))}:(media[1]==='project'?state.projects:state.vaults)?.find(v=>v.id===media[2]),found=v&&await vaultFile(v.path,url.searchParams.get('path'));if(!found||found.kind==='note')throw error('File not found',404);
       return sendFile(req,res,found);
+    }
+    const added=req.method==='GET'&&route.match(/^\/added\/([\w-]+)$/);
+    if(added){
+      if(!String(req.headers.cookie||'').split(/;\s*/).includes('forge_media='+mediaToken)||req.headers['sec-fetch-site']==='cross-site')throw error('Unauthorized',403);
+      const found=await shownPicture(filesDir,added[1],url.searchParams.get('name'));if(!found)throw error('File not found',404);return sendFile(req,res,found);
     }
     if(req.method==='GET'&&!route.startsWith('/api/')&&String(req.headers.accept||'').includes('text/html')){res.writeHead(404,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});return res.end(await readFile(path.join(base,'public','missing.html')));}
     if(req.method==='GET'&&route==='/api/bootstrap')return json(res,200,{token,state,running:[...running.keys()]});
@@ -788,7 +800,8 @@ const server=http.createServer(async(req,res)=>{
         const b=await body(req);if(what==='stop'){trials.get(task.id)?.abort();return json(res,200,{ok:true});}
         if(what==='more'){
           need('review');const text=textField(b.text,8000);if(!isSession(task.session))throw error('This conversation cannot be continued.',409);if(holding.has(task.id)||inUse(task.id))throw error('Another step on this change is still running.',409);if(!['review','completed','cancelled','failed','interrupted'].includes(task.status))throw error('The agent is not done yet.',409);
-          const was=task.status;task.ask={question:'The person looked at your change and wants something different.',options:[],context:'',at:now()};task.reply=text;task.answeredAt=now();task.status='answered';
+          const files=await claim(filesDir,b.files,task.id,allFiles(task));if(w.state!=='review'||holding.has(task.id)||!['review','completed','cancelled','failed','interrupted'].includes(task.status))throw error('That change is no longer waiting.',409);
+          const was=task.status;task.replyFiles=files;task.ask={question:'The person looked at your change and wants something different.',options:[],context:'',at:now()};task.reply=text;task.answeredAt=now();task.status='answered';
           await sendOn(task,()=>{task.status=was;delete task.ask;delete task.reply;});
           return json(res,200,{ok:true});
         }
@@ -849,8 +862,8 @@ const server=http.createServer(async(req,res)=>{
         task.kept=await keepNote(v.path,everyone===true?null:p.notes,task.title,'# '+task.title+'\n\n'+(p?p.name+', ':'')+task.provider+', '+(task.finishedAt||now()).slice(0,10)+'\n\n'+task.answer+'\n');await save();return json(res,200,{ok:true,path:task.kept});
       }
       if(action==='answer'){
-        const text=textField((await body(req)).text,8000);if(task.status!=='waiting'||!task.ask)throw error('This agent is not waiting for an answer',409);
-        task.reply=text;task.answeredAt=now();task.status='answered';
+        const b=await body(req),text=textField(b.text,8000),need=()=>{if(task.status!=='waiting'||!task.ask)throw error('This agent is not waiting for an answer',409);};need();
+        const files=await claim(filesDir,b.files,task.id,allFiles(task));need();task.reply=text;task.replyFiles=files;task.answeredAt=now();task.status='answered';
         await sendOn(task,()=>{task.status='waiting';});
       }
       if(action==='retry'){const b=await body(req);if(b.confirm!==true)throw error('Confirm execution first.');if(task.status!=='failed')throw error('Only failed tasks can be tried again',409);await startTask(task);}
