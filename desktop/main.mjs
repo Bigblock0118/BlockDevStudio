@@ -7,10 +7,30 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {copyState,hasState,isAppPage,isAppRoute,isInstaller,isWebLink,placeKept,shownPages,windowPlace} from './rules.mjs';
 import {createTools} from './tools.mjs';
+import {phoneSettings} from './phone-settings.mjs';
 const root=path.join(path.dirname(fileURLToPath(import.meta.url)),'..');
 // A copy run from source keeps using its own data folder, like the browser version.
 const dataDir=process.env.FORGE_DATA_DIR||(app.isPackaged?path.join(app.getPath('userData'),'data'):path.join(root,'.forge-data'));
 let win=null,server=null,origin='',busy=false,closing=false,stderr='',first='/';
+
+// Only the filtered snapshot crosses the utility process channel. No management HTTP route.
+let reading=null;
+function phoneSnapshot(){
+  if(reading)return reading;
+  const child=server;
+  reading=new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>finish(),5000);
+    function finish(data){
+      clearTimeout(timer);child.off('message',receive);
+      if(data)resolve(data);else reject(Error('No snapshot'));
+    }
+    function receive(m){if(m?.type==='phoneView')finish(m.view);}
+    child.on('message',receive);child.postMessage('phoneView');
+  }).finally(()=>{reading=null;});
+  return reading;
+}
+const phones=phoneSettings(async(message,detail,buttons)=>(await dialog.showMessageBox(win,
+  {message,detail,buttons,defaultId:0,cancelId:0,noLink:true})).response,phoneSnapshot);
 
 const tools=createTools({win:()=>win,post:m=>server?.postMessage(m),dataDir,downloads:app.getPath('downloads')});
 const free=port=>new Promise(resolve=>{const s=net.createServer();s.once('error',()=>resolve(0));s.listen(port,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p));});});
@@ -22,6 +42,7 @@ function startServer(port){
   return new Promise((resolve,reject)=>{
     server=utilityProcess.fork(path.join(root,'server.mjs'),[],{env:{...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:dataDir,FORGE_INSTALLED:app.isPackaged&&process.platform==='win32'?'1':''},cwd:app.getPath('home'),stdio:['ignore','ignore','pipe'],serviceName:'BlockDevStudio server'});
     server.stderr.on('data',s=>{stderr=(stderr+s).slice(-2000);});
+    server.once('exit',phones.stop);
     server.on('message',m=>{
       if(['ready','theme'].includes(m?.type)&&['system','light','dark'].includes(m.theme)){nativeTheme.themeSource=m.theme;win?.setBackgroundColor(paint());}
       if(m?.type==='ready'){if(isAppRoute(m.open))first=m.open;resolve();}
@@ -95,6 +116,10 @@ async function start(){
   await firstStart();mkdirSync(dataDir,{recursive:true});
   const port=await free(app.isPackaged?4317:4318)||await free(0); // What pages remember is kept per port, so a copy run from source leaves the installed app its own.
   await startServer(port);origin='http://127.0.0.1:'+port;
+  session.defaultSession.webRequest.onBeforeRequest({urls:['http://127.0.0.1/phone-settings']},(request,done)=>{
+    void phones.open(request,origin,win?.webContents.id);
+    done({cancel:true});
+  });
   const {maximized,...size}=placed();win=new BrowserWindow({...size,minWidth:420,minHeight:500,show:false,backgroundColor:paint(),title:'BlockDevStudio',icon:path.join(root,'desktop','icon.png'),webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false}});
   asked=size;came=win.getNormalBounds();win.once('ready-to-show',()=>{if(maximized)win.maximize();win.show();if(!maximized)came=win.getNormalBounds();});win.on('close',keepPlace);win.on('focus',()=>win.flashFrame(false));
   win.on('close',e=>{
