@@ -211,6 +211,7 @@ async function boot(){
   // The page grows while the building and the limits load, so stay at the asked section until you move.
   if(location.hash==='#usage'){const at=$('usage'),stay=new ResizeObserver(()=>at.scrollIntoView()),stop=()=>stay.disconnect();stay.observe(document.body);at.scrollIntoView();for(const e of ['wheel','pointerdown','keydown'])addEventListener(e,stop,{once:true,passive:true});setTimeout(stop,20000);}
   if(location.hash.length>1&&(chatOf(location.hash.slice(1))||model.tasks.some(t=>t.id===location.hash.slice(1))))select(location.hash.slice(1));
+  addEventListener('hashchange',()=>{const id=location.hash.slice(1);if(id&&id!==open&&id!==selected&&(chatOf(id)||model.tasks.some(t=>t.id===id)))select(id);});
   setInterval(times,1000);requestAnimationFrame(frame);
 }
 boot();
