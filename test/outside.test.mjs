@@ -77,5 +77,5 @@ test('a Codex file with an old date still counts while it grows, and an old one 
 test('a finished session leaves after a while, and a program’s own data folder is no project',()=>home(async(dir,put)=>{
   const end=[{type:'session_meta',payload:{cwd:dir}},{type:'event_msg',payload:{type:'task_complete'}}];await put(codex(1),5,...end);await put(codex(2),20,...end);
   assert.deepEqual((await outsideAgents({home:dir,projects:[]})).map(o=>o.id.slice(-2)),['01']);
-  const projects=[{id:'p',name:'My Game',path:path.join(dir,'My Game')}];assert.equal((await projectFor(path.join(dir,'My Game vault','x'),projects))?.id,'p');assert.equal(await projectFor(path.join(dir,'AppData','Roaming','my game','data'),projects),null);
+  const projects=[{id:'p',name:'My Game',path:path.join(dir,'My Game')}];assert.equal((await projectFor(path.join(dir,'My Game vault','x'),projects))?.id,'p');assert.equal(await projectFor(path.join(dir,'AppData','Roaming','my game','data'),projects),null);assert.equal((await projectFor(path.join(dir,'AppData','Local','Temp','my game copy'),projects))?.id,'p');
 }));

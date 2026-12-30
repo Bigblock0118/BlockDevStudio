@@ -147,8 +147,8 @@ export async function projectFor(cwd,projects){
   const repo=await repoOf(cwd);
   if(repo)for(const p of projects){const r=await repoOf(p.path);if(r&&(r.git===repo.git||r.remote&&r.remote===repo.remote))return {id:p.id,copy:true};}
   // Last, a folder named after the project, such as a worktree of "My Game vault".
-  // Programs keep their own data under AppData, so a name in there says nothing.
-  if(/[\\/]AppData[\\/]/i.test(cwd))return null;const names=cwd.split(/[\\/]/).map(s=>s.toLowerCase()),named=projects.filter(p=>p.name?.length>3&&names.some(n=>n===p.name.toLowerCase()||n.startsWith(p.name.toLowerCase()+' '))).sort((a,b)=>b.name.length-a.name.length)[0];
+  // Programs keep their own data under AppData, so a name in there says nothing. Temporary folders are left in: agents keep copies of projects there.
+  if(/[\\/]AppData[\\/](?!Local[\\/]Temp[\\/])/i.test(cwd))return null;const names=cwd.split(/[\\/]/).map(s=>s.toLowerCase()),named=projects.filter(p=>p.name?.length>3&&names.some(n=>n===p.name.toLowerCase()||n.startsWith(p.name.toLowerCase()+' '))).sort((a,b)=>b.name.length-a.name.length)[0];
   return named?{id:named.id,copy:true}:null;
 }
 
