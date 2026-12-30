@@ -153,7 +153,9 @@ export async function readToolbox(projects,{home=os.homedir(),now=Date.now()}={}
   const [items,activity]=await Promise.all([installed(home,projects),used(home,projects,now-DAYS*864e5)]);
   const has=(kind,app,name)=>items.some(i=>i.kind===kind&&i.app===app&&i.name.toLowerCase()===name.toLowerCase());
   for(const full of activity.connectors){
-    const [,plugin='',name=full]=full.match(/^plugin:([^:]+):(.+)$/)||[];if(appTools.test(name)||has('connector','Claude Code',name))continue; // Tools built into the app are not add-ons.
+    const [,plugin='',name=full]=full.match(/^plugin:([^:]+):(.+)$/)||[];if(appTools.test(name))continue; // Tools built into the app are not add-ons.
+    const own=items.find(i=>i.kind==='connector'&&i.app==='Claude Code'&&i.name.toLowerCase()===name.toLowerCase());
+    if(own){if(!plugin&&own.plugin&&own.note)own.note='Works through your Claude account. The plugin copy is not signed in';continue;}
     items.push({kind:'connector',app:'Claude Code',name,plugin,projects:[],everywhere:true,note:plugin?'From a plugin':name==='claude-in-chrome'?'Comes with Claude':'From your Claude account',off:false});
   }
   for(const u of activity.uses)if(!u.builtin&&!has(u.kind,u.app,u.name))items.push({kind:u.kind,app:u.app,name:u.name,plugin:'',projects:[],everywhere:false,note:'Used, but not found in the installed lists',off:false});
