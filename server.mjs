@@ -1,6 +1,7 @@
 import http from 'node:http';
-import { readFile, writeFile, mkdir, rename, realpath, stat } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rename, realpath, stat, open } from 'node:fs/promises';
 import path from 'node:path';
+import { unlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
@@ -10,22 +11,34 @@ const exec=promisify(execFile);
 const base=path.dirname(fileURLToPath(import.meta.url));
 const dataDir=process.env.FORGE_DATA_DIR||path.join(base,'.forge-data');
 const dataFile=path.join(dataDir,'state.json');
+const lockFile=path.join(dataDir,'instance.lock');
 const port=Number(process.env.FORGE_PORT||4317);
 if(!Number.isInteger(port)||port<1024||port>65535)throw Error('FORGE_PORT must be an integer from 1024 to 65535');
 const host='127.0.0.1';
 const origin='http://'+host+':'+port;
 const token=randomBytes(32).toString('hex');
 const MAX_LOG=180000;
-let state={projects:[],tasks:[]}, active=null, writeQueue=Promise.resolve();
-await mkdir(dataDir,{recursive:true});
-try {state=JSON.parse(await readFile(dataFile,'utf8'));} catch(e){if(e.code!=='ENOENT') throw e;}
-for(const task of state.tasks) if(['running','cancelling'].includes(task.status)){task.status='interrupted';task.finishedAt=new Date().toISOString();}
+let state={projects:[],tasks:[]}, active=null, writeQueue=Promise.resolve(), ready=false, ownsLock=false;
 function save(){
   const snapshot=JSON.stringify(state,null,2);
   writeQueue=writeQueue.catch(()=>{}).then(async()=>{const tmp=dataFile+'.tmp';await writeFile(tmp,snapshot,{mode:0o600});await rename(tmp,dataFile);});
   return writeQueue;
 }
-await save();
+async function initialize() {
+  await mkdir(dataDir,{recursive:true});
+  let handle;
+  try {handle=await open(lockFile,'wx',0o600);}
+  catch(e) {
+    if(e.code==='EEXIST')throw Error('Data directory is already locked. Close the other BlockDevStudio instance. If it crashed, verify it is no longer running before removing '+lockFile+'.');
+    throw e;
+  }
+  ownsLock=true;
+  try {await handle.writeFile(JSON.stringify({pid:process.pid,port}));} finally {await handle.close();}
+  try {state=JSON.parse(await readFile(dataFile,'utf8'));} catch(e){if(e.code!=='ENOENT')throw e;}
+  for(const task of state.tasks) if(['running','cancelling'].includes(task.status)){task.status='interrupted';task.finishedAt=new Date().toISOString();}
+  await save();
+}
+process.on('exit',()=>{if(ownsLock){try{unlinkSync(lockFile);}catch(e){if(e.code!=='ENOENT')console.error('Could not clear instance lock:',e.message);}}});
 const now=()=>new Date().toISOString();
 function error(message,status=400){return Object.assign(new Error(message),{status});}
 function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
@@ -115,6 +128,7 @@ const server=http.createServer(async(req,res)=>{
   try{
     if(req.headers.host!==host+':'+port)throw error('Invalid host',403);
     if(req.headers.origin&&req.headers.origin!==origin)throw error('Invalid origin',403);
+    if(!ready)throw error('BlockDevStudio is starting. Try again shortly.',503);
     const url=new URL(req.url,origin), route=url.pathname;
     if(req.method==='GET'&&staticRoutes[route]){const [name,mime]=staticRoutes[route];res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store'});return res.end(await readFile(path.join(base,'public',name)));}
     if(req.method==='GET'&&route==='/api/bootstrap')return json(res,200,{token,state,active:active?.id||null});
@@ -145,5 +159,16 @@ const server=http.createServer(async(req,res)=>{
     throw error('Not found',404);
   }catch(e){json(res,e.status||500,{error:e.status?e.message:'Internal error: '+e.message});}
 });
-server.listen(port,host,()=>{console.log('BlockDevStudio: '+origin+'\nKeep this terminal open. Press Ctrl+C to stop.');if(process.platform==='win32'&&process.argv.includes('--open')){const browser=spawn('explorer.exe',[origin],{detached:true,stdio:'ignore',windowsHide:true});browser.on('error',()=>{});browser.unref();}});
+server.on('error',e=>{
+  if(e.code==='EADDRINUSE')console.error('Port '+port+' is already in use. If BlockDevStudio is open, use '+origin+' instead. Otherwise close the application using that port or set FORGE_PORT to a free port.');
+  else console.error('Server error:',e.message);
+  process.exitCode=1;
+  if(server.listening)server.close();
+});
+server.listen(port,host,async()=>{
+  try {await initialize();ready=true;}
+  catch(e){console.error('BlockDevStudio could not start: '+e.message);process.exitCode=1;server.close();return;}
+  console.log('BlockDevStudio: '+origin+'\nKeep this terminal open. Press Ctrl+C to stop.');
+  if(process.platform==='win32'&&process.argv.includes('--open')){const browser=spawn('explorer.exe',[origin],{detached:true,stdio:'ignore',windowsHide:true});browser.on('error',()=>{});browser.unref();}
+});
 for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{active?.controller.abort();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),2500).unref();});

@@ -1,18 +1,18 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn,execFileSync} from 'node:child_process';
-import {mkdtemp,rm,writeFile,mkdir} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile,mkdir,readFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
-import {findCommand,nativeExecutable} from '../providers.mjs';
+import {findCommand,nativeExecutable,findProviderExecutable,providers} from '../providers.mjs';
 test('provider executable detection',()=>{assert.ok(findCommand(['node']));assert.equal(findCommand(['definitely-not-installed-forge-test']),null);assert.equal(nativeExecutable('example.cmd'),false);assert.equal(nativeExecutable('example.exe'),true);});
-test('local server rejects cross-origin requests, queues and executes a mocked read-only Codex task, persists tasks',async()=>{
+test('local server rejects cross-origin requests, queues and executes a mocked read-only Codex task, persists tasks',async t=>{
   const tmp=await mkdtemp(path.join(os.tmpdir(),'forge-test-'));
   const bin=path.join(tmp,'bin'),project=path.join(tmp,'repo');await mkdir(bin);await mkdir(project);
   execFileSync('git',['init','-q',project]);
   // Tests use a mock CLI, never real AI accounts.
-  if(process.platform==='win32'){await rm(tmp,{recursive:true,force:true});return;}
+  if(process.platform==='win32'){await rm(tmp,{recursive:true,force:true});t.skip('POSIX mock executable; Windows integration is covered by separate adapter tests.');return;}
   await writeFile(path.join(bin,'codex'),`#!/bin/sh
   test "$1" = "--ask-for-approval" && test "$2" = "never" && test "$3" = "exec" && test "$4" = "--sandbox" && test "$5" = "read-only" && test "$6" = "--json" && test "$7" = "-" || exit 8
   cat >/dev/null
@@ -74,4 +74,38 @@ test('Ollama discovery and stream completion via mock local endpoint', async t=>
     for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,100));result=await (await req('/api/state')).json();if(result.state.tasks[0].status==='completed')break;}
     assert.equal(result.state.tasks[0].answer,'Mock local response');assert.equal(result.state.tasks[0].status,'completed');
   }finally{child.kill();await new Promise(r=>child.once('close',r));await new Promise(r=>mock.close(r));await rm(tmp,{recursive:true,force:true});}
+});
+
+test('generic agent binary is not reported as Cursor',async()=>{
+  const dir=await mkdtemp(path.join(os.tmpdir(),'forge-provider-'));
+  try{
+    const ext=process.platform==='win32'?'.exe':'';
+    const env={PATH:dir};
+    const cursor=providers.find(p=>p.id==='cursor'),grok=providers.find(p=>p.id==='grok');
+    await writeFile(path.join(dir,'agent'+ext),'mock',{mode:0o755});
+    await writeFile(path.join(dir,'grok'+ext),'mock',{mode:0o755});
+    assert.equal(findProviderExecutable(cursor,env),null);
+    assert.equal(findProviderExecutable(grok,env),path.join(dir,'grok'+ext));
+    await writeFile(path.join(dir,'cursor-agent'+ext),'mock',{mode:0o755});
+    assert.equal(findProviderExecutable(cursor,env),path.join(dir,'cursor-agent'+ext));
+  }finally{await rm(dir,{recursive:true,force:true});}
+});
+async function freePort(){
+  const server=net.createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;await new Promise(r=>server.close(r));return port;
+}
+test('duplicate startup cannot rewrite the first instance state',async()=>{
+  const tmp=await mkdtemp(path.join(os.tmpdir(),'forge-instance-'));
+  const port=await freePort();let otherPort=await freePort();while(otherPort===port)otherPort=await freePort();
+  const env={...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:tmp};
+  const first=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env,stdio:['ignore','pipe','pipe']});
+  try{
+    await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Startup timeout')),5000);first.stdout.once('data',()=>{clearTimeout(timer);resolve();});first.once('error',reject);});
+    const statePath=path.join(tmp,'state.json'),before=await readFile(statePath,'utf8');
+    for(const [target,expected] of [[port,/already in use/],[otherPort,/already locked/]]){
+      const duplicate=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...env,FORGE_PORT:String(target)},stdio:['ignore','pipe','pipe']});
+      let errors='';duplicate.stderr.setEncoding('utf8');duplicate.stderr.on('data',x=>errors+=x);
+      const exit=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{duplicate.kill();reject(Error('Duplicate process did not exit'));},5000);duplicate.once('error',reject);duplicate.once('close',code=>{clearTimeout(timer);resolve(code);});});
+      assert.equal(exit,1);assert.match(errors,expected);assert.equal(await readFile(statePath,'utf8'),before);
+    }
+  }finally{first.kill();await new Promise(r=>first.once('close',r));await rm(tmp,{recursive:true,force:true});}
 });

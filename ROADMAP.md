@@ -5,8 +5,10 @@
 - [x] Detect provider executables and local Ollama models.
 - [x] Explicit Codex review-only launch; local prompt-only Ollama chat.
 - [x] Mock integration tests for backend.
-- [ ] Actual Windows UI and provider smoke test.
-- [ ] Create dedicated private GitHub repository and baseline commit.
+- [x] Windows dashboard loaded; two local models discovered and one live assignment completed (reported by project owner).
+- [ ] Verify live Codex/other cloud provider execution.
+- [x] Dedicated private GitHub repository and baseline commit.
+- [x] Avoid misidentifying Grok agent as Cursor; guard duplicate startup and shared data directory.
 
 ## Milestone 1 — verified provider profiles
 - [ ] Detect native Windows binaries and supported trusted launcher wrappers.
