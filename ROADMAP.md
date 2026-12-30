@@ -82,6 +82,8 @@
 - [ ] Run and test page, next part: a host and a guest at once for co-op, performance capture, and testing an agent’s copy with the full tests.
 - [x] Search across tasks, chats, notes and files from every page.
 - [x] Desktop notifications per kind: needs you, failed, finished, chat answers.
+- [x] Research page: Steam games, YouTube channels and videos, TikTok videos and accounts, with notes per project.
+- [ ] Try the Research page against the real sites.
 - [ ] Search inside code files.
 
 ## Milestone 4 — distribution

@@ -21,6 +21,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Vaults | Pictures, videos, sounds and notes from Obsidian vaults, read-only |
 | Studio | View and compare 3D models, images, audio and video. Review library files: approval, license, source and import checks. Make models with Meshy, with the cost shown first |
 | Toolbox | Installed add-ons, where they are used, and switches for many of them |
+| Research | Games on Steam, channels and videos on YouTube, and videos and accounts on TikTok, with notes per project. It only reads public pages |
 | Get more | Places to find add-ons, agents, models and game tools |
 | Search (Ctrl+K, every page) | Tasks, chats, notes by their words, and files by name, in every project and vault |
 | Settings | Projects, notifications, agents, roles, permissions, looks, labels, updates |
@@ -46,7 +47,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - This should become the place where nearly all of the studio's work happens, so agents need their full abilities here, within limits a person sets.
 - A change can go from builder to reviewer to tests by itself. Adding it to the project always waits for a person, and so do its tests unless the person chose otherwise for that task.
 - Nothing pays for usage by itself. Paid routes and credits need a person's yes each time.
-- Steam is for research. Steam, YouTube and TikTok pages are wanted later.
+- Steam is for research. Research reads public pages without keys, and posting on YouTube and TikTok stays on their own sites. TikTok lets apps for a team's own use post only as private, and Steam sales and wishlists need a key with financial rights.
 
 ## How a change gets out
 
@@ -69,6 +70,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - The board between two real computers through Syncthing, and its pull request check on the real GitHub. Two copies sharing one folder on one computer work.
 - The new notifications on Windows: showing one and pressing it.
 - Handing a change on between the real Claude and Codex. Only stand-ins were used so far.
+- Research against the real Steam, YouTube and TikTok, including their players. It was built where those sites are blocked, so it follows their documentation and is tested with stand-in answers.
 - Opening Godot from the app, and making a real Meshy model.
 
 ## What agents cannot do from the app yet
@@ -96,6 +98,9 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot and local Ollama model
 - Page scripts and styles must be separate files: the content policy blocks inline ones.
 - Godot’s WAV import takes only PCM or float, mono or stereo. Draco and Meshopt compressed models do not import.
 - GitHub answers 415 if a build artifact is downloaded with the header that release files need.
+- Steam’s old review address (`store.steampowered.com/appreviews`) was switched off in October 2026. `research.mjs` uses `IUserReviewsService`, which needs no key.
+- YouTube’s channel feed answers 404 or 500 for good channels on some days. It is not proof that a channel is gone.
+- YouTube’s player refuses to play without a referrer, and pages here send none, so the player frame sets its own `referrerPolicy`.
 - Claude Code reports its limits only while it works.
 - Windows keeps an old modified date on a file while a program holds it open and writes to it, as Codex does with its sessions. Use the times inside the file.
 - Only one instance may use a data folder. `storage.mjs` takes over a leftover `instance.lock` only when its process is gone or its port refuses connections. A blocked connection (a firewall, a sandbox) does not count as closed.
