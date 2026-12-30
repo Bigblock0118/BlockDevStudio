@@ -152,7 +152,7 @@ test('Ollama discovery and stream completion via mock local endpoint', async t=>
   const mock=http.createServer(async(req,res)=>{
     res.setHeader('Content-Type','application/json');
     if(req.url==='/api/tags')return res.end(JSON.stringify({models:[{name:'mock:9b',size:123},{name:'mock:cloud',size:0}]}));
-    if(req.url==='/api/chat'){let data='';for await(const c of req)data+=c;assert.equal(JSON.parse(data).model,'mock:9b');res.write('{"message":{"content":"Mock "},"done":false}\n');return res.end('{"message":{"content":"local response"},"done":true,"prompt_eval_count":12,"eval_count":3}\n');}
+    if(req.url==='/api/chat'){let data='';for await(const c of req)data+=c;assert.equal(JSON.parse(data).model,'mock:9b');res.write('{"message":{"content":"Mock "},"done":false}\n');if(data.includes('CUT_OFF'))return res.end();return res.end('{"message":{"content":"local response"},"done":true,"prompt_eval_count":12,"eval_count":3}\n');}
     res.statusCode=404;res.end();
   });
   const bound=await new Promise(resolve=>{mock.once('error',()=>resolve(false));mock.listen(11434,'127.0.0.1',()=>resolve(true));});
@@ -181,6 +181,8 @@ test('Ollama discovery and stream completion via mock local endpoint', async t=>
     let result;
     for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,100));result=await (await req('/api/state')).json();if(result.state.tasks[0].status==='completed')break;}
     assert.equal(result.state.tasks[0].answer,'Mock local response');assert.deepEqual(result.state.tasks[0].usage,{input:12,cached:0,output:3});assert.equal(result.state.tasks[0].status,'completed');
+    // Half an answer is not a finished task.
+    const half=await (await req('/api/tasks','POST',{title:'Half',prompt:'CUT_OFF',provider:'ollama',model:'mock:9b'})).json();await req('/api/tasks/'+half.id+'/run','POST',{confirm:true});let t2;for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,100));t2=(await (await req('/api/state')).json()).state.tasks[0];if(t2.status!=='running')break;}assert.equal(t2.status,'failed');assert.match(t2.log,/stopped in the middle/);
   }finally{child.kill();await new Promise(r=>child.once('close',r));await new Promise(r=>mock.close(r));await rm(tmp,{recursive:true,force:true});}
 });
 

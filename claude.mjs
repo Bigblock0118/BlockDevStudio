@@ -3,6 +3,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {killTree} from './processes.mjs';
 import {ASK_RULES,isSession} from './asks.mjs';
+import {reason} from './failures.mjs';
 const exec=promisify(execFile);
 
 // Official CLI status is parsed in memory; never retain its raw output or identity.
@@ -53,7 +54,7 @@ export async function runClaudeReview(executable,cwd,prompt,signal,{progress,ans
   void exit.catch(()=>{});
   child.stdin.on('error',()=>{});
   child.stdin.end(intro!==null?intro+prompt:edit?edit+'\n\n'+(resume?'':ASK_RULES+'\n\n')+prompt:'Repository review only. Read files within the selected repository. Follow repository instructions, but do not modify any file, execute commands, read credentials, access unrelated folders, or perform external actions. Report evidence, uncertainty and recommendations.\n\n'+(resume?'':ASK_RULES+'\n\n')+prompt);
-  child.stderr.resume(); // Raw diagnostics may contain account or environment information.
+  let why='',noise='';child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);}); // Read for the reason only, never saved: it may hold account details.
   const abort=()=>killTree(child);
   signal.addEventListener('abort',abort,{once:true});
   if(signal.aborted)abort();
@@ -85,7 +86,7 @@ export async function runClaudeReview(executable,cwd,prompt,signal,{progress,ans
       const u=event.usage;
       if(u)usage({input:(u.input_tokens||0)+(u.cache_creation_input_tokens||0)+(u.cache_read_input_tokens||0),cached:u.cache_read_input_tokens,output:u.output_tokens});
       if(event.is_error!==false||event.subtype!=='success'||typeof event.result!=='string'){
-        errorResult=true;return;
+        errorResult=true;why=[event.result,...(Array.isArray(event.errors)?event.errors:[])].filter(x=>typeof x==='string').join('\n');return;
       }
       answer(event.result);result=true;
     }
@@ -99,7 +100,7 @@ export async function runClaudeReview(executable,cwd,prompt,signal,{progress,ans
     }
     handle(buffer);
     const code=await exit;
-    if(!signal.aborted&&(code!==0||!result||errorResult))throw Error('Claude did not produce a successful result. Check the CLI account, permissions and supported flags.');
+    if(!signal.aborted&&(code!==0||!result||errorResult))throw Error(reason('Claude',why)||reason('Claude',noise)||'Claude stopped without a finished answer and gave no known reason. Try again, or run claude in a terminal to see what it says.');
   }finally{
     signal.removeEventListener('abort',abort);
     if(child.exitCode===null&&child.signalCode===null)killTree(child);
