@@ -48,6 +48,7 @@
 - [ ] Game-specific task templates: graphics, animation, progression, multiplayer, QA.
 - [x] Team page: an employment chart, a supervisor that plans and advises, posted tasks that start by themselves, and agents that ask each other. Tested with stand-ins only.
 - [x] Local models wait for set hours, for you to be away, or for a game to stop using an NVIDIA card.
+- [x] Team levels with titles, strengths and weaknesses; roles, model and effort set by the supervisor with undo; working hours; repeating tasks; helpers for local models. Tested with stand-ins only.
 - [ ] Try the supervisor and the local model rules with real models on Windows.
 - [ ] Plans that repeat, such as every night.
 - [x] Live agents page: one building with shared rooms, the manager's office, a wing per project, subagents, subscription limits, out-of-usage display, and token usage.

@@ -48,7 +48,7 @@ export function parseSteps(role,reply,state,place,chart=null){
   const find=id=>{const s=flat(id,40).toLowerCase(),hits=s.length>=8?state.tasks.filter(t=>t.id.startsWith(s)):[];return hits.length===1?hits[0]:null;};
   const check=s=>{
     if(!s||typeof s!=='object')return null;const why=flat(s.why,300);
-    if(role==='supervisor')return chart&&readStep(s,{...chart,projects:state.projects,plans:state.plans,tasks:state.tasks});
+    if(role==='supervisor')return chart&&readStep(s,{...chart,projects:state.projects,plans:state.plans,tasks:state.tasks,routines:state.routines});
     if(role==='secretary'){
       const told=(provider,model)=>s.asked===true&&named(chart?.said,provider,model)?{told:true}:{};
       if(s.do==='new_task'){
