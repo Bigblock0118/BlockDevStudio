@@ -1366,7 +1366,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&route==='/api/team'){
       const b=await body(req),team=dispatch.team(),known={projects:state.projects.map(p=>p.id),agents:PERMISSIONS.task};
       if(b.do==='suggest'){if(team.positions.length&&b.confirm!==true)throw error('Confirm first.');const models=await getModels().catch(()=>[]),local=await Promise.all(models.map(async m=>({provider:'ollama',model:m.name,tools:await canUseTools(m.name)}))),here=['claude','codex','gemini','copilot'].filter(id=>id==='codex'?resolveCodexLaunch():nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(provider=>({provider}));
-        const ready=[...here,...local].filter(a=>allowed(a.provider,'task')),made=suggestTeam(ready,randomUUID,team.positions.find(p=>p.agent==='ollama')?.model);if(!made.positions.length)throw error(ready.length?'Only local models are ready here. Choose Add a position and pick the model yourself.':'No agent is connected yet. Connect one under Settings, Agents.',409);state.team={...team,positions:made.positions,supervisor:made.supervisor};}
+        const ready=[...here,...local].filter(a=>allowed(a.provider,'task')),made=suggestTeam(ready,randomUUID,team.positions.find(p=>p.agent==='ollama')?.model);if(!made.positions.length)throw error(ready.length?'Only local models are ready here. Choose Add an agent and pick the model yourself.':'No agent is connected yet. Connect one under Settings, Agents.',409);state.team={...team,positions:made.positions,supervisor:made.supervisor};}
       else if(b.do==='position'){
         await mustBeHere(team,b.position||{});
         state.team=setPosition(team,{...b.position,newId:randomUUID()},known);

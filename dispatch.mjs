@@ -4,13 +4,13 @@ import {randomUUID} from 'node:crypto';
 import {PERMISSIONS} from './controls.mjs';
 import {readFlow} from './flow.mjs';
 import {outOfUsage} from './limits.mjs';
-import {blankTeam,colleaguePrompt,ended,isLocal,jobPrompt,jobState,jobWait,localWait,onThisPc} from './team.mjs';
+import {currentTeam,colleaguePrompt,ended,isLocal,jobPrompt,jobState,jobWait,localWait,onThisPc} from './team.mjs';
 
 const fail=(message,status=409)=>Object.assign(Error(message),{status}),REPORTS=8,ASKS=3,now=()=>new Date().toISOString();
 export function createDispatch(app){
   const {getState,save,running,full,startTask,holdBack,barred,getLimits,append,reach,tellTask,tell,nameFor,facts,sendOn,talkToSupervisor,talking,boardCards=async()=>[],missing=async()=>''}=app;
   let last={away:null,gpu:null};const look=async()=>last=await facts();
-  const team=()=>({...blankTeam(),...getState().team}),position=id=>team().positions.find(p=>p.id===id),plans=()=>getState().plans||=[];
+  const team=()=>currentTeam(getState().team),position=id=>team().positions.find(p=>p.id===id),plans=()=>getState().plans||=[];
   const localWorking=()=>[...running.keys()].filter(id=>!running.get(id).paused&&[...getState().tasks,...getState().chats||[]].some(t=>t.id===id&&onThisPc(t.provider,t.model))).length;
   // Why this agent cannot start now, or nothing. Work that starts by itself also follows the rules for local models.
   async function wait({agent,model='',projectId='',what='task'},seen){
