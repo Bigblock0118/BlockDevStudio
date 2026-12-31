@@ -10,7 +10,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 
 ## What works now
 
-Desktop Android pairing is off by default. [Pairing design and setup](Phone%20pairing.md) covers encrypted grants, same-network restart, local QR codes and pinned HTTPS. Paired phones start read-only. In desktop Settings, choose which phones can start saved project jobs and approve a specific revision for the project or test version. Each grant of control ends when access stops. Titles may include paths or prompt text. Recognized credentials are masked. Unpaired Android shows offline examples. The Android changes have not been built or tried on a phone.
+Desktop Android pairing is off by default. [Pairing design and setup](Phone%20pairing.md) covers encrypted grants, optional same-network restart, address discovery, local QR codes and the separate HTTPS listener. Look only phones see task summaries, questions, approvals, final answers and change reviews. Can act phones can also direct work and add checked changes locally. The desktop records each accepted request number and its outcome. Titles can include prompt text. Paths and commands are visible. Recognized credentials are masked. Diffs load when a review opens, and request limits apply separately to each phone. The [Android app](../android/README.md) uses this to start tasks and approve steps and changes. A change can be approved there only after a different agent checked it, and phone edits automatically request that check from the selected reviewer. Android asks for biometrics or the screen lock before allowing commands or adding changes. Without a screen lock these approvals stay on the PC. Notifications contain no project text. A phone paired before roles existed is Look only until the PC switches it to Can act.
 
 | Page | What it does |
 | --- | --- |
@@ -72,7 +72,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Not tested yet
 
-- Live Windows pairing dialogs, encrypted storage, network changes, the Android debug APK, and pairing a real phone. Tests use stand-ins for Windows, decode the pairing QR payload, check the Android pairing sources, and exercise loopback TLS, rejected peers, network interruptions and session expiry.
+- The Android app. It was written without an Android SDK at hand, so compiling, lint, its unit tests, Android Keystore and every screen are unproven until the **Android debug APK** workflow and a real phone have run it.
+- Live Windows pairing dialogs, encrypted storage, network changes and Android camera scanning. Tests use stand-ins for Windows, decode the pairing QR payload and exercise loopback TLS, rejected peers, network interruptions and session expiry. `test/phone-walk.test.mjs` pairs, starts a job and approves a change through the real listener, server and Git, with a stand-in agent.
 
 - Local test versions with the live desktop UI, queued agents and Godot playback. Git operations have been tested in temporary repositories.
 - **Add approved changes automatically** with the real Claude and Codex, and with a real Godot project. Only stand-ins were used. Godot's start check sees only scripts that the game loads, so a broken script that nothing uses yet passes.
@@ -122,7 +123,6 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Next
 
-1. Build the Android companion and try pairing, start and approval on a phone. Verify that a change in Ollama file access blocks a pending start and that the phone distinguishes a refusal from a lost connection.
 2. Handoffs from a co-developer in the building.
 
 ## Traps

@@ -2,53 +2,120 @@
 <resources>
     <string name="app_name">BlockDevStudio</string>
     <string name="tasks_title">Studio tasks</string>
-    <string name="sample_notice">Sample tasks · Offline preview</string>
-    <string name="live_notice">Desktop tasks · Enable start and approve for this phone in desktop Settings.</string>
-    <string name="start_job">Start job</string>
-    <string name="approve_change">Approve change</string>
-    <string name="confirm_job">%1$s\n%2$s\n%3$s\n\nStart or queue this saved job with desktop permissions? It may send project context to the provider.</string>
-    <string name="confirm_change">%1$s\n%2$s\n%3$s\n\nAdd this revision now? Check the diff and test results on the desktop first.</string>
-    <string name="work_accepted">Desktop accepted the request.</string>
-    <string name="work_unknown">Could not confirm the result. Refresh and check the desktop before trying again.</string>
-    <string name="pair_help">Paste the pairing link from Settings, or enter the address, port, fingerprint and code. Pairing needs Android 10 or newer.</string>
-    <string name="pair_link">Pairing link</string>
-    <string name="pair_address">Desktop IPv4 address</string>
-    <string name="pair_port">Port</string>
-    <string name="pair_pin">SHA-256 fingerprint</string>
-    <string name="pair_code">Single-use code</string>
-    <string name="pair">Pair</string>
-    <string name="pair_confirm_title">Pair this phone?</string>
-    <string name="pair_confirm">Connect to %1$s with fingerprint %2$s? This phone can read project names, task titles, statuses and times. Titles can include the first line of a prompt.</string>
-    <string name="pairing">Pairing…</string>
-    <string name="pair_busy">Pairing is already in progress.</string>
-    <string name="pair_android_10">Pairing needs Android 10 or newer.</string>
-    <string name="pair_save_failed">The desktop paired this phone, but the key could not be saved. Remove this phone in desktop Settings, then pair again.</string>
-    <string name="pair_again">Saved pairing is incomplete. Pair this phone again.</string>
-    <string name="task_times">Created %1$s · Started %2$s · Finished %3$s</string>
-    <string name="time_none">—</string>
-    <string name="loading">Loading tasks…</string>
-    <string name="refresh">Refresh</string>
-    <string name="unpair">Forget this desktop</string>
-    <string name="cancel">Cancel</string>
-    <string name="no_tasks">No tasks on the desktop.</string>
-    <string name="untitled">Untitled task</string>
+    <string name="task_details">%1$s · %2$s</string>
+    <string name="untitled">No name shown</string>
     <string name="no_project">No project</string>
-    <string name="pair_failed">Could not reach the desktop.</string>
-    <string name="task_review">Review the project guide</string>
-    <string name="task_build">Check the latest test build</string>
-    <string name="task_notes">Organize QA notes</string>
-    <string name="task_assets">Check asset names</string>
-    <string name="project_example_game">Example game</string>
-    <string name="project_example_tools">Example tools</string>
+
+    <string name="unpaired_help">This phone is not paired with a PC. In BlockDevStudio on the PC, open Settings, General, Android pairing and choose Pair phone. Scan the code with this phone’s camera, or type the details shown beside it.</string>
+    <string name="pair_typed">Type pairing details</string>
+    <string name="pair_question">Pair with this PC?</string>
+    <string name="pair_details">Continue only if you just made this code on your own PC and both of these match its Settings.\n\nAddress: %1$s\n\nFingerprint: %2$s</string>
+    <string name="pair_details_replace">This replaces the PC this phone is paired with now. Continue only if you just made this code on your own PC and both of these match its Settings.\n\nAddress: %1$s\n\nFingerprint: %2$s</string>
+    <string name="pair">Pair</string>
+    <string name="paired">Paired.</string>
+    <string name="pair_refused">The PC did not take this code. Codes work once and for two minutes. Make a new one.</string>
+    <string name="pair_failed">Pairing did not finish. Check that both are on the same home network. If the PC now lists this phone, remove it there and try again.</string>
+    <string name="pairing_unreadable">The saved pairing cannot be opened. Pair again, and remove the old phone in Settings on the PC.</string>
+    <string name="link_invalid">These are not valid pairing details. Copy them from Settings on the PC.</string>
+    <string name="field_address">Address, such as https://192.168.1.34:9876</string>
+    <string name="field_fingerprint">SHA-256 fingerprint</string>
+    <string name="field_code">Single-use code</string>
+    <string name="change_address">Change PC address</string>
+    <string name="save_failed">The address could not be saved.</string>
+    <string name="forget">Forget this PC</string>
+    <string name="forget_question">Forget this PC?</string>
+    <string name="forget_details">This phone loses access. Also remove it in Settings on the PC.</string>
+
+    <string name="connecting">Connecting to the PC…</string>
+    <string name="role_act">Phone %1$d · Can act</string>
+    <string name="role_look">Phone %1$d · Look only. The PC can switch this phone to Can act in Settings.</string>
+    <string name="look_only">This phone can look, but not act.</string>
+    <string name="not_paired_any_more">The PC does not accept this phone any more. Pair it again from Settings on the PC.</string>
+    <string name="wrong_pc">Another computer answered at this address, so nothing was sent. Check the address in Settings on the PC.</string>
+    <string name="pc_unreachable">The PC cannot be reached. Check that BlockDevStudio is open with phone access on, that you are on the same network, and that the address is still right.</string>
+    <string name="pc_paused">The PC paused phone access for a moment. Look at Settings on the PC if this stays.</string>
+
+    <string name="sending">Sending…</string>
+    <string name="sent">Done.</string>
+    <string name="not_sent">Nothing was sent. The PC cannot be reached.</string>
+    <string name="unconfirmed">The PC did not confirm this. It may have been carried out, so look at the list before you try again.</string>
+    <string name="too_long">That text is too long to send. Nothing was sent.</string>
+    <string name="refused_role">The PC does not allow this. The phone may be Look only, or that agent may be off for this project.</string>
+    <string name="refused_changed">Not done. This changed or is blocked on the PC. Look at the task again, and on the PC if it stays.</string>
+    <string name="refused_busy">Too many requests. Wait a minute.</string>
+    <string name="refused_other">The PC could not use this request.</string>
+
+    <string name="new_task">New task</string>
+    <string name="no_projects">The PC has no project yet.</string>
+    <string name="field_project">Project</string>
+    <string name="field_agent">Agent</string>
+    <string name="field_task">What should be done?</string>
+    <string name="may_edit">May change files, in a separate copy</string>
+    <string-array name="agents" translatable="false">
+        <item>Claude</item>
+        <item>Codex</item>
+        <item>Gemini</item>
+        <item>Copilot</item>
+        <item>Grok</item>
+    </string-array>
+    <string name="write_something">Write something first.</string>
+
+    <string name="answer">Answer</string>
+    <string name="question">Question for you</string>
+    <string name="answer_question">Send this answer?</string>
+    <string name="write_answer">Write an answer</string>
+    <string name="step">Asks to do this</string>
+    <string name="step_on_pc">This step can only be allowed on the PC.</string>
+    <string name="allow_once">Allow once</string>
+    <string name="allow_task">Allow for this task</string>
+    <string name="allow_task_details">The agent may repeat this command without asking until this run ends.</string>
+    <string name="refuse">Refuse</string>
+    <string name="refuse_reason">Why not?</string>
+
+    <string name="change">Change to look through</string>
+    <string name="change_on_pc">Look through this change on the PC.</string>
+    <string name="check_good">Another agent’s check: looks good</string>
+    <string name="check_fix">Another agent’s check: needs work</string>
+    <string name="check_none">Not checked by another agent</string>
+    <string name="test_passed">Tests: passed</string>
+    <string name="test_failed">Tests: failed</string>
+    <string name="test_none">Tests: no result</string>
+    <string name="files_help">Tap a file to see what changed.</string>
+    <string name="file_incomplete">%1$s (not shown in full)</string>
+    <string name="files_more">Files not listed: %1$d</string>
+    <string name="diff_hidden">This file is shown only on the PC.</string>
+    <string name="change_unchecked">To approve here, a different agent must find this version good, tests must not have failed, and every file must be shown in full. Ask for the check, or approve it, on the PC.</string>
+    <string name="approve">Approve and add to the project</string>
+    <string name="approve_details">This adds the change you just looked at to the project on the PC. It is not posted to GitHub.</string>
+    <string name="send_back">Send back with a note</string>
+
+    <string name="stop_task">Stop this task</string>
+    <string name="stop_details">The agent stops working on it.</string>
+    <string name="refresh">Refresh</string>
+    <string name="back">Back to tasks</string>
+    <string name="cancel">Cancel</string>
+    <string name="next">Next</string>
+    <string name="save">Save</string>
+    <string name="send">Send</string>
+    <string name="start">Start</string>
+    <string name="yes">Yes</string>
+
     <string name="status_waiting">Needs an answer</string>
+    <string name="status_colleague">Waiting for another agent</string>
+    <string name="status_answered">Answered</string>
+    <string name="status_review">Change to look through</string>
     <string name="status_running">Running</string>
     <string name="status_queued">Queued</string>
     <string name="status_completed">Finished</string>
     <string name="status_failed">Failed</string>
-    <string name="status_review">Needs review</string>
-    <string name="status_cancelled">Cancelled</string>
+    <string name="status_cancelling">Stopping</string>
+    <string name="status_cancelled">Stopped</string>
     <string name="status_interrupted">Interrupted</string>
-    <string name="status_answered">Answered</string>
     <string name="status_unknown">Unknown</string>
-    <string name="task_details">%1$s · %2$s</string>
+    <string name="reviewer">Automatic reviewer for edits</string>
+    <string name="different_agent">Choose a different reviewer.</string>
+    <string name="unlock">Confirm this approval</string>
+    <string name="pc_only">Use the PC to approve or set a screen lock.</string>
+    <string name="attention">Work needs your attention</string>
+    <string name="reading_change">Loading changes...</string>
 </resources>

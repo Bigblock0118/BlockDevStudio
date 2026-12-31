@@ -26,7 +26,7 @@ final class PhoneStore {
         String address = saved.getString("address", "");
         int port = saved.getInt("port", 0);
         String pin = saved.getString("pin", "");
-        if (!PairingLink.privateIPv4(address) || port < 1 || port > 65535 || !pin.matches("[0-9A-F]{64}")) {
+        if (PairingLink.endpoint(address+":"+port) == null || port < 1 || port > 65535 || !pin.matches("[0-9A-F]{64}")) {
             clear(context);
             throw new Exception("Saved pairing is incomplete. Pair this phone again.");
         }
@@ -44,7 +44,8 @@ final class PhoneStore {
         }
     }
 
-    static void save(Context context, PairingLink link, String key) throws Exception {
+    static void save(Context context, Session link) throws Exception {
+        String key = link.key;
         if (key == null || !key.matches("[A-Za-z0-9_-]{43}")) {
             throw new Exception("The desktop did not return a phone key.");
         }

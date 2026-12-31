@@ -1,109 +1,57 @@
 package com.bigblock.blockdevstudio.companion;
 
-import java.net.URI;
-import java.util.HashMap;
 import java.util.Locale;
-import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+/** One strictly checked pairing link from the PC. Anything unexpected in it makes the whole link invalid. */
 final class PairingLink {
+    private static final Pattern LINK = Pattern.compile(
+        "blockdevstudio://pair\\?address=([0-9.]{7,15})&port=([0-9]{1,5})&sha256=([0-9A-F]{64})&code=([0-9a-f]{20})");
+    private static final String PART = "(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])";
+    private static final Pattern HOME_ADDRESS = Pattern.compile(
+        "(10\\." + PART + "|192\\.168|172\\.(1[6-9]|2[0-9]|3[01]))\\." + PART + "\\." + PART);
+
     final String address;
     final int port;
     final String pin;
     final String code;
 
-    PairingLink(String address, int port, String pin, String code) {
+    private PairingLink(String address, int port, String pin, String code) {
         this.address = address;
         this.port = port;
         this.pin = pin;
         this.code = code;
     }
 
-    String host() {
-        return address + ":" + port;
+    /** Returns null when the link is not exactly what the PC makes. */
+    static PairingLink read(String link) {
+        Matcher parts = LINK.matcher(link == null ? "" : link);
+        if (!parts.matches() || !isEndpoint(parts.group(1), parts.group(2))) {
+            return null;
+        }
+        return new PairingLink(parts.group(1), Integer.parseInt(parts.group(2)), parts.group(3), parts.group(4));
     }
 
-    static PairingLink parse(String raw) {
-        if (raw == null) throw new IllegalArgumentException("Enter a pairing link.");
-        String text = raw.trim();
-        if (text.length() == 0 || text.length() > 192 || !ascii(text)) {
-            throw new IllegalArgumentException("That pairing link is not valid.");
+    /** The same details typed in by hand, as Settings on the PC shows them. */
+    static PairingLink typed(String endpoint, String fingerprint, String code) {
+        String[] place = endpoint(endpoint);
+        if (place == null) {
+            return null;
         }
-        URI uri;
-        try {
-            uri = URI.create(text);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("That pairing link is not valid.");
-        }
-        if (!"blockdevstudio".equals(uri.getScheme()) || !"pair".equals(uri.getHost())
-            || uri.getUserInfo() != null || uri.getPort() != -1 || uri.getFragment() != null
-            || (uri.getPath() != null && uri.getPath().length() > 0 && !"/".equals(uri.getPath()))) {
-            throw new IllegalArgumentException("That pairing link is not valid.");
-        }
-        Map<String, String> query = query(uri.getRawQuery());
-        if (query.size() != 4 || !query.containsKey("address") || !query.containsKey("port")
-            || !query.containsKey("sha256") || !query.containsKey("code")) {
-            throw new IllegalArgumentException("That pairing link is not valid.");
-        }
-        return fields(query.get("address"), query.get("port"), query.get("sha256"), query.get("code"));
+        return read("blockdevstudio://pair?address=" + place[0] + "&port=" + place[1]
+            + "&sha256=" + fingerprint.replaceAll("[:\\s]", "").toUpperCase(Locale.ROOT)
+            + "&code=" + code.trim().toLowerCase(Locale.ROOT));
     }
 
-    static PairingLink fields(String address, String port, String pin, String code) {
-        String host = address == null ? "" : address.trim();
-        String digits = port == null ? "" : port.trim();
-        String fingerprint = pin == null ? "" : pin.replace(":", "").replace(" ", "").trim().toUpperCase(Locale.US);
-        String once = code == null ? "" : code.trim();
-        if (!privateIPv4(host)) throw new IllegalArgumentException("Use the private IPv4 address shown in Settings.");
-        int number;
-        try {
-            number = Integer.parseInt(digits);
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Use the port shown in Settings.");
-        }
-        if (number < 1 || number > 65535 || !digits.equals(Integer.toString(number))) {
-            throw new IllegalArgumentException("Use the port shown in Settings.");
-        }
-        if (!fingerprint.matches("[0-9A-F]{64}")) {
-            throw new IllegalArgumentException("Use the full SHA-256 fingerprint shown in Settings.");
-        }
-        if (!once.matches("[0-9a-f]{20}")) {
-            throw new IllegalArgumentException("Use the 20-character pairing code shown in Settings.");
-        }
-        return new PairingLink(host, number, fingerprint, once);
+    /** Splits "https://192.168.1.34:9876" into address and port, or returns null. */
+    static String[] endpoint(String typed) {
+        String[] place = typed.trim().replaceFirst("^https://", "").split(":", -1);
+        return place.length == 2 && isEndpoint(place[0], place[1]) ? place : null;
     }
 
-    static boolean privateIPv4(String ip) {
-        String[] parts = ip.split("\\.", -1);
-        if (parts.length != 4) return false;
-        int[] n = new int[4];
-        for (int i = 0; i < 4; i++) {
-            if (!parts[i].matches("0|[1-9]\\d{0,2}")) return false;
-            n[i] = Integer.parseInt(parts[i]);
-            if (n[i] > 255) return false;
-        }
-        return n[0] == 10 || n[0] == 192 && n[1] == 168 || n[0] == 172 && n[1] >= 16 && n[1] <= 31;
-    }
-
-    private static Map<String, String> query(String raw) {
-        Map<String, String> values = new HashMap<String, String>();
-        if (raw == null || raw.length() == 0) return values;
-        for (String part : raw.split("&", -1)) {
-            int eq = part.indexOf('=');
-            if (eq <= 0 || eq == part.length() - 1) throw new IllegalArgumentException("That pairing link is not valid.");
-            String key = part.substring(0, eq);
-            String value = part.substring(eq + 1);
-            if (values.containsKey(key) || value.indexOf('%') >= 0) {
-                throw new IllegalArgumentException("That pairing link is not valid.");
-            }
-            values.put(key, value);
-        }
-        return values;
-    }
-
-    private static boolean ascii(String text) {
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c < 32 || c > 126) return false;
-        }
-        return true;
+    private static boolean isEndpoint(String address, String port) {
+        return HOME_ADDRESS.matcher(address).matches() && port.matches("[1-9][0-9]{0,4}")
+            && Integer.parseInt(port) <= 65535;
     }
 }

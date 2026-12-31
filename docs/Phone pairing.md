@@ -1,55 +1,92 @@
-# Android pairing and optional task controls
+# Android pairing (desktop 0.10.1)
 
 ## Trust boundaries
 
-The owner is whoever controls this desktop app's Settings. Protect the unlocked PC and treat local code, the desktop session and the screen as trusted. Only a Settings frame in the desktop window can request changes. Starting access requires native confirmation. The ordinary HTTP server remains loopback-only with its existing Host, Origin and token checks. The separate TLS listener has no management routes.
+The owner is whoever controls this desktop app's Settings. Protect the unlocked PC and treat local code, the desktop session and the screen as trusted. Only the Settings frame in the desktop window can manage paired phones. Starting access requires native confirmation. The ordinary HTTP server remains loopback-only with its existing Host, Origin and token checks. The separate TLS listener accepts only pairing, the filtered task feed and the limited actions below.
 
-Treat other LAN clients, proxies and even paired phones as untrusted. Select only a trusted home network. The listener binds one physical Windows Private adapter's RFC1918 IPv4 address and accepts only other hosts in its subnet. It never configures forwarding, discovery or firewall rules. Never forward the port or put it behind a proxy. The app cannot detect routers disguising outside traffic as local, a compromised desktop, a stolen unlocked phone or someone photographing the code.
+Treat other LAN clients, proxies and even paired phones as untrusted. Select only a trusted home network. The listener binds one physical Windows Private adapter's RFC1918 IPv4 address and accepts only other hosts in its subnet. It never configures forwarding or firewall rules. Never forward the port or put it behind a proxy. The app cannot detect routers disguising outside traffic as local, a compromised desktop, a stolen unlocked phone or someone photographing the code.
 
 ## Settings and storage
 
 1. Open **Settings > General > Android pairing** in the Windows desktop app. Access starts off. Select **Turn on**, choose a connection if more than one qualifies, and check the name and address. Never mark a public network Private to enable this.
-2. **Enable once** lasts up to 23 hours and requires another confirmation after restarting. **Enable and resume on this network** has no time limit and allows startup only when the Windows network profile, adapter GUID and IPv4 subnet match. A new address on that subnet is allowed at startup. During use the listener stays bound to one address. Before serving authenticated requests and periodically while idle, the desktop verifies that address and network. Missing or failed checks pause access (503 without data). Three consecutive misses stop the listener. Settings shows the reason. Turn access on again to reconnect immediately. Automatic resume runs at app startup.
+2. **Enable once** lasts up to 23 hours and requires another confirmation after restarting. **Enable and resume on this network** has no time limit and allows startup only when the Windows network profile, adapter GUID and IPv4 subnet match. A new address on that subnet is allowed at startup. During use a new address on the same verified subnet cancels the displayed code, closes sockets and rebinds on the same port. A different network or failed rebind stops access. Before serving authenticated requests and periodically while idle, the desktop verifies that address and network. Missing or failed checks pause access (503 without data). Three consecutive misses stop the listener. Settings shows the reason. Turn access on again to reconnect immediately. Automatic resume runs at app startup.
 3. **Turn off** stops access and clears automatic resume. **Disable resume** clears that preference while offline. Both preserve paired phones. **Remove phone** deletes one grant even while offline and leaves any visible pairing code valid. Removing a phone or disabling access during startup cancels the pending start. Revoke a lost phone immediately. Previously downloaded information cannot be recalled.
-4. Electron safeStorage encrypts the desktop certificate, private key, phone token digests, port and resume preference together in `phones.bin` in the app data folder. There is no plaintext fallback. If the previous port is busy or reserved, the app tries a free port. Update the phone's address from Settings if it changes, keeping the same pin.
+4. Electron safeStorage encrypts the desktop certificate, private key, phone token digests, roles, phone number counter, port and resume preference together in `phones.bin` in the app data folder. There is no plaintext fallback. If the previous port is busy or reserved, the app tries a free port. Update the phone's address from Settings if it changes, keeping the same pin.
 5. If the file is temporarily locked, use **Try again** when it becomes available. If decryption fails, retry in the original Windows profile. **Forget all phones and start again** requires native confirmation and replaces the unreadable file, including the desktop identity and all grants. Access stays off until enabled again. Pair every phone again with the new fingerprint.
 
 ## Pairing and desktop authentication
 
-Choose **Pair phone**. Scan the locally generated QR directly from the trusted Settings screen. It contains a single ASCII URI in this format.
+Choose **Pair phone** and select **Look only** (`look`, also the default for older grants) or **Can act** (`act`) in the PC dialog. Both read the task feed. Only Can act can issue actions. Switch a listed phone’s role or remove it in Settings even when offline. The role is stored on the PC and never chosen by a pairing request. Scan the locally generated QR directly from the trusted Settings screen. It contains a single ASCII URI in this format.
 
 ```text
 blockdevstudio://pair?address=<IPv4>&port=<decimal>&sha256=<64 uppercase hex digits>&code=<20 lowercase hex digits>
 ```
 
-The Android client registers the link, validates each field and asks for confirmation of the address, port and SHA-256 fingerprint. Camera scanning is not included. Alternatively paste the link or enter the HTTPS endpoint, port, full SHA-256 fingerprint and code shown alongside the QR. Never share or log the link. Pairing needs Android 10 or newer.
+The Android app registers the link, validates each field and asks for confirmation. Camera support for custom schemes varies. Alternatively enter the HTTPS endpoint, full SHA-256 fingerprint and code shown alongside the QR. Never share or log the link.
 
 Require TLS 1.3. Before sending HTTP bytes on **every** connection, compare the DER leaf certificate SHA-256 digest to the desktop pin, ignoring display colons. Scope the client to the exact IP and port. No redirects, proxies, plaintext fallback, trust on first use or global trust changes. Stop on mismatch and verify directly in Settings. The self-signed X.509 v3 certificate is valid for ten years.
 
 Send `POST /v1/pair` with `Authorization: Bearer <code>` and no body. The code expires after two minutes, five failures, replacement, listener stop or first use. Only a successful 201 response contains `{"key":"<32 random bytes as unpadded base64url>"}`. Protect it with Android Keystore. Record the phone number shown by Settings.
 
-## Read contract
+## Rediscovery
 
-Send `GET /v1/tasks` with `Authorization: Bearer <key>`. Both endpoints require an empty body, exact `IP:port` Host and no Origin. The 200 JSON response has this exact shape.
+While access is enabled, the PC broadcasts the ASCII datagram `BlockDevStudio/1 <decimal-port>` to the selected IPv4 subnet’s directed broadcast address on UDP 45435. It announces on startup with saved phones, after a successful address move and on successful periodic checks with paired phones (normally once a minute). No phone key, code, certificate or identifier is advertised. No incoming UDP service is required on the PC.
+
+On the same trusted Wi-Fi, accept only a local subnet source and port 1–65535 as a candidate. Connect to the datagram source address and advertised port and verify the original pinned certificate before sending even the authorization header. Ignore wrong pins and unsolicited changes of trust. Keep the old key. If broadcasts are blocked, enter the updated endpoint from Settings with the same pin. The Android app does not listen for these broadcasts yet. Use **Change PC address** there.
+
+## Transport and limits
+
+Use the exact `IPv4:port` Host, no Origin, no transfer encoding, no proxy or redirect. Pair and GET requests have empty bodies. Use `Authorization: Bearer <key>` on tasks and actions. Actions require `Content-Type: application/json`, no content encoding and an explicit Content-Length of 1–16,384 bytes of UTF-8. Larger bodies return 413, unsupported media or encoding 415. No caching. Connections close after each response.
+
+The listener caps concurrent connections at 12, headers at 4,096 bytes, TLS handshake and headers at 5 seconds and request and socket inactivity timeouts at 10 seconds. Each phone has its own fixed 60-second window permitting 120 authenticated requests and at most 30 authenticated action submissions (including invalid bodies). Excess returns 429. Separate pairing failure limits apply. The listener verifies the key, role and network, then checks the same live grant after upload and again when the desktop dispatches the action.
+
+## Task response
+
+`GET /v1/tasks` returns a JSON object. These are the only top-level and task fields. The example uses shortened IDs.
 
 ```json
 {
-  "projects": [{"name":"Game"}],
+  "phoneId": 1, "role": "act", "nextSequence": 1,
+  "projects": [{"id":"p","name":"Game"}],
   "tasks": [{
-    "project":"Game", "title":"Review", "status":"queued",
-    "createdAt":"2026-12-30T12:00:00.000Z", "startedAt":null, "finishedAt":null
+    "id":"t","projectId":"p","project":"Game","title":"Review lights",
+    "status":"queued","createdAt":"2026-12-30T12:00:00.000Z",
+    "startedAt":null,"finishedAt":null,
+    "question":null,"steps":[],"answer":null,"change":null
   }]
 }
 ```
 
-Project is a name or null. Times are UTC ISO strings or null. Status is queued, running, cancelling, cancelled, completed, failed, waiting, answered, review, interrupted or null. Names and titles are nullable display text, never identifiers. Stored titles include paths and any first line copied from a prompt. A single-line prompt can therefore appear in full as its title. The prompt, answer and log fields are never sent. Labels over 120 characters become null. Credential matches from `failures.mjs` are replaced with `...` in place. Keep private information out of labels because filters cannot recognize every secret.
+IDs are opaque strings of 1–80 ASCII letters, digits, underscores or hyphens. Use IDs from the feed, never display labels. Invalid IDs, missing projects and invalid labels or times become null. Times are ISO UTC strings with milliseconds. Status is queued, running, cancelling, cancelled, completed, failed, waiting, answered, review, interrupted or null. Show a waiting question, each pending step and a review separately. Each task has at most one current question.
 
-No file data or credentials in this feed. No caching. Invalid credentials return 403 and unsupported routes or methods return 404. Unpaired phones show only offline samples.
+- `question` is null or `{at,question,options:[{label,detail}],fingerprint}`. Only a question waiting for a person appears. Send the selected label or a written reply.
+- `steps` contains `{id,at,what,command,reason,risk,wholeTask,canAllow,fingerprint}` per live request. Show the command verbatim, including whitespace, with its reason and the desktop risk warning when present. Risk is a string or null. Non-command payloads are withheld (command null). Only unmasked commands shorter than the desktop clipping limit of 6,000 in an isolated copy can be allowed. Publishing, merge and push commands, hidden arguments, saved grants and connectors cannot be approved here. Use the PC for anything with canAllow false. Denial still requires the matching fingerprint. wholeTask indicates a desktop repeat scope exists.
+- `answer` is final text for completed or review work, otherwise null. No live transcript, question context, prompts, attachments, tool inputs, logs, test output, raw files, session IDs or settings are included. Names and titles over 120 characters become null. A title may be the entire first line of a prompt. Display text passes through the credential filter in failures.mjs only. Paths, filenames and commands remain visible. Keep private data out of free text. Pattern matching cannot recognize every secret.
+- The task list leaves change null. GET /v1/change/<taskId> returns a change object for one readable review using the same phone authorization. It contains `{verdict,test,files:[{path,diff,incomplete}],more,checked,fingerprint}`. Verdict is good, fix or null from the latest checker for this exact version. Test is passed, failed or null (no result). Paths are repository relative. The desktop diff reader limits the list to 400 files, 60,000 characters per patch, 600,000 total. more counts omitted files. Binary, shortened and credential-masked patches are incomplete. checked requires independent approval, no recorded failure and a complete nonempty review. A missing test result does not mean tests passed.
 
-## Start and approve
+## Action contract
 
-Pairing is read-only by default. In Android pairing, select **Allow start and approve for phone N** and confirm on the desktop. Anyone holding that key can now run saved project jobs and add reviewed changes across projects. Only enable this on a trusted phone. **Disable start and approve** immediately blocks new requests. Stopping access or restarting clears all control permissions, even with automatic resume. Disabling access cannot cancel work already accepted.
+Send a single JSON object to `POST /v1/action`. Every request has `action` and `sequence` plus exactly the fields below. Unknown fields, arbitrary desktop requests and type coercion are rejected. Text must be nonblank and contain no NUL. Lengths are UTF-16 code units, also subject to the byte limit.
 
-Refresh on the phone. A client sending `X-Phone-Controls: 1` on the authenticated GET can receive an extra `control` field on eligible rows. It contains `action` (start or approve), `detail` (provider and access, or destination and short revision) and a random 48-character lowercase hexadecimal `token`. Check the saved request or review the exact diff and tests on the desktop before confirming on the phone.
+| action | Additional fields | Effect |
+| --- | --- | --- |
+| start | projectId, agent, text (≤24,000), optional boolean edit (default false), reviewer required for edits (claude, codex, copilot or grok, different from agent), model only for ollama (required, ≤200) | Create and start or queue a task. The first line supplies its title. Edits automatically request an independent check and wait for manual addition. |
+| stop | taskId | Hold queued work, cancel a waiting answer or abort a running task. |
+| answer | taskId, fingerprint, text (≤8,000) | Answer the displayed question. |
+| once | taskId, stepId, fingerprint | Allow the displayed step once. |
+| task | taskId, stepId, fingerprint | Allow the same command for the current run only when wholeTask and canAllow are true. This also covers matching pending requests under the desktop repeat rule. |
+| deny | taskId, stepId, fingerprint, reason (≤1,000) | Refuse and pass the reason to the agent. |
+| feedback | taskId, fingerprint, text (≤8,000) | Send this change back to its author in the existing copy. |
+| add | taskId, fingerprint | Add a checked change to the local project. A test-only destination, unfinished handoff, changed project folder, busy copy, dirty project or conflict prevents addition. |
 
-Send an empty `POST /v1/start/<token>` or `POST /v1/approve/<token>` with the same bearer key and network checks. The server checks the task and destination again and consumes the token before dispatch. Each authorized list refresh renews displayed actions for five minutes. Start uses the desktop queue and permission checks. If Ollama switches between editing a copy and editing directly before execution, the job cannot start under the old confirmation. Approval adds the displayed revision to the local project or test version. Neither action accepts arbitrary prompts, paths or commands. A 200 means accepted, including queued work. A 403 means access denied and 409 means stale or refused. Refresh after submission. If disconnected, check the desktop before retrying.
+Agent is a desktop provider ID (claude, codex, gemini, copilot, grok, ollama, goose, opencode, qwen or aider). The PC controls eligibility, model availability, execution limits, stop points and queue behavior. Phone-started work uses a Git copy even for read-only tasks. Phone-directed continuations cannot use PC-wide local access. No phone route for GitHub, publishing, paid-route switches, permissions, Settings or managing grants. Pull repairs, direct edits, colleague and checker jobs cannot be continued or approved from a phone. Phone-directed tasks cannot post automatically. A Can act grant is sensitive. As on the desktop, an approved command can have effects outside its working directory.
+
+### Binding, retries and records
+
+Treat fingerprints as opaque 64-character lowercase hex strings. Copy one from the precise question, step or change displayed. The server computes a process-local HMAC-SHA-256 over the pending instance, task identity, displayed content and relevant underlying fields, including command repeat scope or reviewed version. It recomputes the binding at use, including after asynchronous preparation. Changes, replacements, a restart or a resolved item invalidate the approval. Refresh and ask the person again. Never substitute another fingerprint on a retry.
+
+Use the positive safe integer nextSequence for this phone. One example is `{"action":"stop","taskId":"t","sequence":1}`. Send one action at a time. A valid next sequence is reserved synchronously and saved before dispatch. Concurrent duplicates, old sequences and gaps return 409 without repeating work, even after restart. A refusal after reservation consumes the number. If the connection drops, retry only with the same sequence or read the feed again and reconcile. Never automatically resubmit with a new number. Delivery is at most once, so a crash may consume a number without completing work.
+
+Success returns 200 with `{"taskId":"t"}`. Failures return no task text. 400 means malformed input, 403 denied, 404 unknown route or missing item, 409 stale, blocked or out of order, 503 unavailable. A failed start may leave a saved task, just as on the PC. A grant change invalidates a pending dispatch. Revocation cannot undo a step already dispatched.
+
+Desktop state stores phoneSequences independently of the newest 1,000 phoneAudit entries. Each reserved request records phoneId, sequence, action, taskId, stepId, fingerprint, at and status (HTTP result, null while pending or interrupted). Missing IDs and fingerprints are null. No key, request body, command or answer is copied to the audit. Normal task history still records work and replies. Rejected credentials and replays do not create entries.

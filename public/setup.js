@@ -9,7 +9,7 @@ addEventListener('phone-state',({detail})=>{
   const signature=JSON.stringify(detail);
   if(signature===lastPhoneState)return;
   lastPhoneState=signature;
-  const {on,address,resume,ids,error,pair,recover,retry,starting,stopping}=detail;
+  const {on,address,resume,phones,error,pair,recover,retry,starting,stopping}=detail;
   $('phone-status').textContent=stopping?'Stopping...':(on?'On · https://'+address:starting?'Checking home network…':'Off')+(resume?' · Resume at next startup on saved home network':'')+(error?' · '+error:'');
   const actions=$('phone-actions'),code=$('phone-code');
   actions.replaceChildren();code.replaceChildren();
@@ -19,11 +19,10 @@ addEventListener('phone-state',({detail})=>{
   if(!on&&!starting)add('Turn on','on');
   if(on||resume||starting)add(on?'Turn off':resume?'Disable resume':'Cancel start','off');
   if(on)add('Pair phone','pair');
-  for(const id of ids){
-    if(on){
-      const enabled=detail.controls.includes(id);
-      add((enabled?'Disable':'Allow')+' start and approve for phone '+id,(enabled?'restrict-':'allow-')+id);
-    }
+  const roleName=role=>role==='act'?'Can act':'Look only';
+  for(const {id,role} of phones){
+    actions.append(el('span','','Phone '+id+' · '+roleName(role)));
+    if(!starting)add(role==='act'?'Switch to Look only':'Switch to Can act',(role==='act'?'look-':'act-')+id);
     add('Remove phone '+id,'remove-'+id);
   }
   if(!pair)return;
@@ -31,7 +30,7 @@ addEventListener('phone-state',({detail})=>{
   canvas.width=canvas.height=57*6;
   ctx.fillStyle='white';ctx.fillRect(0,0,342,342);ctx.fillStyle='black';
   pair.grid.forEach((row,y)=>row.forEach((dark,x)=>{if(dark)ctx.fillRect((x+4)*6,(y+4)*6,6,6);}));
-  code.append('Scan to pair phone '+pair.id+' within two minutes.',canvas,
+  code.append('Scan to pair phone '+pair.id+' ('+roleName(pair.role)+') within two minutes.',canvas,
     'Or enter https://'+address+'\nSHA-256 '+pair.pin+'\nSingle-use code '+pair.code);
 });
 let state={projects:[],look:{},vaults:[],hub:''},found=null,setup=null,api,was='',waitingFor='';

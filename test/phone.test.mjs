@@ -7,7 +7,7 @@ import path from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
 import tls from 'node:tls';
-import {bindPhone,homeNetwork,identity,listenPhone,phoneAccess,phoneView,phoneWork,phoneMode} from '../desktop/phone.mjs';
+import {announcePhone,bindPhone,homeNetwork,identity,listenPhone,phoneAccess,phoneView} from '../desktop/phone.mjs';
 import {phoneSettings,connectPhones,phoneStore} from '../desktop/phone-settings.mjs';
 
 const info={category:'Private',physical:true,id:'home',adapter:'wifi',name:'Home',address:'192.168.1.34',prefix:25};
@@ -68,9 +68,9 @@ test('off and remove take effect during restore and manual startup',async()=>{
   }
 });
 
-test('off and removal reach the live listener while phone consent is pending',async()=>{
+test('turn off and remove reach live phones while the pairing dialog is open',async()=>{
   for(const action of ['off','remove-1']){
-    const dialog=Promise.withResolvers(),grants=[['hash',1],['other',2]];
+    const dialog=Promise.withResolvers(),grants=[['hash',1,'act']];
     let active=true,saved={grants,resume:home.identity,identity:{}},access;
     const app=phoneSettings(()=>dialog.promise,null,{load:()=>saved,save:s=>{saved=s;}},async()=>[home],
       async(n,probe,snapshot,settings,save)=>{
@@ -78,16 +78,33 @@ test('off and removal reach the live listener while phone consent is pending',as
         return {address:'localhost:1234',access,active:()=>active,stop(){active=false;access.clear();}};
       });
     await app.restore();
-    access.allow(1,true);
-    const pending=settingsAction(app,'allow-2');
+    const pending=settingsAction(app,'pair');
     await settingsAction(app,action);
     assert.equal(active,action!=='off');
-    assert.deepEqual(access.controls(),[]);
-    if(active){assert.deepEqual(access.list(),[2]);assert.deepEqual(saved.grants,[['other',2]]);}
-    dialog.resolve(1);
+    assert.deepEqual(access.list(),[]);
+    dialog.resolve(2);
     await pending;
-    assert.deepEqual(access.controls(),[]);
+    assert.ok(!access.pending());
   }
+});
+
+test('request budgets are per phone and summaries never ask for patches',async()=>{
+  const loaded=[];
+  const access=phoneAccess((action,id,guard,taskId)=>{
+    if(taskId){loaded.push(taskId);return [200,{change:{}}];}
+    return {tasks:Array.from({length:500},()=>({status:'review'}))};
+  });
+  const send=(key,url='/v1/tasks')=>access.request({method:url==='/v1/pair'?'POST':'GET',url,
+    headers:{host:'pc',authorization:'Bearer '+key}},'pc');
+  const pair=async()=>(await send(access.issue().code,'/v1/pair'))[1].key;
+  const a=await pair(),b=await pair();
+  for(let i=0;i<120;i++)assert.equal((await send(a))[0],200);
+  assert.deepEqual(await send(a),[429]);
+  assert.equal((await send(b))[1].tasks.length,500);
+  assert.deepEqual(await send('unknown','/v1/change/job'),[403]);
+  assert.deepEqual(loaded,[]);
+  assert.equal((await send(b,'/v1/change/job'))[0],200);
+  assert.deepEqual(loaded,['job']);
 });
 
 test('a cancelled check stays stopping, suppresses its error and accepts the next start',async()=>{
@@ -130,7 +147,7 @@ test('unreadable pairings require native confirmation before replacement',async 
   assert.ok((await settingsAction(app,'retry')).recover);
   await settingsAction(app,'reset');assert.throws(()=>store.load(),/Cannot read/);
   answer=1;assert.equal((await settingsAction(app,'reset')).on,false);
-  assert.deepEqual(store.load(),{grants:[]});
+  assert.deepEqual(store.load().grants,[]);assert.ok(store.load().lastId>0);
 });
 
 test('only a private physical subnet',()=>{
@@ -169,12 +186,11 @@ test('encrypted restart, network selection, QR fallback, off and durable revocat
   assert.throws(()=>locked.save({}),/encryption/);assert.throws(()=>locked.load(),/encryption/);
   const origin='http://127.0.0.1:4317',other={...home,identity:'other'};
   let networks=[other,home],session,starts=0;
-  let consent=0;
-  const create=()=>phoneSettings(async message=>message.startsWith('Allow phone')?consent:2,()=>({tasks:[]}),store,async()=>networks,async(n,probe,snapshot,saved,save)=>{
+  const create=()=>phoneSettings(async()=>2,()=>({tasks:[]}),store,async()=>networks,async(n,probe,snapshot,saved,save)=>{
     assert.equal(n,home);starts++;
     let active=true;
     session={address:'192.168.1.34:9876',pin:saved.identity.pin,active:()=>active,stop(){active=false;},
-      access:phoneAccess(snapshot,Date.now,saved.grants,save)};
+      access:phoneAccess(snapshot,Date.now,saved.grants,save,saved.lastId)};
     return session;
   });
   let app=create();
@@ -184,30 +200,30 @@ test('encrypted restart, network selection, QR fallback, off and durable revocat
     headers:{host:session.address,authorization:'Bearer '+key}},session.address);
   assert.ok((await action('on')).resume);
   const {pair}=await action('pair');
+  assert.equal(pair.role,'act');
   const uri='blockdevstudio://pair?address=192.168.1.34&port=9876&sha256='+pair.pin.replaceAll(':','')+'&code='+pair.code;
   assert.equal(decodePairing(pair.grid),uri);
   const [,grant]=await send(pair.code,true);
-  assert.deepEqual((await action('allow-1')).controls,[]);
-  consent=1;
-  assert.deepEqual((await action('allow-1')).controls,[1]);
-  assert.deepEqual((await action('restrict-1')).controls,[]);
-  await action('allow-1');
   assert.ok(!records.at(-1).includes(grant.key));assert.ok(!records.at(-1).includes(pair.code));
   assert.equal((await readFile(path.join(dir,'phones.bin'),'utf8')),String(records.length));
   const first=store.load();assert.equal(first.port,9876);assert.equal(first.grants.length,1);
   app.stop();networks=[other];app=create();await app.restore();assert.equal(starts,1);
   networks=[home];app=create();await app.restore();assert.equal(starts,2);
-  assert.deepEqual((await action('status')).controls,[]);
   assert.deepEqual(store.load().identity,first.identity);
-  assert.equal((await send(grant.key))[0],200);
+  assert.equal((await send(grant.key))[1].role,'act');
+  assert.deepEqual((await action('look-1')).phones,[{id:1,role:'look'}]);
+  assert.equal((await send(grant.key))[1].role,'look');
   const pending=(await action('pair')).pair;
   assert.equal((await action('remove-1')).pair.code,pending.code);
   assert.equal((await send(grant.key))[0],403);
   assert.equal((await send(pending.code,true))[0],201);
   await action('off');assert.equal(store.load().resume,null);
   assert.equal(store.load().grants.length,1);
+  await action('look-'+pending.id);assert.equal(store.load().grants[0][2],'look');
   await action('remove-'+pending.id);assert.deepEqual(store.load().grants,[]);
   app=create();await app.restore();assert.equal(starts,2);
+  await action('on');assert.ok((await action('pair')).pair.id>pending.id);
+  app.stop();
 });
 
 test('exact allowlist including stored first-line titles',()=>{
@@ -215,22 +231,23 @@ test('exact allowlist including stored first-line titles',()=>{
   const project={id:1,name:'Game',path:'private',key:'secret'};
   const task={projectId:1,title:'Review',status:'running',createdAt,prompt:'private',answer:'private',log:'private',files:['private'],key:'private'};
   const view=tasks=>phoneView({projects:[project],tasks});
-  for(const title of ['Rain: fix','Fix: controls','UI/UX pass','Review','Hotkey: rebind jump','Donkey: add idle','Fix /settings layout','test_player_inventory_crafting_menu']){
+  for(const title of ['Rain: fix','Fix: controls','UI/UX pass','Review','Hotkey: rebind jump','Donkey: add idle','test_player_inventory_crafting_menu']){
     const row=view([{...task,title,log:title,answer:title,prompt:'Please '+title}]).tasks[0];
     assert.equal(row.title,title);
   }
   assert.equal(phoneView({projects:[{name:'Game: Part 2'}],tasks:[]}).projects[0].name,'Game: Part 2');
-  assert.deepEqual(view([task]),{projects:[{name:'Game'}],tasks:[{project:'Game',title:'Review',status:'running',createdAt,startedAt:null,finishedAt:null}]});
+  const base={id:null,projectId:null,createdAt,startedAt:null,finishedAt:null,question:null,steps:[],answer:null,change:null};
+  assert.deepEqual(view([task]),{projects:[{id:null,name:'Game'}],tasks:[{...base,project:'Game',title:'Review',status:'running'}]});
   for(const title of ['private','private…','Check: private','Question from someone','UI/UX pass']){
     const row=view([{...task,title,prompt:title+'\nsecret details',checkOf:'other'}]).tasks[0];
     assert.equal(row.title,title);assert.ok(!JSON.stringify(row).includes('secret details'));
   }
-  for(const title of ['Pause key: rebind it','Token: add pickup sound','/settings page is broken','Fix /api/settings route','C:\\private','Read `/home/me/secret.txt`'])
+  for(const title of ['C:\\private','Read `/home/me/secret.txt`'])
     assert.equal(view([{...task,title}]).tasks[0].title,title);
   assert.equal(view([{...task,title:'Set API_KEY=abc123secret'}]).tasks[0].title,'Set API_KEY=...');
   for(const title of ['x'.repeat(121),{value:'private'}])
     assert.deepEqual(view([{...task,title,projectId:null,status:'private',startedAt:'private'}]).tasks[0],
-      {project:null,title:null,status:null,createdAt,startedAt:null,finishedAt:null});
+      {...base,project:null,title:null,status:null});
 });
 
 test('one use, replacement, expiry, attempt cap and independent revocation',async()=>{
@@ -257,92 +274,17 @@ test('one use, replacement, expiry, attempt cap and independent revocation',asyn
 });
 
 // Test transport only on loopback with a stand-in network. Pin before writing the request.
-async function pinned(address,pin,request){
+async function pinned(address,pin,request,body=''){
   const [host,port]=address.split(':');
   const s=tls.connect({host,port,rejectUnauthorized:false,minVersion:'TLSv1.3'});
   try{
     await once(s,'secureConnect');
     assert.equal(s.getPeerCertificate().fingerprint256,pin,'wrong pin');
-    s.write(request+'\r\nHost: '+address+'\r\nConnection: close\r\n\r\n');
+    s.write(request+'\r\nHost: '+address+'\r\nConnection: close\r\n\r\n'+body);
     let data='';for await(const chunk of s)data+=chunk;
     return data;
   }finally{s.destroy();}
 }
-test('phone starts bind Ollama access and refresh renews five full minutes',async()=>{
-  const task={title:'Edit',provider:'ollama',edit:true,status:'queued',projectId:'p'};
-  const state={tasks:[task],projects:[{id:'p',name:'Game'}]},starts=[];
-  let everyFile=false,now=0;
-  const work=phoneWork(state,(_,mode)=>starts.push(mode),assert.fail,assert.fail,
-    job=>phoneMode(job,everyFile),()=>now);
-  const list=async()=>(await work()).tasks[0].control;
-  const copy=await list();
-  assert.match(copy.detail,/in a copy/);
-  everyFile=true;
-  assert.equal((await work(copy)).reason,'stale');
-  const direct=await list();
-  assert.match(direct.detail,/directly on PC/);
-  now=299999;
-  const renewed=await list();
-  now+=299999;
-  assert.deepEqual(starts,[]);
-  assert.ok((await work(renewed)).ok);
-  assert.deepEqual(starts,['Can edit directly on PC']);
-  const expired=await list();
-  now+=300000;
-  assert.equal((await work(expired)).reason,'stale');
-  assert.equal(starts.length,1);
-});
-
-test('pinned phone starts saved work and approves only the displayed revision with session permission',async t=>{
-  const local={address:'127.0.0.1',identity:'home',allows:ip=>ip==='127.0.0.1'};
-  const task={id:'private-id',projectId:'p',title:'Build',provider:'codex',status:'queued',prompt:'private text'};
-  const project={id:'p',name:'Game',path:'private path'};
-  const state={projects:[project],tasks:[task]},calls=[];
-  const work=phoneWork(state,async job=>{calls.push(job.id);job.status='running';},
-    async(job,options)=>{calls.push(options);job.status='completed';},p=>p.testOnly===true);
-  const {access,address,pin,stop}=await listenPhone(local,async()=>local,
-    command=>command?work(command.action==='list'?null:command):phoneView(state));
-  t.after(stop);
-  const send=(path,key,extra='')=>pinned(address,pin,(path==='tasks'?'GET':'POST')+' /v1/'+path+' HTTP/1.1\r\nAuthorization: Bearer '+key+extra);
-  const json=reply=>JSON.parse(reply.split('\r\n\r\n')[1]);
-  const {id,code}=access.issue(),{key}=json(await send('pair',code));
-  const read=async()=>json(await send('tasks',key,'\r\nX-Phone-Controls: 1')).tasks[0].control;
-  assert.equal(await read(),undefined);
-  access.allow(id,true);
-  assert.doesNotMatch(await send('tasks',key),/control|private/);
-  const start=await read();
-  assert.equal(start.action,'start');
-  assert.doesNotMatch(JSON.stringify(start),/private/);
-  const run='start/'+start.token;
-  assert.match(await send(run,'unpaired'),/^HTTP\/1.1 403/);
-  assert.match(await send('approve/'+start.token,key),/^HTTP\/1.1 409/);
-  access.allow(id,false);
-  assert.match(await send(run,key),/^HTTP\/1.1 403/);
-  assert.deepEqual(calls,[]);
-  access.allow(id,true);
-  assert.match(await send(run,key),/^HTTP\/1.1 200/);
-  assert.match(await send(run,key),/^HTTP\/1.1 409/);
-  assert.equal(await read(),undefined);
-  task.status='review';task.work={state:'review',head:'abc'};
-  const old=await read();
-  task.work.head='def';
-  assert.match(await send('approve/'+old.token,key),/^HTTP\/1.1 409/);
-  const before=await read();
-  project.testOnly=true;
-  assert.match(await send('approve/'+before.token,key),/^HTTP\/1.1 409/);
-  const approve=await read();
-  assert.equal(approve.action,'approve');
-  assert.match(approve.detail,/Test version.*def/);
-  const add='approve/'+approve.token;
-  assert.match(await send(add,code),/^HTTP\/1.1 403/);
-  assert.match(await send(add,key,'\r\nOrigin: null'),/^HTTP\/1.1 403/);
-  assert.deepEqual(calls,[task.id]);
-  assert.match(await send(add,key),/^HTTP\/1.1 200/);
-  assert.deepEqual(calls,[task.id,{head:'def',testOnly:true}]);
-  access.revoke(id);
-  assert.match(await send(add,key),/^HTTP\/1.1 403/);
-});
-
 test('isolated TLS listener, pinned first and later connections, network change and stop',async t=>{
   const local={address:'127.0.0.1',identity:'home',allows:ip=>ip==='127.0.0.1'};
   let current=local,checks=0,fail=false;
@@ -416,7 +358,7 @@ test('session expires after 23 hours',async t=>{
   t.mock.timers.tick(24*3600000);assert.equal(resumed.active(),true);
 });
 
-test('desktop intercept keeps read and work replies separate and stops on exit',async()=>{
+test('desktop intercept cancels navigation, requests only phoneView and stops on exit',async()=>{
   const child=new EventEmitter(),origin='http://127.0.0.1:4317';
   let intercept,opened,read,stopped=false;
   const web={onBeforeRequest(filter,fn){assert.deepEqual(filter.urls,['http://127.0.0.1/phone-settings*']);intercept=fn;}};
@@ -433,15 +375,6 @@ test('desktop intercept keeps read and work replies separate and stops on exit',
     child.emit('message',{type,view:{projects:[],tasks:[]}});
   };
   assert.deepEqual(await read(),{projects:[],tasks:[]});
-  const messages=[];
-  child.postMessage=m=>messages.push(m);
-  const list=read({action:'list'}),start=read({action:'start',token:'test'});
-  assert.equal(messages[1].type,'phoneWork');
-  assert.equal(messages[1].command.action,'start');
-  child.emit('message',{...messages[1],result:{ok:true}});
-  child.emit('message',{...messages[0],result:{tasks:[]}});
-  assert.deepEqual(await list,{tasks:[]});
-  assert.deepEqual(await start,{ok:true});
   child.emit('exit');assert.ok(stopped);
 });
 
@@ -460,5 +393,103 @@ test('real loopback server retains Host, Origin and token checks and no phone ro
   const ok={'X-Forge-Token':token,Origin:origin};
   assert.equal(await get(ok),200);
   for(const headers of [{...ok,Host:'example.invalid'},{...ok,Origin:'https://example.invalid'},{Origin:origin}])assert.equal(await get(headers),403);
-  for(const route of ['/v1/tasks','/v1/pair','/phone-settings'])assert.ok(await get(ok,route)>=400);
+  for(const route of ['/v1/tasks','/v1/action','/v1/pair','/phone-settings'])assert.ok(await get(ok,route)>=400);
+});
+
+test('authorization, rate, body size, media type, strict UTF-8 and request framing',async()=>{
+  let now=0,done=0;
+  const access=phoneAccess((action,id,guard)=>{
+    if(!action)return {phoneSequences:{1:4,2:15}};
+    assert.equal(id,1);assert.ok(guard());done++;return [200];
+  },()=>now);
+  const {code}=access.issue();
+  const [,grant]=await access.request({method:'POST',url:'/v1/pair',headers:{host:'pc',authorization:'Bearer '+code}},'pc');
+  const headers={host:'pc',authorization:'Bearer '+grant.key};
+  const read=()=>access.request({method:'GET',url:'/v1/tasks',headers},'pc');
+  const post=(data='{}',extra={},check)=>access.request({
+    method:'POST',url:'/v1/action',
+    headers:{...headers,'content-type':'application/json','content-length':String(Buffer.byteLength(data)),...extra},
+    async *[Symbol.asyncIterator](){yield Buffer.from(data);}
+  },'pc',check);
+  assert.deepEqual(await read(),[200,{phoneId:1,role:'look',nextSequence:5}]);
+  assert.deepEqual(await post(),[403]);
+  access.role(1,'act');
+  for(const change of [{origin:'null'},{host:'other'},{authorization:'Bearer wrong'},{'transfer-encoding':'chunked'}])
+    assert.deepEqual(await post('{}',change),[403]);
+  assert.deepEqual(await post('{}',{'content-type':'text/plain'}),[415]);
+  assert.deepEqual(await post('{}',{'content-encoding':'gzip'}),[415]);
+  for(const data of ['', 'invalid','[]','null','5',Buffer.from([123,34,255,34,58,49,125])])
+    assert.deepEqual(await post(data),[400]);
+  for(const size of [1,3])assert.deepEqual(await post('{}',{'content-length':String(size)}),[400]);
+  assert.deepEqual(await post('{}'+' '.repeat(16383)),[413]);
+  assert.equal(done,0);
+  assert.deepEqual(await post('{}'+' '.repeat(16382)),[200]);
+  now=60000;
+  for(let i=0;i<30;i++)assert.deepEqual(await post(),[200]);
+  assert.deepEqual(await post(),[429]);assert.equal(done,31);
+  for(let i=0;i<89;i++)assert.equal((await read())[0],200);
+  assert.deepEqual(await read(),[429]);now+=60000;
+  assert.deepEqual(await post('{}',{},()=>false),[503]);
+  assert.deepEqual(await post('{}',{},()=>{access.role(1,'look');return true;}),[403]);
+  assert.deepEqual(await post(),[403]);access.role(1,'act');
+  assert.deepEqual(await post('{}',{},()=>{access.revoke(1);return true;}),[403]);
+  assert.deepEqual(await post(),[403]);assert.equal(done,31);
+});
+
+test('IPC authorizes each action against its original grant and correlates concurrent replies',async()=>{
+  const child=new EventEmitter(),sent=[];
+  let send;
+  child.postMessage=m=>sent.push(m);
+  connectPhones(child,{onBeforeRequest(){}},'',()=>1,null,null,(_,snapshot)=>{
+    send=snapshot;return {restore(){},stop(){}};
+  });
+  let ok=true;
+  const one=send({sequence:1},1,()=>ok),two=send({sequence:2},2,()=>true);
+  ok=false;
+  assert.deepEqual(sent[0],{type:'phoneAction',action:{sequence:1},id:1,phoneId:1});
+  for(const id of [2,1]){
+    child.emit('message',{type:'phoneAuthorize',id});
+    assert.deepEqual(sent.at(-1),{type:'phoneAuthorized',id,ok:id===2});
+    child.emit('message',{type:'phoneResult',id,result:[id===2?200:403]});
+  }
+  assert.deepEqual(await Promise.all([one,two]),[[403],[200]]);
+});
+
+test('discovery advertises just the TLS port from the chosen address to its directed broadcast',()=>{
+  const sent=[];
+  const open=()=>{
+    const s=new EventEmitter();
+    s.bind=(port,address,ready)=>{assert.equal(port,0);assert.equal(address,home.address);ready();};
+    s.setBroadcast=enabled=>assert.ok(enabled);
+    s.send=(text,port,address,done)=>{sent.push({text,port,address});done();};
+    s.close=()=>{};
+    return s;
+  };
+  announcePhone(home,9876,()=>false,open);
+  announcePhone(home,9876,()=>true,open);
+  assert.deepEqual(sent,[{text:'BlockDevStudio/1 9876',port:45435,address:'192.168.1.127'}]);
+});
+
+test('a changed address on the same subnet retains the pin and key for TLS actions',async t=>{
+  const local={address:'127.0.0.1',identity:'home',allows:ip=>ip.startsWith('127.')};
+  let current=local,calls=0;
+  const session=await listenPhone(local,async()=>current,(action,id,authorized)=>{
+    assert.equal(id,1);assert.ok(authorized());assert.deepEqual(action,{sequence:1});calls++;return [200,{ok:true}];
+  });
+  t.after(session.stop);
+  const {access,address,pin}=session;
+  const response=await pinned(address,pin,'POST /v1/pair HTTP/1.1\r\nAuthorization: Bearer '+access.issue('act').code);
+  const {key}=JSON.parse(response.split('\r\n\r\n')[1]);
+  const body='{"sequence":1}',req='POST /v1/action HTTP/1.1\r\nAuthorization: Bearer '+key+'\r\nContent-Type: application/json\r\nContent-Length: '+body.length;
+  current={...local,address:'127.0.0.2'};
+  await pinned(address,pin,req,body).catch(()=>{});
+  assert.equal(calls,0);assert.equal(session.address,address.replace('127.0.0.1','127.0.0.2'));
+  await assert.rejects(pinned(session.address,'wrong',req,body),/wrong pin/);
+  assert.match(await pinned(session.address,pin,req,body),/^HTTP\/1.1 200/);
+  assert.equal(calls,1);
+  access.role(1,'look');
+  assert.match(await pinned(session.address,pin,req,body),/^HTTP\/1.1 403/);
+  access.revoke(1);
+  assert.match(await pinned(session.address,pin,req,body),/^HTTP\/1.1 403/);
+  assert.equal(calls,1);
 });

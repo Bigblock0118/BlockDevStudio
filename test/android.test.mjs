@@ -54,10 +54,10 @@ test('pairing link rules accept the desktop URI and reject unsafe values',()=>{
 
 test('Android companion pins TLS 1.3 before pairing or reading tasks',async()=>{
   const manifest=await read('AndroidManifest.xml');
-  const client=await read('java/com/bigblock/blockdevstudio/companion/PinnedClient.java');
+  const client=await read('java/com/bigblock/blockdevstudio/companion/DesktopConnection.java');
   const store=await read('java/com/bigblock/blockdevstudio/companion/PhoneStore.java');
   const link=await read('java/com/bigblock/blockdevstudio/companion/PairingLink.java');
-  const feed=await read('java/com/bigblock/blockdevstudio/companion/TaskFeed.java');
+  const notifications=await read('java/com/bigblock/blockdevstudio/companion/PhoneNotifications.java');
   const activity=await read('java/com/bigblock/blockdevstudio/companion/TaskListActivity.java');
   assert.match(manifest,/android.permission.INTERNET/);
   assert.match(manifest,/usesCleartextTraffic="false"/);
@@ -66,22 +66,10 @@ test('Android companion pins TLS 1.3 before pairing or reading tasks',async()=>{
   assert.doesNotMatch(manifest,/CAMERA|ACCESS_FINE_LOCATION|READ_EXTERNAL_STORAGE/);
   assert.match(client,/TLSv1\.3/);
   assert.match(client,/checkServerTrusted/);
-  assert.match(client,/pinLeaf/);
+  assert.match(client,/new PinnedDesktop\(pin\)/);
   assert.match(client,/getEncoded\(\)/);
   assert.match(client,/SHA-256/);
-  assert.match(client,/\/v1\/pair/);
-  assert.match(client,/\/v1\/tasks/);
-  assert.match(client,/Content-Length: 0/);
-  assert.match(client,/X-Phone-Controls: 1/);
-  assert.match(client,/"POST",\s*"\/v1\/" \+ control.action/);
-  assert.match(feed,/"start".equals\(action\).*"approve".equals\(action\)/);
-  assert.match(feed,/\[a-f0-9\]\{48\}/);
-  assert.match(activity,/setPositiveButton\(action,[\s\S]*?alive\(ticket\).*refresh\(task.control\)/);
-  assert.match(activity,/PinnedClient.submit[\s\S]*?PinnedClient.tasks/);
-  assert.match(client,/403 ".*throw new Refused/);
-  assert.match(client,/409 "[\s\S]*?"stale".*throw new Refused/);
-  assert.match(activity,/instanceof PinnedClient.Refused\s*\? message\(e\) : getString\(R.string.work_unknown\)/);
-  assert.ok(client.indexOf('pinLeaf')<client.indexOf('getOutputStream()'));
+  assert.ok(client.indexOf("socket.startHandshake()") < client.indexOf("socket.getOutputStream()"));
   assert.doesNotMatch(client,/checkServerTrusted\(X509Certificate\[\] chain, String authType\) \{\}/);
   assert.match(store,/AndroidKeyStore/);
   assert.match(store,/AES\/GCM\/NoPadding/);
@@ -92,22 +80,27 @@ test('Android companion pins TLS 1.3 before pairing or reading tasks',async()=>{
   assert.match(link,/blockdevstudio/);
   assert.match(link,/\[0-9A-F\]\{64\}/);
   assert.match(link,/\[0-9a-f\]\{20\}/);
-  assert.match(feed,/"projects"/);
-  assert.match(feed,/"tasks"/);
-  assert.match(feed,/createdAt/);
-  assert.match(feed,/startedAt/);
-  assert.match(feed,/finishedAt/);
-  assert.match(activity,/PairingLink\.parse/);
   assert.match(activity,/AlertDialog/);
   assert.match(activity,/link\.pin/);
   assert.match(activity,/PhoneStore\.save/);
   assert.match(activity,/isFinishing\(\)/);
   assert.match(activity,/isDestroyed\(\)/);
-  assert.match(activity,/pair_save_failed/);
-  assert.match(activity,/createdAt/);
   assert.match(activity,/setData\(null\)/);
-  assert.match(activity,/confirming/);
-  assert.match(activity,/pair_busy/);
+  assert.match(activity,/PhoneStore.clear\(this\);\s*notice = getString\(R.string.pairing_unreadable/);
+  assert.match(activity,/if \(acting\) return;\s*if \(from != pc\)/);
+  assert.match(activity,/case 409: return R.string.refused_changed/);
+  assert.match(activity,/case 503: return R.string.unconfirmed/);
+  assert.match(activity,/UI_MODE_NIGHT_YES/);
+  assert.match(activity,/\/v1\/change\//);
+  assert.match(activity,/start.put\("reviewer", check\)/);
+  assert.match(activity,/isDeviceSecure\(\)/);
+  assert.match(activity,/"once".*"task".*"add"[\s\S]*?authenticate\(action, done\)/);
+  assert.match(activity,/setDeviceCredentialAllowed\(true\)[\s\S]*?onAuthenticationSucceeded[\s\S]*?secure\(\)\) submit/);
+  assert.match(manifest,/POST_NOTIFICATIONS/);
+  assert.match(notifications,/VISIBILITY_SECRET/);
+  assert.match(notifications,/setPeriodic/);
+  assert.match(notifications,/question.*review/);
+  assert.doesNotMatch(notifications,/setContentText|"project"|"title"/);
 });
 
 test('PairingLink.java accepts the desktop URI and rejects unsafe values',async t=>{
@@ -124,14 +117,13 @@ test('PairingLink.java accepts the desktop URI and rejects unsafe values',async 
   await writeFile(path.join(dir,'CheckPairing.java'),`
 public class CheckPairing {
   static void bad(String raw) {
-    try { PairingLink.parse(raw); throw new AssertionError(raw); }
-    catch (IllegalArgumentException expected) {}
+    if (PairingLink.read(raw) != null) throw new AssertionError(raw);
   }
   public static void main(String[] args) {
-    PairingLink parsed = PairingLink.parse(${JSON.stringify(uri)});
+    PairingLink parsed = PairingLink.read(${JSON.stringify(uri)});
     if (!parsed.address.equals("192.168.1.34") || parsed.port != 9876 || !parsed.pin.equals(${JSON.stringify(pin)}) || !parsed.code.equals(${JSON.stringify(code)}))
       throw new AssertionError("desktop uri");
-    PairingLink fields = PairingLink.fields("10.0.0.8","443",${JSON.stringify(pin.match(/../g).join(':'))},${JSON.stringify(code)});
+    PairingLink fields = PairingLink.typed("10.0.0.8:443",${JSON.stringify(pin.match(/../g).join(':'))},${JSON.stringify(code)});
     if (!fields.address.equals("10.0.0.8") || fields.port != 443) throw new AssertionError("fields");
     bad(${JSON.stringify(uri.replace('192.168.1.34','8.8.8.8'))});
     bad(${JSON.stringify(uri.replace('192.168.1.34','127.0.0.1'))});
