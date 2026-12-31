@@ -56,7 +56,7 @@ export function ruled(own,kind,value){
   const free=list.filter(r=>r.act==='allow').map(r=>r.match);return free.length&&covered(value,free)?'allow':'';
 }
 // The rules and stop points that count for one agent in one project.
-const counts=(r,id,project)=>(!r.agents?.length||r.agents.includes(id))&&(!r.project||r.project===project);
+const counts=(r,id,project)=>!r.skip?.includes(id)&&(!r.agents?.length||r.agents.includes(id))&&(!r.project||r.project===project);
 export const ownFor=(settings,id,project='')=>({steps:(settings?.guard?.steps||[]).filter(r=>counts(r,id,project)),limits:Object.fromEntries(Object.keys(LIMITS).map(w=>[w,limitOf(settings?.agents,id,w)]))});
 export const limit=(own,what)=>own?.limits?.[what]||'ask';
 
@@ -81,9 +81,14 @@ const cleanMatch=(kind,v)=>{
 // Changes one thing and gives the whole set back. Nothing here is taken from an agent's answer.
 export function setGuard(guard,b,{agents,projects,words,newId}){
   const now={rules:[],steps:[],words:{},...guard};if(!b||typeof b!=='object')bad('Unknown setting');
-  const put=(key,made)=>{const list=now[key];if(b.id){if(!list.some(r=>r.id===b.id))bad('That rule is not there any more.',404);return {...now,[key]:list.map(r=>r.id===b.id?{id:r.id,...made}:r)};}if(list.length>=100)bad('That is as many as fit. Remove one first.');return {...now,[key]:[...list,{id:newId(),...made}]};};
+  const put=(key,made)=>{const list=now[key];if(b.id){if(!list.some(r=>r.id===b.id))bad('That rule is not there any more.',404);return {...now,[key]:list.map(r=>r.id===b.id?{id:r.id,...made,...(r.skip?{skip:r.skip}:{})}:r)};}if(list.length>=100)bad('That is as many as fit. Remove one first.');return {...now,[key]:[...list,{id:newId(),...made}]};};
   if(b.do==='rule')return put('rules',{text:text(b.text,4000,'the rule'),...(b.off===true?{off:true}:{}),...who(b,{agents,projects})});
   if(b.do==='step'){if(!Object.hasOwn(KINDS,b.kind)||!KINDS[b.kind].includes(b.act))bad('Unknown choice');return put('steps',{kind:b.kind,act:b.act,match:cleanMatch(b.kind,b.match),...who(b,{agents,projects})});}
+  // Switches one rule off for one agent. The others keep it.
+  if(b.do==='skip'){
+    if(!agents.includes(b.agent))bad('Unknown agent');if(typeof b.on!=='boolean')bad('Choose on or off.');if(![...now.rules,...now.steps].some(r=>r.id===b.id))bad('That rule is not there any more.',404);
+    const flip=r=>{if(r.id!==b.id)return r;const {skip=[],...rest}=r,list=skip.filter(a=>a!==b.agent);if(!b.on)list.push(b.agent);return list.length?{...rest,skip:list}:rest;};return {...now,rules:now.rules.map(flip),steps:now.steps.map(flip)};
+  }
   if(b.do==='drop')return {...now,rules:now.rules.filter(r=>r.id!==b.id),steps:now.steps.filter(r=>r.id!==b.id)};
   if(b.do==='word'){if(!Object.hasOwn(words,b.key))bad('That text cannot be changed.');const next={...now.words};if(b.text===null)delete next[b.key];else{const t=text(b.text,8000,'the rule');if(t===words[b.key].trim())delete next[b.key];else next[b.key]=t;}return {...now,words:next};}
   if(b.do==='acts'){if(typeof b.on!=='boolean')bad('Choose on or off.');const {acts,...rest}=now;return b.on?rest:{...rest,acts:'auto'};}
