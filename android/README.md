@@ -52,6 +52,6 @@ Run **home** on home Wi-Fi with VPN off and home access on. For **away**, turn o
 
 ## Private GitHub repository
 
-The **Android debug APK** workflow in `.github/workflows/android.yml` runs lint and the unit tests, assembles the APK, and attaches it to the run as `blockdevstudio-android-debug`. It runs for pull requests and pushes to `main` and can be run manually. It needs no project secrets or release signing keys.
+The **Android debug APK** workflow in `.github/workflows/android.yml` runs lint and unit tests and builds both the app and the device test APK. Only the app is attached as `blockdevstudio-android-debug`. The connection tests still require a phone and the network setup above. The workflow runs for pull requests and pushes to `main` and can be run manually. It needs no project secrets or release signing keys.
 
 To set up the private `BlockDevStudio-Android` repository, use the contents of this directory as its root, including `.gitignore`, and copy the workflow to `.github/workflows/android.yml` in that repository. The same workflow handles both layouts.
