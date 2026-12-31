@@ -198,7 +198,7 @@ async function mediaTools(){
 }
 async function keepMedia(job,type,from){
   const [root,project]=libraryPlace(job.to),m=MAKERS[job.tool],flow=job.recipe&&job.recipeName?', with '+job.recipeName:'';
-  return saveToLibrary(root,project,{name:job.name+'.'+type,from,madeWith:m.made+flow,source:m.source+flow,license:m.license||job.license||'',about:'Asked for: '+job.prompt+(m.note?'\n\n'+m.note:'')});
+  return saveToLibrary(root,project,{name:job.name+'.'+type,from,madeWith:m.made+flow,source:m.source+flow,license:m.license||job.license||'',about:'Asked for: '+job.prompt.trim()+(m.note?(/[.!?…]$/.test(job.prompt.trim())?' ':'. ')+m.note:'')});
 }
 const mediaTold=job=>{if(limits[job.tool])limits[job.tool].checkedAt=null;tell(job.status==='done'?{kind:'finished',title:MAKERS[job.tool].name+' made '+job.name,question:'It is in the file library, waiting for your look.',to:'/studio#'+new URLSearchParams({from:'library/'+job.to,kind:job.kind,path:job.paths[0]}),seen:['/studio']}:{kind:'failed',title:MAKERS[job.tool].name+' could not make '+job.name,question:job.error||'',to:'/studio#'+new URLSearchParams({from:'library/'+job.to,kind:job.kind}),seen:['/studio']});};
 // Where the file library of a project is. "everyone" is the one that every shared project may use.
