@@ -83,7 +83,7 @@ public final class PhoneNotifications extends JobService {
             try {
                 PhoneStore.Session pc = PhoneStore.load(this);
                 if (pc == null) return;
-                DesktopConnection.Reply reply = TaskListActivity.tasks(pc);
+                DesktopConnection.Reply reply = DesktopConnection.send(this, pc, "GET", "/v1/tasks", null);
                 if (!stopped && reply.status == 200 && PhoneStore.paired(this)) update(this, new JSONObject(reply.body));
             } catch (Exception ignored) {
                 // No desktop or no usable pairing. Wait for the next scheduled check.

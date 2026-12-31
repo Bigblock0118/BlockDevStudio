@@ -2,13 +2,15 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, `README.md` is the short introduction, and `docs/PAGES.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: December 31, 2026, for version 0.14.0._
+_Last updated: December 31, 2026, for version 0.15.0._
 
 ## What it is
 
 One desktop app for a small game studio to run its AI agents, projects, notes, builds and assets. It runs on your own computer and is used with several game projects at once. It is private to the studio.
 
 ## What works now
+
+Paired phones can use an existing direct WireGuard tunnel or one selected Android device on Tailscale. [Away access](Phone%20pairing.md) starts off, requires separate desktop confirmation and ends after 23 hours or at shutdown. Tailscale's own relays can forward encrypted traffic but cannot decrypt it. Pinned TLS runs inside the VPN. No public tunnels, Serve, Funnel, exit nodes, subnet routes or Tailscale settings changes. Pairing stays at home. Both paths use the same certificate, grants, request numbers and approval checks.
 
 Desktop Android pairing is off by default. [Pairing design and setup](Phone%20pairing.md) covers encrypted grants, optional same-network restart, address discovery, local QR codes and the separate HTTPS listener. Look only phones see task summaries, questions, approvals, final answers and change reviews. Can act phones can also direct work and add checked changes locally. The desktop records each accepted request number and its outcome. Titles can include prompt text. Paths and commands are visible. Recognized credentials are masked. Diffs load when a review opens, and request limits apply separately to each phone. The [Android app](../android/README.md) uses this to start tasks and approve steps and changes. A change can be approved there only after a different agent checked it, and phone edits automatically request that check from the selected reviewer. Android asks for biometrics or the screen lock before allowing commands or adding changes. Without a screen lock these approvals stay on the PC. Android remembers pending items, waits for automatic checks before announcing reviews, and schedules background checks across reboots. Alerts contain no project text. Reviews flag files that can run things or steer agents. Non-command steps show their targets and stay on the PC. A phone paired before roles existed is Look only until the PC switches it to Can act. The Android app has four tabs: Home groups the tasks and can show one project, Board shows the cards and can give one to an agent, Agents shows who is free and the usage left, and PC holds the connection. Phones of both roles can read the board and the agents. Chat with finished work, changing cards, the Building, builds and files are still on the PC only.
 
@@ -75,6 +77,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 3. A new `version` in `package.json` on `main` makes GitHub build the installer and publish a release. **Update and restart** in Settings then offers it.
 
 ## Not tested yet
+
+- Away access with real Windows WireGuard or Tailscale adapters and an Android phone, including Tailscale device selection and relays, split tunnels over mobile data, VPN loss, background refresh and screen lock approvals. The [Android device checks](../android/README.md#check-actual-android-routes) for home, away and VPN loss have not been run. Desktop tests use simulated adapters, services and CLI output, and exercise TLS on loopback.
 
 - Most Android screens. GitHub builds the app with lint and its unit tests. On December 30, 2026 a real phone paired with version 0.13.0 and started a task. Notifications, fingerprint approvals and the four tabs have not been tried on a phone.
 - Installing a newer Android build over an older one. GitHub signs each debug APK with a new key, so the old app has to be uninstalled and the phone paired again.
