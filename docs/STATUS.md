@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, `README.md` is the short introduction, and `docs/PAGES.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: December 30, 2026, for version 0.10.2._
+_Last updated: December 31, 2026, for version 0.11.0._
 
 ## What it is
 
@@ -95,7 +95,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Handing a change on between the real Claude and Codex. Only stand-ins were used so far.
 - Gemini, Grok Build and Cursor in their own windows, with real sessions on Windows. Their file names and fields were checked against a real PC (agy 1.6.6, grok 2.0.25), the page itself only with made-up sessions.
 - Tasks with Grok Build 2: reading, a follow-up, an edit, a refused command, the web settings and `grok usage --json` were tried on Block's PC with 2.0.25 on December 30, 2026. Not tried there: other models, helpers that a person allowed, pictures handed to a task, and repairing or checking a pull request.
-- Making images with Codex and images or video with Grok on a real account. The real programs (Codex 0.180.0, Grok Build 1.0.122) were run on Linux against a pretend service. Grok Build 2, which may keep files elsewhere and name its tools differently, was tried only with a stand-in.
+- Making images with Codex on a real account. The real program (0.180.0) was run on Linux against a pretend service.
+- Grok in Studio: a 10 second video, a video from your own picture, and the shape Tall. Pictures, two at once, stopping, and a 6 second video were made on Block's PC with 2.0.25 on December 30, 2026.
 - Goose, OpenCode, Qwen Code and Aider: web pages, added files and shared notes with a real model. Reading, changing files, a yes and a no to a command, answering a question and stopping were tried on Windows with qwen3.5:9b.
 - A real ComfyUI. Only a stand-in was used.
 - Playing a TikTok video on the Research page. On a real PC the player only showed TikTok’s own cover, as it does on TikTok’s site there. Steam and YouTube work with the real sites, except that finding a channel by its @ address was added after that.
@@ -127,7 +128,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Copilot names a connector only in the first message about a step. Its own settings can hold a connector the project brought along, so `acp.mjs` lists the allowed ones by name.
 - A website tool is a native view above the page, so nothing on the page can cover it. The Tools page hides it while a dialog is open, and `desktop/tools.mjs` shows it only while the window is at `/tools`. It cannot open inside a frame or a panel.
 - A website tool saves through a normal download because direct file access is switched off for it (`FileSystemAccessLocal`). With it on, files would skip the library.
-- Grok Build refuses a tool in a run without a person unless `--allow` names it, and the name there is the tool's own (`image_gen`, not `GenerateImage`). Its results carry a watermark that may not be removed.
+- Grok Build 2 makes no picture or video in a run without a person, and no `--allow` rule names those tools. So `media.mjs` talks to it through `agent stdio` too. The hook must leave out `GenerateImage` and `GenerateVideo`, because they fail when a hook asks, and `--deny Edit` forbids them as well. Grok then asks by itself before a picture, with only a title, so the app finds the step by its id. Before a video it does not ask at all, so `GenerateVideo` may be left out only where a person asked for a video. Results carry a watermark that may not be removed.
 - Codex offers its picture tool only with a ChatGPT sign-in, never with a key, and goes on with bought credits when the plan is used up. `media.mjs` checks both before it starts.
 - A notification goes through `tell()` in `server.mjs` with a kind from `notices.mjs`. The page it opens must listen for `hashchange`, or a press does nothing when that page is already open.
 - `harmless.mjs` finds commands that never need a question: chains that only look, and deletes of link-free things inside the agent’s own copy. It lets through only what Bash and PowerShell read the same way, so anything odd still asks. It never applies to `cmd`, to a connection to the internet, or to Git started in a folder below the copy, where another repository’s settings could name a program.

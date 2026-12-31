@@ -10,21 +10,27 @@ export const grokTools=(able,edit,files=true)=>[...new Set([...(files?TOOLS.read
 // Starts one program with fixed arguments and no shell. On Windows "type" is part of cmd, so cmd is that program.
 export const hookFor=(file,{win=process.platform==='win32',env=process.env}={})=>({type:'command',command:win?path.win32.join(env.SystemRoot||env.SYSTEMROOT||'C:\\Windows','System32','cmd.exe'):'/bin/cat',args:win?['/d','/c','type',file]:[file],timeout:20,failClosed:true});
 // Grok Build 2 finds some tools, web search among them, only by looking them up first, and that look-up fails when a hook asks.
-// It only lists names, so the hook takes every tool but this one. Written without "not", which Grok's patterns do not have.
+// It only lists names, so the hook takes every tool but this one. A picture or video tool fails the same way, so a run that
+// makes one names it here too, and Grok's own question about it reaches the app instead.
 const LOOKUP='GetDynamicTools';
-export const everyToolBut=(w=LOOKUP)=>'^(?:'+[...w].map((c,i)=>w.slice(0,i)+'(?:[^'+c+'][\\s\\S]*)?').join('|')+'|'+w+'[\\s\\S]+)$';
+// A pattern for every name but these. Written without "not", which Grok's patterns do not have.
+export function everyToolBut(...names){
+  const any='[\\s\\S]',go=left=>{const heads=[...new Set(left.filter(Boolean).map(n=>n[0]))];if(!heads.length)return any+'+';
+    return '(?:'+(left.includes('')?'':'|')+'[^'+heads.join('')+']'+any+'*|'+heads.map(h=>h+go(left.filter(n=>n[0]===h).map(n=>n.slice(1)))).join('|')+')';};
+  return '^'+go(names)+'$';
+}
 async function put(file,text){
   if(await readFile(file,'utf8').catch(()=>null)===text)return; // Two agents can start at once, so a file that is right is left alone.
   await mkdir(path.dirname(file),{recursive:true});const tmp=file+'.'+process.pid+'.'+Math.random().toString(36).slice(2)+'.tmp';await writeFile(tmp,text);await rename(tmp,file).catch(async e=>{if(await readFile(file,'utf8').catch(()=>null)!==text)throw e;});
 }
 // The folder stays in the app's data, because a carried-on conversation looks for it again.
-export async function grokKit(dir,able,edit,files=true){
+export async function grokKit(dir,able,edit,files=true,{tools=grokTools(able,edit,files),unasked=[]}={}){
   const plugin=path.join(dir,'ask'),answer=path.join(plugin,'ask.json'),about=JSON.stringify({name:NAME,version:'1.0.0',description:'Asks BlockDevStudio before each step'});
   await put(answer,JSON.stringify({decision:'ask',reason:'BlockDevStudio'}));
   for(const at of ['','.grok-plugin','.claude-plugin'])await put(path.join(plugin,at,'plugin.json'),about);
-  await put(path.join(plugin,'hooks','hooks.json'),JSON.stringify({hooks:{PreToolUse:[{matcher:everyToolBut(),hooks:[hookFor(answer)]}]}}));
+  await put(path.join(plugin,'hooks','hooks.json'),JSON.stringify({hooks:{PreToolUse:[{matcher:everyToolBut(LOOKUP,...unasked),hooks:[hookFor(answer)]}]}}));
   const profile=path.join(dir,'profile-'+(['commands','helpers','web'].filter(w=>on(able,w)).map(w=>w[0]).join('')||'x')+(edit?'-edit':files?'-read':'-talk')+'.md');
-  await put(profile,'---\nname: blockdevstudio\ndescription: Works in BlockDevStudio\npermissionMode: default\ntools: ['+grokTools(able,edit,files).join(', ')+']\ndisallowedTools: [search_tool, use_tool]\n---\n');
+  await put(profile,'---\nname: blockdevstudio\ndescription: Works in BlockDevStudio\npermissionMode: default\ntools: ['+tools.join(', ')+']\ndisallowedTools: [search_tool, use_tool]\n---\n');
   return {plugin,profile};
 }
 export function grokArgs(able,edit,use,profile){
