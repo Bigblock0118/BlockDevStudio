@@ -50,13 +50,18 @@ export function identity(){
 }
 
 const digest=s=>createHash('sha256').update(s).digest('hex');
+export function phoneMode(task,direct=task.direct){
+  if(!task.edit&&!task.direct)return 'Read only';
+  return direct?'Can edit directly on PC':'Can edit in a copy';
+}
+
 // Keep task IDs, prompts, paths and revision checks in the server process.
-export function phoneWork(state,start,approve,testOnly){
+export function phoneWork(state,start,approve,testOnly,accessMode=phoneMode,now=Date.now){
   const tickets=new WeakMap(),busy=new WeakSet();
   function offer(task,project){
     if(busy.has(task)||task.pull||!label(task.title)||!label(project?.name))return;
     if(task.status==='queued'&&!task.go&&!task.auto){
-      const mode=task.direct?'Can edit directly on PC':task.edit?'Can edit':'Read only';
+      const mode=accessMode(task);
       return {action:'start',detail:label(task.provider)+' · '+mode};
     }
     if(task.status==='review'&&task.work?.state==='review'&&task.work.head)
@@ -71,22 +76,22 @@ export function phoneWork(state,start,approve,testOnly){
       const project=projects.get(task.projectId),item=offer(task,project);
       if(!item)continue;
       const version=digest(JSON.stringify([task,project.path,project.name,item]));
-      const current=previous?.version===version&&previous.until>Date.now();
+      const current=previous?.version===version&&previous.until>now();
       if(!command){
-        const ticket=current?previous:{version,token:randomBytes(24).toString('hex'),until:Date.now()+300000};
+        const ticket={version,token:current?previous.token:randomBytes(24).toString('hex'),until:now()+300000};
         tickets.set(task,ticket);
         view.tasks[i].control={...item,token:ticket.token};
       }else if(current&&command.action===item.action){
         tickets.delete(task);
         busy.add(task);
         try{
-          if(item.action==='start')await start(task);
+          if(item.action==='start')await start(task,accessMode(task));
           else await approve(task,{head:task.work.head,testOnly:testOnly(project)});
           return {ok:true};
         }finally{busy.delete(task);}
       }
     }
-    return view??{ok:false};
+    return view??{ok:false,reason:'stale'};
   };
 }
 
@@ -130,7 +135,8 @@ export function phoneAccess(snapshot,now=Date.now,grants=[],save=()=>{}){
       if(match){
         if(!allowed())return [403];
         const result=await snapshot({action:match[1],token:match[2]});
-        return result?.ok===true?[200,{ok:true}]:[409];
+        if(result?.ok===true)return [200,{ok:true}];
+        return [409,{reason:['stale','busy','limit'].includes(result?.reason)?result.reason:'refused'}];
       }
       const data=await snapshot(allowed()&&h['x-phone-controls']==='1'?{action:'list'}:undefined);
       return phones.has(hash)?[200,data]:[403];

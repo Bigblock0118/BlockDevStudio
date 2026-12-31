@@ -30,6 +30,12 @@ final class PinnedClient {
         return request(address, port, pin, "GET", "/v1/tasks", key, 200);
     }
 
+    static final class Refused extends Exception {
+        Refused(String reason) {
+            super("Request not accepted. " + reason);
+        }
+    }
+
     static void submit(PhoneStore.Session session, TaskFeed.Control control) throws Exception {
         request(session.address, session.port, session.pin, "POST",
             "/v1/" + control.action + "/" + control.token, session.key, 200);
@@ -79,6 +85,17 @@ final class PinnedClient {
             String head = new String(raw, 0, split, StandardCharsets.US_ASCII);
             String body = new String(raw, split + 4, raw.length - split - 4, StandardCharsets.UTF_8);
             String status = head.split("\r\n", 2)[0];
+            if ("POST".equals(method) && expect == 200) {
+                if (status.startsWith("HTTP/1.1 403 ")) throw new Refused("Check pairing and task controls on the desktop.");
+                if (status.startsWith("HTTP/1.1 503 ")) throw new Refused("Desktop access is paused.");
+                if (status.startsWith("HTTP/1.1 409 ")) {
+                    String reason = jsonString(body, "reason");
+                    if ("stale".equals(reason)) throw new Refused("The task changed or expired. Refresh and review it again.");
+                    if ("busy".equals(reason)) throw new Refused("Agents are busy and queuing is off.");
+                    if ("limit".equals(reason)) throw new Refused("Check agent settings and usage limits on the desktop.");
+                    throw new Refused("Check the task on the desktop.");
+                }
+            }
             if (status.startsWith("HTTP/1.1 403")) {
                 throw new Exception("This phone is not paired, or the pairing code expired.");
             }

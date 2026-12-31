@@ -78,6 +78,9 @@ test('Android companion pins TLS 1.3 before pairing or reading tasks',async()=>{
   assert.match(feed,/\[a-f0-9\]\{48\}/);
   assert.match(activity,/setPositiveButton\(action,[\s\S]*?alive\(ticket\).*refresh\(task.control\)/);
   assert.match(activity,/PinnedClient.submit[\s\S]*?PinnedClient.tasks/);
+  assert.match(client,/403 ".*throw new Refused/);
+  assert.match(client,/409 "[\s\S]*?"stale".*throw new Refused/);
+  assert.match(activity,/instanceof PinnedClient.Refused\s*\? message\(e\) : getString\(R.string.work_unknown\)/);
   assert.ok(client.indexOf('pinLeaf')<client.indexOf('getOutputStream()'));
   assert.doesNotMatch(client,/checkServerTrusted\(X509Certificate\[\] chain, String authType\) \{\}/);
   assert.match(store,/AndroidKeyStore/);

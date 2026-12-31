@@ -217,7 +217,8 @@ public final class TaskListActivity extends Activity {
                         notice.setText(message(e));
                         return;
                     }
-                    notice.setText(control == null ? message(e) : getString(R.string.work_unknown));
+                    notice.setText(control == null || e instanceof PinnedClient.Refused
+                        ? message(e) : getString(R.string.work_unknown));
                 });
             }
         }).start();

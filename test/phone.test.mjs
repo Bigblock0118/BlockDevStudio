@@ -7,7 +7,7 @@ import path from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
 import tls from 'node:tls';
-import {bindPhone,homeNetwork,identity,listenPhone,phoneAccess,phoneView,phoneWork} from '../desktop/phone.mjs';
+import {bindPhone,homeNetwork,identity,listenPhone,phoneAccess,phoneView,phoneWork,phoneMode} from '../desktop/phone.mjs';
 import {phoneSettings,connectPhones,phoneStore} from '../desktop/phone-settings.mjs';
 
 const info={category:'Private',physical:true,id:'home',adapter:'wifi',name:'Home',address:'192.168.1.34',prefix:25};
@@ -65,6 +65,28 @@ test('off and remove take effect during restore and manual startup',async()=>{
     assert.equal(starts,0);
     if(action==='off')assert.equal(saved.resume,null);
     else assert.deepEqual(saved.grants,[]);
+  }
+});
+
+test('off and removal reach the live listener while phone consent is pending',async()=>{
+  for(const action of ['off','remove-1']){
+    const dialog=Promise.withResolvers(),grants=[['hash',1],['other',2]];
+    let active=true,saved={grants,resume:home.identity,identity:{}},access;
+    const app=phoneSettings(()=>dialog.promise,null,{load:()=>saved,save:s=>{saved=s;}},async()=>[home],
+      async(n,probe,snapshot,settings,save)=>{
+        access=phoneAccess(snapshot,Date.now,settings.grants,save);
+        return {address:'localhost:1234',access,active:()=>active,stop(){active=false;access.clear();}};
+      });
+    await app.restore();
+    access.allow(1,true);
+    const pending=settingsAction(app,'allow-2');
+    await settingsAction(app,action);
+    assert.equal(active,action!=='off');
+    assert.deepEqual(access.controls(),[]);
+    if(active){assert.deepEqual(access.list(),[2]);assert.deepEqual(saved.grants,[['other',2]]);}
+    dialog.resolve(1);
+    await pending;
+    assert.deepEqual(access.controls(),[]);
   }
 });
 
@@ -246,6 +268,31 @@ async function pinned(address,pin,request){
     return data;
   }finally{s.destroy();}
 }
+test('phone starts bind Ollama access and refresh renews five full minutes',async()=>{
+  const task={title:'Edit',provider:'ollama',edit:true,status:'queued',projectId:'p'};
+  const state={tasks:[task],projects:[{id:'p',name:'Game'}]},starts=[];
+  let everyFile=false,now=0;
+  const work=phoneWork(state,(_,mode)=>starts.push(mode),assert.fail,assert.fail,
+    job=>phoneMode(job,everyFile),()=>now);
+  const list=async()=>(await work()).tasks[0].control;
+  const copy=await list();
+  assert.match(copy.detail,/in a copy/);
+  everyFile=true;
+  assert.equal((await work(copy)).reason,'stale');
+  const direct=await list();
+  assert.match(direct.detail,/directly on PC/);
+  now=299999;
+  const renewed=await list();
+  now+=299999;
+  assert.deepEqual(starts,[]);
+  assert.ok((await work(renewed)).ok);
+  assert.deepEqual(starts,['Can edit directly on PC']);
+  const expired=await list();
+  now+=300000;
+  assert.equal((await work(expired)).reason,'stale');
+  assert.equal(starts.length,1);
+});
+
 test('pinned phone starts saved work and approves only the displayed revision with session permission',async t=>{
   const local={address:'127.0.0.1',identity:'home',allows:ip=>ip==='127.0.0.1'};
   const task={id:'private-id',projectId:'p',title:'Build',provider:'codex',status:'queued',prompt:'private text'};

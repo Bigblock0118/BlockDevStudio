@@ -121,7 +121,8 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
       if(saved&&(action==='off'||/^remove-\d+$/.test(action))){
         cancelled=true;
         try{
-          if(action==='off'){save({resume:null});error='';}
+          if(action==='off'){session?.stop();save({resume:null});error='';}
+          else if(session?.active())session.access.revoke(Number(action.slice(7)));
           else save({grants:saved.grants.filter(([,id])=>id!==Number(action.slice(7)))});
         }catch(e){failure(e);}
       }

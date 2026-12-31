@@ -122,7 +122,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Next
 
-1. Build the Android companion and try pairing plus the live task list on a phone.
+1. Build the Android companion and try pairing, start and approval on a phone. Verify that a change in Ollama file access blocks a pending start and that the phone distinguishes a refusal from a lost connection.
 2. Handoffs from a co-developer in the building.
 
 ## Traps
