@@ -27,7 +27,8 @@
 - [x] Try them with real local models on Windows.
 - [x] Install, sign in and sign-in state for Grok Build, which now includes Cursor's agent.
 - [x] Grok Build: tasks, changing files with a live yes or no, checks, chats and its usage. The real program (1.0.122, not the newer 2.0) was tried on Linux with a stand-in model.
-- [ ] Try Grok Build with a real account on Windows. A switch for paid use past the limit is not built: it stops at the limit.
+- [x] Try Grok Build 2 with a real account on Windows: reading, editing, a refused step and web search.
+- [ ] A switch for paid use of Grok past the limit is not built: it stops at the limit.
 - [ ] Stream structured tool events, errors, cancellation and session resume; distinguish detection from auth.
 - [ ] Confirm cost and account route explicitly; no paid fallback.
 
@@ -49,6 +50,7 @@
 - [ ] Game-specific task templates: graphics, animation, progression, multiplayer, QA.
 - [x] Team page: an employment chart, a supervisor that plans and advises, posted tasks that start by themselves, and agents that ask each other. Tested with stand-ins only.
 - [x] Local models wait for set hours, for you to be away, or for a game to stop using an NVIDIA card.
+- [x] Team levels with titles, strengths and weaknesses; roles, model and effort set by the supervisor with undo; working hours; repeating tasks; helpers for local models. Tested with stand-ins only.
 - [ ] Try the supervisor and the local model rules with real models on Windows.
 - [ ] Plans that repeat, such as every night.
 - [x] Live agents page: one building with shared rooms, the manager's office, a wing per project, subagents, subscription limits, out-of-usage display, and token usage.
@@ -78,6 +80,7 @@
 - [x] Agents wait in the office for an answer, with answer cards and a reply box.
 - [x] Step-by-step guide for every page, and one place to find add-ons, connectors, models and game tools.
 - [x] Control panel: model, effort, on or off, a stop point, roles, permissions and projects per agent.
+- [x] Rules page: own rules, limits for commands, files and websites, project rule files and the app's own wording.
 - [x] List of coding agents that could be added, with setup steps and plan links.
 - [x] Studio page: view and compare 3D models, images, audio and video.
 - [x] File library in the studio vault, listed for agents and able to supply files to their changes.

@@ -9,10 +9,10 @@ import {parseAsk} from '../asks.mjs';
 import {createGpu,heldBy,readMemory} from '../gpu.mjs';
 import {createDispatch} from '../dispatch.mjs';
 import {parseSteps,facts} from '../staff.mjs';
-import {blankTeam,colleagueRules,dropPosition,inHours,jobPrompt,jobState,jobWait,localWait,onThisPc,readWhen,record,setPosition,setRules,suggestTeam,teamFacts} from '../team.mjs';
+import {above,applyChart,blankTeam,colleagueRules,currentTeam,dueAt,onShift,passedOn,readHours,seatOf,setRoutine,traitsOf,undoChart,dropPosition,inHours,jobPrompt,jobState,jobWait,localWait,onThisPc,readWhen,record,setPosition,setRules,suggestTeam,teamFacts} from '../team.mjs';
 
 let n=0;const newId=()=>'pos-'+(++n),known={projects:['p','q'],agents:['claude','codex','ollama']};
-const chart=()=>suggestTeam([{provider:'claude'},{provider:'codex'},{provider:'ollama',model:'qwen3.5:9b',tools:true}],newId,'qwen3.5:9b'),of=(t,title)=>t.positions.find(p=>p.title===title);
+const chart=()=>suggestTeam([{provider:'claude'},{provider:'codex'},{provider:'ollama',model:'qwen3.5:9b',tools:true}],newId,[{agent:'ollama',model:'qwen3.5:9b'}]),of=(t,title)=>t.positions.find(p=>p.title===title);
 const steps=(...l)=>'Here.\n```steps\n'+JSON.stringify(l)+'\n```',state={projects:[{id:'p',name:'Game'},{id:'q',name:'Other'}],tasks:[],plans:[]};
 
 test('the chart holds thirty positions and refuses a thirty-first',()=>{
@@ -23,11 +23,11 @@ test('the chart holds thirty positions and refuses a thirty-first',()=>{
 });
 
 test('the chart keeps to known agents, one name each, and nobody reports in a circle',()=>{
-  let t=chart();assert.deepEqual(t.positions.map(p=>p.title),['Supervisor','Lead programmer','Programmer and checker','Local helper']);assert.equal(t.supervisor,t.positions[0].id);assert.equal(t.auto,false,'nothing starts by itself at first');
-  const lead=of(t,'Lead programmer'),sup=t.positions[0];t=setPosition(t,{newId:'x1',title:'Tester',agent:'codex',boss:lead.id,jobs:['test'],projects:['q']},known);
+  let t=chart();assert.deepEqual(t.positions.map(p=>p.title),['Supervisor','Lead programmer','Test and review lead','Notes helper']);assert.deepEqual(above(t,of(t,'Notes helper').id).map(p=>p.title),['Lead programmer','Supervisor']);assert.equal(of(t,'Lead programmer').model,'opus');assert.equal(t.supervisor,t.positions[0].id);assert.equal(t.auto,false,'nothing starts by itself at first');
+  const lead=of(t,'Lead programmer'),sup=t.positions[0];t=setPosition(t,{newId:'x1',title:'Tester',agent:'codex',boss:lead.id,jobs:['check'],projects:['q']},known);
   for(const b of [{newId:'y',title:'tester',agent:'codex'},{newId:'y',title:'New',agent:'cursor'},{newId:'y',title:'New',agent:'ollama'},{newId:'y',title:'',agent:'codex'},{newId:'y',title:'N',agent:'codex',jobs:['rule the world']},{newId:'y',title:'N',agent:'codex',projects:['zz']},{id:lead.id,boss:'x1'},{id:lead.id,boss:lead.id},{id:'gone'},{newId:'y',title:'N',agent:'codex',boss:'nobody'}])assert.throws(()=>setPosition(t,b,known),e=>e.status>=400);
   assert.equal(setPosition(t,{id:lead.id,agent:'codex'},known).positions.find(p=>p.id===lead.id).model,'');
-  t=dropPosition(t,lead.id);assert.equal(of(t,'Tester').boss,sup.id);assert.equal(of(t,'Programmer and checker').backup,'');assert.equal(dropPosition(t,sup.id).supervisor,'');
+  t=dropPosition(t,lead.id);assert.equal(of(t,'Tester').boss,sup.id);assert.equal(of(t,'Test and review lead').backup,'');assert.equal(dropPosition(t,sup.id).supervisor,'');
   assert.throws(()=>setRules(t,{auto:'yes'}));assert.throws(()=>setRules(t,{local:{from:'25:00'}}));assert.equal(setRules(t,{local:{when:'hours'}}).local.to,'08:00');
 });
 test('local models wait for the person, the clock and the graphics card',()=>{
@@ -47,13 +47,13 @@ test('the graphics card reading leaves out what Ollama holds',async()=>{
   const real=createGpu({windows:true,find:()=>'C:\\nvidia-smi.exe',exec:async f=>({stdout:/typeperf/.test(f)?counters:/tasklist/.test(f)?programs:'11300, 12282\n'}),get:async()=>({ok:true,json:async()=>({models:[{size_vram:1157*1048576}]})})});if(process.platform==='win32')assert.deepEqual(await real.read(),{total:12282,other:2150});
 });
 test('a plan counts only as a whole, and only what the chart and the permissions allow',()=>{
-  const team=setPosition(chart(),{newId:'only-q',title:'Artist',agent:'claude',projects:['q']},known),read=(j,can=()=>true)=>parseSteps('supervisor',steps({do:'plan',name:'Doors',jobs:j}),state,null,{team,can,offered:{}}),job=more=>({title:'Look',project:'game',position:'Local helper',prompt:'Look at doors',...more});
-  let r=read([job({key:'a'}),job({key:'b',title:'Build',position:'lead programmer',edit:true,check:'Programmer and checker',after:['a'],when:'away'})]);const c=r.cards[0];
-  assert.deepEqual(c.jobs.map(j=>[j.n,j.projectId,j.after,j.when,j.edit]),[['1','p',[],'now',false],['2','p',['1'],'away',true]]);assert.equal(c.jobs[1].check,of(team,'Programmer and checker').id);assert.match(c.more,/may change files, checked by Programmer and checker · after 1 · when you are away/);
+  const team=setPosition(chart(),{newId:'only-q',title:'Artist',agent:'claude',projects:['q']},known),read=(j,can=()=>true)=>parseSteps('supervisor',steps({do:'plan',name:'Doors',jobs:j}),state,null,{team,can,offered:{}}),job=more=>({title:'Look',project:'game',position:'Notes helper',prompt:'Look at doors',...more});
+  let r=read([job({key:'a'}),job({key:'b',title:'Build',position:'lead programmer',edit:true,check:'Test and review lead',after:['a'],when:'away'})]);const c=r.cards[0];
+  assert.deepEqual(c.jobs.map(j=>[j.n,j.projectId,j.after,j.when,j.edit]),[['1','p',[],'now',false],['2','p',['1'],'away',true]]);assert.equal(c.jobs[1].check,of(team,'Test and review lead').id);assert.match(c.more,/may change files, checked by Test and review lead · after 1 · when you are away/);
   for(const bad of [[job({position:'Boss'})],[job({project:'Nope'})],[job({key:'a',after:['b']}),job({key:'b'})],[job({when:'someday'})],[job({position:'Artist'})],[job({prompt:''})],[]])assert.equal(read(bad).cards.length,0);
   assert.equal(read([job({edit:true})],(id,what)=>what!=='edit').cards.length,0);assert.equal(read([job({project:'Other',position:'Artist'})]).cards.length,1);
-  r=parseSteps('supervisor',steps({do:'set_position',position:'Local helper',jobs:['read'],projects:['Game'],why:'Free'},{do:'set_position',position:'Lead programmer',model:'made-up'},{do:'set_position',position:'Lead programmer',model:'sonnet'},{do:'new_task',project:'Game',agent:'claude',title:'x',prompt:'y'},{do:'bin_files',files:['a']}),state,null,{team,can:()=>true,offered:{claude:{models:[{id:'sonnet'}]}}});
-  assert.deepEqual(r.cards.map(c=>c.change),[{jobs:['read'],projects:['p']},{model:'sonnet',effort:''}]);assert.equal(r.dropped,3);
+  r=parseSteps('supervisor',steps({do:'set_position',position:'Notes helper',jobs:['read'],projects:['Game'],why:'Free'},{do:'set_position',position:'Lead programmer',model:'made-up'},{do:'set_position',position:'Lead programmer',model:'sonnet'},{do:'new_task',project:'Game',agent:'claude',title:'x',prompt:'y'},{do:'bin_files',files:['a']}),state,null,{team,can:()=>true,offered:{claude:{models:[{id:'sonnet'}]}}});
+  assert.deepEqual(r.cards.map(({entries:[{id,...e}]})=>e),[{jobs:['read'],projects:['p']},{model:'sonnet',effort:''}]);assert.equal(r.dropped,3);
   assert.equal(parseSteps('secretary',steps({do:'plan',name:'x',jobs:[job()]}),state,null).cards.length,0);
 });
 test('jobs wait for each other, for a change to be added, and for their time',()=>{
@@ -66,13 +66,35 @@ test('jobs wait for each other, for a change to be added, and for their time',()
 });
 test('the supervisor gets cost, limits and a track record, and no paths, logs or prompts',()=>{
   const tasks=[{id:'t1',provider:'codex',status:'completed',projectId:'p',title:'A',createdAt:new Date().toISOString(),log:'LOGTEXT',prompt:'PROMPTTEXT',answer:'ANSWERTEXT',work:{state:'added'},flow:{steps:[{ok:false},{ok:true}]},usage:{input:10,output:5}}],s={...state,projects:[{id:'p',name:'Game',path:'/secret'}],tasks},team=chart();
-  assert.deepEqual(record(tasks,s.projects),[{key:'codex | Game',done:1,failed:0,back:1,added:1,out:0,tokens:15}]);
-  const text=facts('supervisor',s,{codex:{windows:[{label:'5 hours',used:40}]}})+teamFacts({team,projects:s.projects,plans:[],tasks,why:{[of(team,'Local helper').id]:'Waits until you are away.'}});
-  assert.match(text,/40% used/);assert.match(text,/Local helper \| ollama qwen3.5:9b \| free/);assert.match(text,/Lead programmer \| claude \| paid plan/);assert.match(text,/Waits until you are away/);assert.doesNotMatch(text,/secret|LOGTEXT|PROMPTTEXT|ANSWERTEXT/);
+  assert.deepEqual(record(tasks,s.projects),[{key:'codex | Game',agent:'codex',model:'',projectId:'p',done:1,failed:0,back:1,added:1,out:0,tokens:15}]);
+  const text=facts('supervisor',s,{codex:{windows:[{label:'5 hours',used:40}]}})+teamFacts({team,projects:s.projects,plans:[],tasks,why:{[of(team,'Notes helper').id]:'Waits until you are away.'}});
+  assert.match(text,/40% used/);assert.match(text,/Notes helper \| ollama qwen3.5:9b \| free/);assert.match(text,/Lead programmer \| claude opus \| paid plan \| Supervisor/);assert.match(text,/Waits until you are away/);assert.doesNotMatch(text,/secret|LOGTEXT|PROMPTTEXT|ANSWERTEXT/);
 });
 test('an agent can name a colleague, and only positions on the chart are offered',()=>{
-  const t=chart();assert.equal(parseAsk('Hm\n```ask\n{"to":"Local helper","question":"Where are doors?"}\n```').to,'Local helper');assert.equal(parseAsk('```ask\n{"question":"Why?"}\n```').to,undefined);
-  const r=colleagueRules(t,of(t,'Local helper').id);assert.match(r,/- Lead programmer: /);assert.doesNotMatch(r,/- Local helper/);assert.equal(colleagueRules(blankTeam()),'');
+  const t=chart();assert.equal(parseAsk('Hm\n```ask\n{"to":"Notes helper","question":"Where are doors?"}\n```').to,'Notes helper');assert.equal(parseAsk('```ask\n{"question":"Why?"}\n```').to,undefined);
+  const r=colleagueRules(t,of(t,'Notes helper').id);assert.match(r,/- Lead programmer: /);assert.doesNotMatch(r,/- Notes helper/);assert.equal(colleagueRules(blankTeam()),'');
+});
+test('the supervisor can give every agent a role in one step, within what is here, and each change can be undone',()=>{
+  const team=chart(),here=[{provider:'claude'},{provider:'codex'},{provider:'grok'},{provider:'goose'}],offered={claude:{models:[{id:'opus'},{id:'sonnet'}],efforts:['low','high']},codex:{models:[],typed:true,efforts:[]},grok:{typed:true,models:[],efforts:['low','high']},goose:{models:[{id:'m'}],efforts:[]}},read=positions=>parseSteps('supervisor',steps({do:'set_team',why:'Better fit',positions}),state,null,{team,here,can:()=>true,offered}).cards[0];
+  const all={projects:['p','q'],agents:['claude','codex','grok','goose','ollama']},c=read([{position:'Level lead',agent:'grok',effort:'high',reports_to:'Head of code',jobs:['build'],hours:{from:'22:00',to:'06:00',days:['fri']}},{position:'Lead programmer',title:'Head of code',model:'sonnet',effort:'low',strong:'Shaders'},{position:'Ghost',agent:'cursor'},{position:'Under a ghost',agent:'goose',reports_to:'Ghost'}]);
+  assert.equal(c.entries.length,3);assert.match(c.detail,/Left out[^.]*Ghost/);const done=applyChart(team,c.entries,newId,all),t=done.team;assert.equal(above(t,of(t,'Level lead').id)[0].title,'Head of code');assert.equal(of(t,'Under a ghost').boss,t.supervisor);
+  assert.deepEqual([of(t,'Head of code').model,of(t,'Head of code').effort,of(t,'Head of code').strong],['sonnet','low','Shaders']);assert.deepEqual(of(t,'Level lead').hours,{from:'22:00',to:'06:00',days:[5]});
+  assert.deepEqual(undoChart(t,done.touched).positions,team.positions);assert.throws(()=>undoChart(setPosition(t,{id:of(t,'Head of code').id,effort:'high'},all),done.touched),e=>e.status===409);
+  // It cannot replace the supervisor's agent, pick what is not here, make a circle, or change what an agent may do.
+  for(const bad of [{position:'Supervisor',agent:'grok'},{position:'Lead programmer',model:'made-up'},{position:'Lead programmer',effort:'huge'},{position:'Lead programmer',reports_to:'Notes helper'},{position:'New',agent:'gemini'},{position:'Lead programmer',jobs:['everything']},{position:'Lead programmer',hours:{from:'9',to:'5'}},{position:'Lead programmer',able:{commands:'auto'},allow:'edit'}])assert.equal(read([bad]),undefined,JSON.stringify(bad));
+  assert.match(teamFacts({team,projects:state.projects,plans:[],tasks:[],here,offered}),/no position yet[\s\S]*- grok \| standard \| paid plan/);assert.match(traitsOf(of(team,'Notes helper')).weak,/checked/);
+});
+test('a job can have its own model and effort, and only ones that are offered',()=>{
+  const read=j=>parseSteps('supervisor',steps({do:'plan',name:'x',jobs:[{title:'a',project:'Game',position:'Lead programmer',prompt:'b',...j}]}),state,null,{team:chart(),can:()=>true,offered:{claude:{models:[{id:'opus'},{id:'haiku'}],efforts:['low']}}}).cards[0];
+  assert.deepEqual(read({model:'haiku',effort:'low'}).jobs[0].use,{model:'haiku',effort:'low'});assert.equal(read({}).jobs[0].use,undefined);assert.equal(read({model:'gpt'}),undefined);assert.equal(read({position:'Notes helper',model:'haiku'}),undefined);
+});
+test('working hours count on the day they start, and repeating work is caught up once',()=>{
+  const at=(d,h,m=0)=>new Date(2026,0,d,h,m),night={from:'22:00',to:'06:00',days:[5]};assert.equal(onShift(null),true);assert.equal(onShift(night,at(2,23)),true);assert.equal(onShift(night,at(3,5)),true);assert.equal(onShift(night,at(3,23)),false);assert.equal(onShift(night,at(2,5)),false);assert.throws(()=>readHours({from:'x',to:'06:00'}));
+  const r={at:'02:00',days:[],createdAt:at(1,12).toISOString()};assert.equal(+dueAt(r,at(2,3)),+at(2,2));assert.equal(dueAt({...r,last:at(2,2,1).toISOString()},at(2,3)),null);assert.equal(dueAt(r,at(2,15)),null,'too long ago');assert.equal(dueAt(r,at(1,13)),null,'not for a time before it was made');
+  const t=chart(),b={title:'Check',prompt:'Do',projectId:'p',position:of(t,'Test and review lead').id,at:'02:00',days:[1]},more={team:t,projects:state.projects,can:()=>true};assert.equal(setRoutine(b,more).days[0],1);for(const bad of [{at:'99:00'},{position:'x'},{projectId:'x'},{prompt:''}])assert.throws(()=>setRoutine({...b,...bad},more));assert.throws(()=>setRoutine(b,{...more,can:()=>false}),/may not/);
+});
+test('teams from older versions keep their levels and get today’s kinds of work',()=>{
+  const t=currentTeam({supervisor:'a',positions:[{id:'a',title:'S',agent:'claude',jobs:['plan'],boss:''},{id:'b',title:'B',agent:'codex',jobs:['fix','build','test'],boss:'a'}]});assert.deepEqual(t.positions.map(p=>p.jobs),[[],['build','check']]);assert.equal(above(t,'b')[0].id,'a');assert.equal(seatOf(t,{provider:'codex'}).id,'b');
 });
 // The dispatcher on its own, with a pretend app around it.
 function pretend(over={}){
@@ -91,11 +113,11 @@ test('posted tasks start by themselves only when that is on, and never past a li
 });
 test('a suggested chart leaves local models out until the person has one on the chart',()=>{
   const here=[{provider:'claude'},{provider:'ollama',model:'a:1b',tools:true},{provider:'ollama',model:'b:2b',tools:true}];
-  assert.deepEqual(suggestTeam(here,newId).positions.map(p=>p.agent),['claude','claude']);assert.equal(suggestTeam(here,newId,'b:2b').positions.at(-1).model,'b:2b');assert.ok(!suggestTeam(here,newId,'gone:1b').positions.some(p=>p.agent==='ollama'));
+  assert.deepEqual(suggestTeam(here,newId).positions.map(p=>p.agent),['claude','claude']);assert.equal(suggestTeam(here,newId,[{agent:'ollama',model:'b:2b'}]).positions.at(-1).model,'b:2b');assert.ok(!suggestTeam(here,newId,[{agent:'ollama',model:'gone:1b'}]).positions.some(p=>p.agent==='ollama'));
   assert.deepEqual(suggestTeam(here.slice(1),newId).positions,[]);
 });
 test('a position whose agent is not on this PC says so and starts nothing',async()=>{
-  const w=pretend({missing:async a=>a==='goose'?'Goose is not installed on this PC.':''}),p=of(w.state.team,'Local helper');Object.assign(p,{agent:'goose',model:''});
+  const w=pretend({missing:async a=>a==='goose'?'Goose is not installed on this PC.':''}),p=of(w.state.team,'Notes helper');Object.assign(p,{agent:'goose',model:''});
   const plan=w.d.addPlan({name:'x',jobs:[{n:'1',title:'J',projectId:'p',position:p.id,prompt:'do',edit:false,check:'',after:[],when:'now'}]},'you');w.state.tasks=[posted('t',{provider:'goose'})];await w.d.tick();
   assert.equal(w.started.length,0);assert.match(plan.jobs[0].why,/not installed/);assert.match(w.state.tasks.find(t=>t.id==='t').wait,/not installed/);
 });
@@ -110,25 +132,38 @@ test('with twelve places, automatic local agents still share one and wait for a 
 test('free agents wait for the graphics card with their own model, and another computer does not',async()=>{
   const w=pretend();w.state.team.local.when='away';w.seen.away=false;w.state.tasks=[posted('here',{provider:'goose'}),posted('there',{provider:'ollama',model:'m@server'})];
   await w.d.tick();assert.deepEqual(w.started.map(t=>t.id),['there']);assert.match(w.state.tasks[0].wait,/away/);
-  const x=pretend(),p=of(x.state.team,'Local helper');Object.assign(p,{agent:'goose',model:'gemma4:12b'});x.d.addPlan({name:'x',jobs:[{n:'1',title:'J',projectId:'p',position:p.id,prompt:'do',edit:true,check:'',after:[],when:'now'}]},'you');
+  const x=pretend(),p=of(x.state.team,'Notes helper');Object.assign(p,{agent:'goose',model:'gemma4:12b'});x.d.addPlan({name:'x',jobs:[{n:'1',title:'J',projectId:'p',position:p.id,prompt:'do',edit:true,check:'',after:[],when:'now'}]},'you');
   await x.d.tick();assert.equal(x.started[0].model,null);assert.deepEqual(x.started[0].use,{model:'gemma4:12b'});assert.equal(x.started[0].edit,true);assert.ok(!x.started[0].direct);
 });
 test('a plan runs in order, uses the stand-in, reports once and asks before real files change',async()=>{
-  const w=pretend(),j=(n,more)=>({n,title:'J'+n,projectId:'p',position:w.pos('Local helper'),prompt:'do',edit:false,check:'',after:[],when:'now',...more});
-  const plan=w.d.addPlan({name:'Doors',jobs:[j('1'),j('2',{after:['1'],edit:true,position:w.pos('Lead programmer'),check:w.pos('Programmer and checker')})]},'you');await w.d.tick();
+  const w=pretend(),j=(n,more)=>({n,title:'J'+n,projectId:'p',position:w.pos('Notes helper'),prompt:'do',edit:false,check:'',after:[],when:'now',...more});
+  const plan=w.d.addPlan({name:'Doors',jobs:[j('1'),j('2',{after:['1'],edit:true,position:w.pos('Lead programmer'),check:w.pos('Test and review lead')})]},'you');await w.d.tick();
   assert.equal(w.started.length,1);assert.equal(w.started[0].model,'qwen3.5:9b');w.end(w.started[0],'completed',{answer:'Found it'});w.limits.claude={windows:[{used:100,label:'5 hours'}]};await w.d.tick();
   const t=w.started[1];assert.equal(t.provider,'codex','the stand-in took it');assert.match(t.prompt,/Found it/);assert.equal(t.edit,true);assert.equal(t.flow.check,'codex');assert.equal(t.flow.tests,'ask');assert.equal(w.reports.length,0);
   w.end(t,'review');await w.d.tick();assert.equal(plan.closed,undefined);delete w.limits.claude;w.end(t,'completed',{answer:'Built'});await w.d.tick();await w.d.tick();assert.equal(w.reports.length,1);assert.match(w.reports[0],/every job is finished[\s\S]*Found it[\s\S]*Built/);assert.equal(plan.closed,true);
-  const y=pretend({reach:()=>'pc'}),k={n:'1',title:'E',projectId:'p',position:y.pos('Local helper'),prompt:'do',edit:true,check:'',after:[],when:'now'},own=y.d.addPlan({name:'x',jobs:[k]},'auto');await y.d.tick();assert.equal(y.started.length,0);assert.equal(own.jobs[0].asks,true);own.jobs[0].ok=true;await y.d.tick();assert.equal(y.started[0].direct,true);
+  const y=pretend({reach:()=>'pc'}),k={n:'1',title:'E',projectId:'p',position:y.pos('Notes helper'),prompt:'do',edit:true,check:'',after:[],when:'now'},own=y.d.addPlan({name:'x',jobs:[k]},'auto');await y.d.tick();assert.equal(y.started.length,0);assert.equal(own.jobs[0].asks,true);own.jobs[0].ok=true;await y.d.tick();assert.equal(y.started[0].direct,true);
   y.end(y.started[0],'failed',{log:'Broke\n'});await y.d.tick();assert.equal(own.jobs[0].state,'stuck');assert.match(y.reports[0],/a job stopped[\s\S]*Broke/);y.d.retryJob(own.id,own.jobs[0].id);assert.equal(own.jobs[0].state,'waiting');y.d.stopPlan(own.id);assert.equal(own.closed,true);
   assert.throws(()=>y.d.addPlan({name:'x',jobs:[{...k,position:'gone'}]},'you'),/changed since/);
 });
 test('a question goes to a colleague and comes back, or to the person when nobody can answer',async()=>{
-  const w=pretend(),t=posted('t',{status:'waiting',provider:'claude',position:w.pos('Lead programmer'),ask:{to:'local helper',question:'Where?',options:[],context:''}});w.state.tasks=[t];
+  const w=pretend(),t=posted('t',{status:'waiting',provider:'claude',position:w.pos('Lead programmer'),ask:{to:'notes helper',question:'Where?',options:[],context:''}});w.state.tasks=[t];
   assert.equal(await w.d.askColleague(t,t.ask),true);await w.d.tick();const h=w.started[0];assert.equal(h.colleague,'t');assert.equal(h.provider,'ollama');assert.equal(h.edit,undefined);assert.match(h.prompt,/does not come from the person/);assert.equal(await w.d.askColleague(h,{to:'Supervisor',question:'?'}),false,'no chains');
   w.end(h,'completed',{answer:'In doors.gd'});await w.d.tick();assert.equal(t.status,'running');assert.equal(t.reply,'In doors.gd');
-  t.status='waiting';t.ask={to:'Local helper',question:'And?',options:[],context:''};await w.d.askColleague(t,t.ask);await w.d.tick();w.end(w.started[1],'failed');await w.d.tick();assert.equal(t.ask.helper,undefined);assert.deepEqual(w.told,['t']);
-  t.asked=3;assert.equal(await w.d.askColleague(t,{to:'Local helper',question:'?'}),false);t.asked=0;w.state.team.auto=false;assert.equal(await w.d.askColleague(t,{to:'Local helper',question:'?'}),false);
+  t.status='waiting';t.ask={to:'Notes helper',question:'And?',options:[],context:''};await w.d.askColleague(t,t.ask);await w.d.tick();w.end(w.started[1],'failed');await w.d.tick();assert.equal(t.ask.helper,undefined);assert.deepEqual(w.told,['t']);
+  t.asked=3;assert.equal(await w.d.askColleague(t,{to:'Notes helper',question:'?'}),false);t.asked=0;w.state.team.auto=false;assert.equal(await w.d.askColleague(t,{to:'Notes helper',question:'?'}),false);
+});
+test('work that started by itself asks its lead first, then up, and a lead can pass it to the person',async()=>{
+  const w=pretend(),t=posted('t',{status:'waiting',auto:true,provider:'ollama',model:'qwen3.5:9b',position:w.pos('Notes helper'),ask:{question:'Red or blue?',options:[{label:'Red'}],context:''}});w.state.tasks=[t];
+  assert.equal(await w.d.askColleague(t,t.ask),true);assert.equal(t.ask.who,'Lead programmer');await w.d.tick();assert.match(w.started[0].prompt,/ASK THE PERSON/);w.end(w.started[0],'failed');await w.d.tick();assert.equal(t.ask.who,'Supervisor','one level up');await w.d.tick();
+  w.end(w.started[1],'completed',{answer:'**ASK THE PERSON** It is taste.'});await w.d.tick();assert.equal(t.status,'waiting');assert.deepEqual(w.told,['t']);assert.equal(passedOn('I would not ask the person'),false);
+  const own=posted('own',{status:'waiting',provider:'codex',ask:{question:'?'}});assert.equal(await w.d.askColleague(own,own.ask),false,'a task the person started asks the person');
+});
+test('positions keep to their hours, the stand-in supervises, and repeating work runs only when work starts by itself',async()=>{
+  const w=pretend(),now=new Date(),hm=h=>String((now.getHours()+h+24)%24).padStart(2,'0')+':00',lead=of(w.state.team,'Test and review lead');lead.hours={from:hm(3),to:hm(5),days:[]};
+  w.state.tasks=[posted('a')];await w.d.tick();assert.equal(w.started.length,0);assert.match(w.state.tasks[0].wait,/works/);lead.hours=null;w.state.tasks=[];
+  w.state.routines=[{id:'r',title:'Nightly',prompt:'Look',projectId:'p',position:lead.id,edit:false,check:'',days:[],at:hm(0).slice(0,3)+String(now.getMinutes()).padStart(2,'0'),createdAt:new Date(Date.now()-864e5).toISOString()}];
+  w.state.team.auto=false;await w.d.tick();assert.equal(w.state.plans.length,0);w.state.team.auto=true;await w.d.tick();await w.d.tick();assert.equal(w.state.plans.length,1);w.end(w.started[0],'completed',{answer:'fine'});await w.d.tick();assert.equal(w.state.plans[0].closed,true);assert.equal(w.reports.length,0,'quiet when it went well');
+  w.limits.claude={windows:[{used:100,label:'5 hours'}]};assert.equal((await w.d.acting()).position.title,'Test and review lead');delete w.limits.claude;assert.equal((await w.d.acting()).position.title,'Supervisor');
 });
 test('a local model pauses between steps when the person comes back, and lets go of the card',async()=>{
   const w=pretend(),t=posted('t',{provider:'ollama',model:'m',status:'running',auto:true});w.state.tasks=[t];w.running.set('t',{});w.state.team.local.when='away';w.seen.away=false;let freed=0,through=false;
@@ -136,7 +171,7 @@ test('a local model pauses between steps when the person comes back, and lets go
   w.seen.away=false;delete t.auto;await w.d.pause(t,new AbortController().signal);const stop=new AbortController();t.auto=true;setTimeout(()=>stop.abort(),30);await w.d.pause(t,stop.signal,{every:10000});
 });
 test('after a restart a plan waits for the person, unless work may start by itself',()=>{
-  for(const auto of [false,true]){const w=pretend();w.state.team.auto=auto;const plan=w.d.addPlan({name:'x',jobs:[{n:'1',title:'J',projectId:'p',position:w.pos('Local helper'),prompt:'x',edit:false,check:'',after:[],when:'away'}]},'you');w.d.wake();w.d.stop();assert.equal(!!plan.paused,!auto);}
+  for(const auto of [false,true]){const w=pretend();w.state.team.auto=auto;const plan=w.d.addPlan({name:'x',jobs:[{n:'1',title:'J',projectId:'p',position:w.pos('Notes helper'),prompt:'x',edit:false,check:'',after:[],when:'away'}]},'you');w.d.wake();w.d.stop();assert.equal(!!plan.paused,!auto);}
 });
 
 test('in the app: a plan from the supervisor starts after a click, or by itself once that is on',{skip:process.platform==='win32'&&'needs a stand-in script that Windows cannot start directly',timeout:60000},async()=>{
@@ -156,10 +191,11 @@ console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-
     for(const [agent,model] of [['goose',''],['ollama','not-here:1b']]){const no=await call('/api/team',{do:'position',position:{title:'Not here',agent,model}});assert.equal(no.code,409,agent);assert.match(no.error,/is not in|Settings, Agents/);}
    assert.deepEqual(t.team.positions.map(x=>x.title).slice(0,2),['Supervisor','Lead programmer']);assert.equal(t.team.auto,false);
     const {id}=await call('/api/chats',{role:'supervisor',provider:'claude',text:'Plan the doors'}),idle=s=>{const c=s.chats.find(c=>c.id===id);return c.status==='idle'&&c.messages.at(-1).from==='agent'&&c;};let c=await until('no plan',idle);assert.equal(c.provider,'codex','the chart decides who it is');
-    const m=c.messages.at(-1);assert.deepEqual(m.cards.map(k=>[k.do,k.status]),[['plan','open'],['set_position','open']]);assert.equal((await call('/api/state')).state.tasks.length,0,'nothing starts before the click');
+    const m=c.messages.at(-1);assert.deepEqual(m.cards.map(k=>[k.do,k.status]),[['plan','open'],['set_team','open']]);assert.equal((await call('/api/state')).state.tasks.length,0,'nothing starts before the click');
     assert.equal((await call('/api/chats/'+id+'/card',{at:m.at,card:'1',choice:'do'})).code,200);await until('the plan did not finish',s=>s.plans?.[0]?.closed);await new Promise(r=>setTimeout(r,600));c=(await call('/api/state')).state.chats.find(c=>c.id===id);assert.ok(!c.messages.some(m=>m.from==='app'),'off means that the supervisor is not started either');
-    // Switched on: the plan needs no click, advice about the chart still does.
-    assert.equal((await call('/api/team',{do:'rules',rules:{auto:true}})).team.auto,true);await call('/api/chats/'+id+'/say',{text:'Again'});c=await until('no follow-up',s=>{const c=s.plans.length===2&&s.plans[0].closed&&idle(s);return c&&c.messages.at(-1).text==='All good.'&&c;});assert.ok(c.messages.some(m=>m.from==='app'));assert.deepEqual(c.messages.findLast(m=>m.cards?.length).cards.map(k=>k.status),['done','open']);
+    // Switched on: neither the plan nor the change of the team needs a click, and the change can be undone.
+    assert.equal((await call('/api/team',{do:'rules',rules:{auto:true}})).team.auto,true);await call('/api/chats/'+id+'/say',{text:'Again'});c=await until('no follow-up',s=>{const c=s.plans.length===2&&s.plans[0].closed&&idle(s);return c&&c.messages.at(-1).text==='All good.'&&c;});assert.ok(c.messages.some(m=>m.from==='app'));assert.deepEqual(c.messages.findLast(m=>m.cards?.length).cards.map(k=>k.status),['done','done']);t=await call('/api/team');assert.deepEqual(t.team.positions[1].jobs,['read']);assert.equal(t.log.length,1);t=await call('/api/team',{do:'undo',id:t.log[0].id});assert.deepEqual(t.team.positions[1].jobs,['build']);assert.equal((await call('/api/team',{do:'undo',id:t.log[0].id})).code,404);
+    t=await call('/api/team',{do:'routine',routine:{title:'Nightly',prompt:'Look around',projectId:p.id,position:t.team.positions[1].id,at:'03:00',days:[1]}});assert.equal(t.routines[0].title,'Nightly');t=await call('/api/team',{do:'routine_off',id:t.routines[0].id,off:true});assert.equal(t.routines[0].off,true);t=await call('/api/team',{do:'routine_gone',id:t.routines[0].id});assert.equal(t.routines.length,0);
     const ask=await call('/api/tasks',{title:'Ask',prompt:'ASKFIRST',provider:'codex',projectId:p.id});let done=await until('the question was not answered',s=>{const t=s.tasks.find(t=>t.id===ask.id);return t.status==='completed'&&t;});assert.equal(done.answer,'Done with help');assert.equal(done.talk[0].by,'Supervisor');
     assert.match((await call('/api/team')).talk[0].answer,/doors\.gd/);const words=(await readFile(seen,'utf8')).trim().split('\n').map(JSON.parse);assert.ok(words.some(w=>w.includes('Your colleague Supervisor answered')&&w.includes('not from the person')));
   }finally{if(child&&child.exitCode===null){const gone=new Promise(r=>child.once('exit',r));child.kill();await gone;}await rm(tmp,{recursive:true,force:true});}

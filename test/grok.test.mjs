@@ -5,9 +5,9 @@ import {mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {runLive,stepsOf} from '../acp.mjs';
+import {globbed,runLive,stepsOf} from '../acp.mjs';
 import {weigh} from '../abilities.mjs';
-import {grokArgs,grokEnv,grokKit,grokTools,grokUsage,hookFor,readGrokLimits} from '../grok.mjs';
+import {grokArgs,grokEnv,grokKit,grokTools,everyToolBut,grokUsage,hookFor,readGrokLimits} from '../grok.mjs';
 import {paidRoute} from '../reviewers.mjs';
 import {projectHooks} from '../saved.mjs';
 
@@ -20,7 +20,7 @@ if(args[0]==='models'){console.log('You are logged in.');process.exit(0);}
 const out=o=>console.log(JSON.stringify({jsonrpc:'2.0',...o})),plan=JSON.parse(process.env.PLAN);let n=0,wait=null,turn;note({args,env:Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(GROK_|GH_TOKEN)/.test(k)))});
 const up=(u,s=ID)=>out({method:'session/update',params:{sessionId:s,update:u}}),end=stopReason=>out({id:turn,result:{stopReason,_meta:{usage:{inputTokens:10,cachedReadTokens:4,outputTokens:2}}}});
 const next=()=>{const s=plan[n++];if(!s||s.text){if(s)up({sessionUpdate:'agent_message_chunk',content:{type:'text',text:s.text}});return end('end_turn');}
- const from=s.child?CHILD:ID,call={toolCallId:'c'+n,...s.call};up({sessionUpdate:'tool_call',status:'pending',...call},from);
+ const from=s.child?CHILD:ID,call={toolCallId:'c'+n,...s.call};up({sessionUpdate:'tool_call',status:'pending',...call},from);Object.assign(call,s.asks);
  if(s.quiet){up({sessionUpdate:'tool_call_update',toolCallId:call.toolCallId,status:'completed'},from);return setTimeout(next,3000);}
  wait=o=>{const yes=o.optionId==='allow-once';note({step:call.toolCallId,yes});if(yes&&s.does)fs.writeFileSync(s.does,'2\\n');up({sessionUpdate:'tool_call_update',toolCallId:call.toolCallId,status:yes?'completed':'failed'},from);if(yes)next();else end('cancelled');};
  out({id:1,method:'session/request_permission',params:{sessionId:ID,toolCall:{...call,title:call.title+" — hook 'plugin/x' asks: BlockDevStudio"},options:[{optionId:'always-allow',kind:'allow_always'},{optionId:'allow-once',kind:'allow_once'},{optionId:'reject-once',kind:'reject_once'}]}});};
@@ -40,10 +40,11 @@ async function live(dir,plan,{env={},say=()=>({ok:true}),able={commands:'ask',we
 test('Grok gets the tools it was given, a question before every step, and no flag that skips one',()=>temp(async dir=>{
   assert.deepEqual(grokTools(null,false),['read_file','grep','list_dir','todo_write']);assert.deepEqual(grokTools(null,false,false),['todo_write']);assert.ok(grokTools({commands:'ask'},true).includes('run_terminal_cmd'));assert.ok(!grokTools({web:'never'},true).includes('web_search'));
   const none=grokArgs(null,false,null,'p.md'),all=grokArgs({commands:'auto',web:'auto',helpers:'auto'},true,{model:'m',effort:'high'},'p.md');
-  assert.deepEqual(none,['--no-memory','--disable-web-search','--deny','Edit','--deny','Bash','agent','--no-leader','--agent-profile','p.md','stdio']);assert.deepEqual(all,['--no-memory','agent','--no-leader','--agent-profile','p.md','-m','m','--reasoning-effort','high','stdio']);
+  assert.deepEqual(none,['--no-memory','--deny','MCPTool','--disable-web-search','--deny','Edit','--deny','Bash','agent','--no-leader','--agent-profile','p.md','stdio']);assert.deepEqual(all,['--no-memory','--deny','MCPTool','agent','--no-leader','--agent-profile','p.md','-m','m','--reasoning-effort','high','stdio']);
   for(const a of [...none,...all])assert.doesNotMatch(a,/always-approve|yolo|--allow|dangerous/);
   const e=grokEnv({Grok_Config:'x',GROK_AGENT:'x',GROK_FOLDER_TRUST:'0',grok_web_fetch:'1',PATH:'p'},null);assert.deepEqual([e.Grok_Config,e.GROK_AGENT,e.grok_web_fetch,e.GROK_FOLDER_TRUST,e.GROK_WEB_FETCH,e.PATH],[undefined,undefined,undefined,'1','0','p']);
-  const kit=await grokKit(dir,null,false),hook=JSON.parse(await readFile(path.join(kit.plugin,'hooks','hooks.json'),'utf8')).hooks.PreToolUse[0];assert.equal(hook.matcher,undefined,'every tool');assert.equal(hook.hooks[0].failClosed,true);
+  const kit=await grokKit(dir,null,false),hook=JSON.parse(await readFile(path.join(kit.plugin,'hooks','hooks.json'),'utf8')).hooks.PreToolUse[0];assert.equal(hook.matcher,everyToolBut('GetDynamicTools'));
+  for(const n of ['','G','GetDynamicTool','GetDynamicTools2','xGetDynamicTools','getdynamictools','CallDynamicTool','search_tool','web_search','run_terminal_command','GitHub__get_me','GetDynamicTools\n'])assert.ok(new RegExp(hook.matcher).test(n),n);assert.ok(!new RegExp(hook.matcher).test('GetDynamicTools'));assert.equal(hook.hooks[0].failClosed,true);
   assert.equal(JSON.parse(execFileSync(hook.hooks[0].command,hook.hooks[0].args,{encoding:'utf8'})).decision,'ask');assert.match(await readFile(kit.profile,'utf8'),/tools: \[read_file, grep, list_dir, todo_write\]/);
   assert.deepEqual(hookFor('C:\\a b\\ask.json',{win:true,env:{SystemRoot:'C:\\Windows'}}).args,['/d','/c','type','C:\\a b\\ask.json']);
 }));
@@ -61,6 +62,19 @@ test('Grok asks for each step, goes on after a no, and its turns are counted onc
   assert.equal(r.usage.reduce((n,u)=>n+u.input,0),40);assert.doesNotMatch(r.log+JSON.stringify(r.seen.filter(s=>s.method==='session/prompt')),/hook 'plugin/);
   assert.equal(r.seen[0].env.GH_TOKEN,undefined);assert.deepEqual(r.seen.find(s=>s.method==='session/new').params._meta.pluginDirs,[path.join(dir,'kit','ask')]);
   const more=await live(dir,[{text:'More.'}],{resume:ID});assert.equal(more.answer,'More.');assert.deepEqual(more.seen.find(s=>s.method==='session/load').params._meta.pluginDirs,[path.join(dir,'kit','ask')]);
+}));
+test('a search for files is judged by its pattern, also when the question leaves it out',()=>temp(async dir=>{
+  const glob=(target_directory,target_file='')=>step('other','ListDir',{target_directory},'list',{asks:{kind:'read',title:'Read `'+target_file+'`',rawInput:{variant:'ReadFile',target_file},_meta:{'x.ai/tool':{name:'read_file',kind:'read'}}}}),lookup={call:{kind:'other',title:'Search tools subagent',rawInput:{query:'subagent'},_meta:{'x.ai/tool':{name:'search_tool',kind:'other'}}},quiet:1};
+  const tried=async(...plan)=>{const r=await live(dir,[...plan,{text:'Done.'}],{say:()=>({ok:false})});assert.equal(r.error,undefined);return [r.seen.filter(s=>s.step).map(s=>s.yes),r.asks.map(a=>a.what)];};
+  assert.deepEqual(await tried(glob('*.txt'),glob('**/*.{gd,tscn}'),glob('src/*.txt',path.join(dir,'src'))),[[true,true,true],[]]);
+  const out='read a file outside the project';assert.deepEqual(await tried(glob('../outside/*.txt'),glob('/etc/*'),glob('~/*')),[[false,false,false],[out,out,out]]);
+  assert.deepEqual(await tried(glob('src/../../*',path.join(dir,'src'))),[[false],[out]]);
+  assert.deepEqual(await tried(glob('a*/**/../../x'),glob('@(/etc|src)/*'),read('')),[[false,false,false],[]]);
+  assert.deepEqual(await tried(glob('**/{README,README.*,AGENTS.md,.github/**}')),[[true],[]],'Grok looks for a project’s instructions this way');
+  for(const p of ['{/etc,src}/*','{a,}/etc/*','{,x}/etc/*','.{.,x}/etc','{.,x}./etc','{a,{b,/etc}}/*'])assert.deepEqual((await tried(glob(p)))[0],[false],p);
+  for(const p of ['a*/../../x','{a..z}','?(x)/etc','[.]./x','a:b:c','{a','{'+'a,'.repeat(70)+'b}'])assert.deepEqual(globbed(p),[],p);assert.deepEqual(globbed('Foo (copy)/{a,b}.gd'),['Foo (copy)/a.gd','Foo (copy)/b.gd']);
+  assert.equal((await live(dir,[lookup,{text:'Found.'}])).answer,'Found.','the look-up needs no question');
+  assert.equal(stepsOf({kind:'other',title:'Say hi',rawInput:{},_meta:{'x.ai/tool':{name:'spawn_subagent'}}},{id:'grok'})[0][0],'Agent');
 }));
 test('a step done without a question stops Grok, also a read and a subagent’s step',()=>temp(async dir=>{
   for(const s of [run('touch x',{quiet:1}),edit('a',{quiet:1}),read('a',{quiet:1}),run('touch x',{quiet:1,child:1})])assert.match((await live(dir,[s,{text:'Done.'}])).error,/without asking first/);

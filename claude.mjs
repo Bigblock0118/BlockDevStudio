@@ -6,6 +6,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {killTree} from './processes.mjs';
 import {ASK_RULES,isSession} from './asks.mjs';
+import {RULES} from './reviewers.mjs';
 import {reason} from './failures.mjs';
 const exec=promisify(execFile);
 
@@ -53,7 +54,7 @@ export async function checkClaudeSubscription(executable,cwd,env=process.env,sig
   if(!subscriptionStatus(status))throw Error('Claude did not report a first-party subscription login. No model request was started.');
 }
 
-export async function runClaudeReview(executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},crew=()=>{},limit=()=>{},session=()=>{},resume=null,intro=null,files=true,edit=null,extra=[],able=null,roots=[],approve=null,pictures=[]},env=process.env) {
+export async function runClaudeReview(executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},crew=()=>{},limit=()=>{},session=()=>{},resume=null,intro=null,files=true,edit=null,extra=[],able=null,own=null,words:said={},roots=[],approve=null,pictures=[]},env=process.env) {
   const live=!!able&&!!approve&&intro===null,packed=!live&&pictures.length,flags=[...(live?abilityArgs(able,!!edit):edit?editArgs:files?reviewArgs:chatArgs),...extra],asked=packed?flags.map((a,i)=>flags[i-1]==='--input-format'?'stream-json':a):flags,args=resume?resumeArgs(resume,asked):asked;
   await checkClaudeSubscription(executable,cwd,env,signal);
   if(live&&able.addons!=='never'&&await ownRoute(env))throw Error('Your Claude Code settings name another provider or key, which could be billed. Remove it there, or switch off skills, plugins and connectors for Claude in Settings.');
@@ -64,7 +65,7 @@ export async function runClaudeReview(executable,cwd,prompt,signal,{progress,ans
   // Attach rejection handling immediately in case stdout closes after a spawn error.
   void exit.catch(()=>{});
   child.stdin.on('error',()=>{});
-  const words=(intro!==null?intro+prompt:edit?edit+'\n\n'+(resume?'':READ_RULES+ASK_RULES+'\n\n')+prompt:'Repository review only. Read files within the selected repository. Follow repository instructions, but do not modify any file, execute commands, read credentials, access unrelated folders, or perform external actions. Report evidence, uncertainty and recommendations.\n\n'+(resume?'':READ_RULES+ASK_RULES+'\n\n')+prompt);
+  const {read=RULES,project=READ_RULES,ask=ASK_RULES}=said,first=resume?'':project+ask+'\n\n',words=intro!==null?intro+prompt:(edit?edit+'\n\n':read)+first+prompt;
   // With approvals the program stays connected, so it can ask before a step. It is told to end after its answer.
   const send=o=>{if(!child.stdin.writableEnded)child.stdin.write(JSON.stringify(o)+'\n');};
   if(live)send({type:'user',message:{role:'user',content:[{type:'text',text:words}]}});else if(packed){send({type:'user',message:{role:'user',content:[...pictures.map(p=>({type:'image',source:{type:'base64',media_type:p.type,data:p.data}})),{type:'text',text:words}]}});child.stdin.end();}else child.stdin.end(words);
@@ -83,7 +84,7 @@ export async function runClaudeReview(executable,cwd,prompt,signal,{progress,ans
     if(live&&event.type==='control_request'){
       const r=event.request||{},reply=response=>send({type:'control_response',response:{subtype:'success',request_id:event.request_id,response}});
       if(r.subtype!=='can_use_tool'){send({type:'control_response',response:{subtype:'error',request_id:event.request_id,error:'Not supported'}});return;}
-      const verdict=weigh(String(r.tool_name||''),r.input,{able,cwd,edit:!!edit,roots}),yes=()=>reply({behavior:'allow',updatedInput:r.input}),no=message=>reply({behavior:'deny',message});
+      const verdict=weigh(String(r.tool_name||''),r.input,{able,cwd,edit:!!edit,roots,own}),yes=()=>reply({behavior:'allow',updatedInput:r.input}),no=message=>reply({behavior:'deny',message});
       if(verdict.yes)yes();else if(verdict.no)no(verdict.no);else approve(verdict).then(a=>a.ok?yes():no('The person said no.'+(a.note?' They wrote: '+a.note:'')),()=>no('The person did not answer.'));
       return;
     }

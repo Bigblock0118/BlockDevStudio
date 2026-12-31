@@ -69,11 +69,23 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 - **Connectors**: searches the public MCP registry when you press Search, and sends only your words. Anyone can list a connector there, so check the maker. A line to paste appears only when the address is plain and needs no key.
 - **Models**: downloads a model into Ollama on this computer after you confirm. Cloud models are refused.
 
-**Posting on GitHub.** An agent never gets GitHub access. It ends its answer with what it wants to post, and the app posts it with your GitHub CLI sign-in, or asks first. **Settings, Roles and permissions** has a choice for each agent and kind: never, ask me (the standard), or by itself. Kinds are its change on a branch of its own (`agents/...`), a pull request, its change merged into the shared test branch, a comment, and a new issue. Only agents that can change files have the first three. A change that touches files which run things or steer agents, holds something like a key, or is too long to check always waits for you. Mentions are switched off, and each text says which agent wrote it. Pushing to the main branch, force-pushing and deleting are not possible from here. Repairing and merging pull requests are two more choices in the same table, and are started from the **Pull requests** page.
+**Posting on GitHub.** An agent never gets GitHub access. It ends its answer with what it wants to post, and the app posts it with your GitHub CLI sign-in, or asks first. **Settings, Roles and permissions** has a choice for each agent and kind: never, ask me (the standard), or by itself. Kinds are its change on a branch of its own (`agents/...`), a pull request, its change merged into the shared test branch, a comment, and a new issue. Only agents that can change files have the first three. A change that touches files which run things or steer agents, holds something like a key, or is too long to check waits for you (Settings, Rules can lift the first of these). Mentions are switched off, and each text says which agent wrote it. Pushing to the main branch, force-pushing and deleting are not possible from here. Repairing and merging pull requests are two more choices in the same table, and are started from the **Pull requests** page.
+
+**Rules** (Settings, Rules).
+- **Your own rules** go to every agent, or to the ones and the project you pick, at the start of each new task and chat.
+- **Commands, files and websites**: never, ask every time, or without asking. Never wins over ask, and ask over without asking. An allowance covers only plain commands that begin with those words, with nothing hidden in them and no file with keys named. Never and ask catch the usual ways to write a command, but a script can hide one. Codex runs a few commands that only read without asking anyone, so a rule for those does not reach it. For Codex, an allowed command may also leave its sandbox.
+- A closed file that changed anyway, for example through a command, is put back when the agent is done. A pull request repair that touched one is not sent. A file you want to be asked about is never added or posted by itself. Aider and Codex can change such a file in their copy without a question first.
+- **Wait for me when a file can run things or steer agents** is on at first. Off, such changes are added, tested, posted and merged like others where you allowed that. Files that look like keys still wait.
+- **Files in your projects**: AGENTS.md, CLAUDE.md and similar files, and the vault's shared rules. The app refuses to save over a newer version. **Save it in Git** commits only that file.
+- **The app's own rules** can be read and rewritten. A few stay fixed because the app reads the answer by them. Changing words changes what agents are told, not what the app allows.
+
+**Every restriction of one agent** (Settings, Roles and permissions, pick the agent under Show; or All restrictions on its card). Each restriction has its own switch or choice, what you changed is marked, and what an agent's program cannot do or what stays locked is listed with the reason. Your own rules that reach the agent can be switched off for it alone. One button puts everything back to the standard. `public/limits.js` holds the rows for this list and the table. Another page can show the list with `Limits.list(box,{call,agent}).show()` and `limits.css`.
+
+**When it stops for you** (Settings, Roles and permissions) sets, per agent, what happens with commands that reach outside, install or delete, with reading files outside the project, and with connector steps. Ask me is the standard. GitHub stays closed, and steps that name a file with keys or sign-ins still ask.
 
 **What Claude may do while it works.** Settings, Roles and permissions has a choice for each kind of step: never, ask me, or by itself. Ask me is the standard, except for subagents.
-- **Commands and tests**: only in a task that may change files, in its own copy. They run as you, without a sandbox. Commands that reach outside the copy, install something or are hard to undo always ask, except deleting files inside the copy itself. That list catches the usual ones, not everything. With **By itself**, commands that only look around do not ask either, also several in a row, and also when Codex wants to run them outside its sandbox.
-- **The web**, **subagents**, and **your skills, plugins and connectors**. With the last one on, your own Claude Code setup loads, including its hooks. A project's own Claude Code settings never load. Each connector step asks at least once in a task.
+- **Commands and tests**: only in a task that may change files, in its own copy. They run as you, without a sandbox. Commands that reach outside the copy, install something or are hard to undo ask, except deleting files inside the copy itself, unless you choose otherwise under **When it stops for you**. That list catches the usual ones, not everything. With **By itself**, commands that only look around do not ask either, also several in a row, and also when Codex wants to run them outside its sandbox.
+- **The web**, **subagents**, and **your skills, plugins and connectors**. With the last one on, your own Claude Code setup loads, including its hooks. A project's own Claude Code settings never load. Each connector step asks at least once in a task, unless you choose otherwise.
 - A waiting step shows on the home page and in the building. Stopping the task counts as no. Permission rules you saved in Claude Code do not skip this.
 - Commands cannot use your GitHub sign-in, and GitHub connectors can only read. Posting goes through the choices above.
 - A task does not start with add-ons on if your Claude Code settings name a key or another provider.
@@ -83,13 +95,14 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 - **Copilot** can use your skills, and the connectors you added yourself. Its built-in GitHub and computer control ones stay off, and so do the ones a project brings along.
 - **Gemini** asks before each connector step. That part follows its documentation and has not run with the real program.
 - **Local models** get your skills only. The app hands them the instructions; they have no plugins or connectors.
+- **Local models in Ollama have subagents through this app.** A model can send up to eight helpers per task. A helper is the same model with a fresh memory. It only reads, sends no helpers of its own, and follows the same rules. Helpers take turns, because they share one graphics card. Goose, OpenCode, Qwen Code and Aider get none, because the app cannot hold theirs to your limits.
 - Plain chats use no add-ons.
 
 For the rest:
 - **Codex** keeps its own sandbox: commands can write only in its copy and have no internet. *By itself* is its standard for commands, and it asks you before one leaves the sandbox. With *Ask me* it asks before every command that does more than look. It cannot ask before each web search, so its web access starts as *Never*, and *Ask at the start* asks once per task.
 - **Copilot** asks before each command and each web page. Commands run as you, without a sandbox. It opens pages but has no search. Its subagents are asked about once, at the start.
 - **Gemini** works this way only in a task that may change files, with its own sandbox on. A task that only reads stays as it was, without commands, web or subagents. This has not been run with the real program yet.
-- **Grok** asks before each command. Commands run as you, without a sandbox. It cannot ask before each web search, so its web access starts as *Never*, and *Ask at the start* asks once per task. This has not been run with a real account or on Windows yet.
+- **Grok** asks before each command. Commands run as you, without a sandbox. It cannot ask before each web search, so its web access starts as *Never*, and *Ask at the start* asks once per task.
 - If steps are already allowed for good in the agent's own program, they would run without asking here. The app shows them to you before a task that changes files starts. Codex's rules also count in its read-only tasks, where they are not shown.
 - Copilot and Gemini do not change files in a project that brings its own hooks for them, because a hook can answer in your place.
 - Copilot needs its own sign-in (`copilot login`). A sign-in that comes only from the GitHub CLI does not count, since agents get no access to that.
@@ -103,6 +116,7 @@ Cursor's command line agent is now part of Grok Build. Sign in with either accou
 - By itself, Grok reads files and runs simple commands without asking. The app gives it a small hook, kept in its data folder, that makes it ask before every step. The app then allows the step, refuses it, or shows it to you. If a step was done without a question, Grok is stopped and the task fails.
 - A task that only reads gets a temporary copy of your last saved version. A task that changes files gets its own copy, like the other agents. A check of another agent's change, and a chat about a project, look at the files where they are.
 - A step that needs your yes is refused in a chat, because chats have no place to ask.
+- Connectors of your Grok account, such as GitHub, stay shut in the app.
 - It does not work in a project that has its own hooks in `.grok/hooks`.
 - Pictures and videos made with Grok in Studio follow the same limit and stop point.
 - It uses Grok's own models only. Models of other companies can be billed on top of the plan, so they are refused.
@@ -218,14 +232,17 @@ Suggestions are cards. The app checks each one against that role's fixed list, d
 
 ## Team page
 
-An employment chart, a supervisor, and a switch that lets work start by itself (http://127.0.0.1:4317/team). The Guide has the steps.
+The team and its levels, a supervisor, repeating tasks, and a switch that lets work start by itself (http://127.0.0.1:4317/team). The Guide has the steps.
 
-- **Who does what**: each position has an agent or model, someone it reports to, the kinds of work it is for, and its projects. **Suggest a chart** fills in a first version from the agents you have.
-- **Supervisor**: tell it what should get done. It splits the goal into jobs, picks who does each, and sets the order and time. It also advises who should do what for which project, with quality first and free local models where they are good enough. You start a plan or change the chart with a click.
-- **Work starts by itself** is off until you switch it on. Then posted tasks and started plans begin when their agent is free, and an agent with a question asks a colleague before it asks you. Permissions, stop points and usage limits still apply, and changes to a project still wait for you.
-- **Local models on this PC**: work that starts by itself can wait until you are away, for set hours, or for a game to stop using the graphics card. A local model you start yourself runs at once.
+- **Who does what**: each position has a title, an agent or model, an effort, someone it reports to, the kinds of work it is for, and optionally projects and working hours. **Suggest a team** fills in a first version from the agents you have. Drag a card onto another to change who it reports to, or use the form.
+- **Good at and weak at** start from what makers and published tests say, and from how each agent works here. You can rewrite them. Results of the last 30 days stand beside them, per project.
+- **The supervisor** splits a goal into jobs, picks who does each, and sets the order, the time, and a model and effort for one job. It can also give every agent that is ready a role, and add repeating tasks. It cannot remove a position, replace its own agent or change what an agent may do. While it is out of usage, its stand-in supervises.
+- **Work starts by itself** is off until you switch it on. Then posted tasks, plans and repeating tasks begin when their agent is free, and the supervisor's steps need no click. Its changes to the team are listed with **Undo**. An agent with a question asks its lead first, then the next one up, and a lead passes on what only you can decide. Permissions, stop points and usage limits still apply, and changes to a project still wait for you.
+- **Repeating tasks** run only while work starts by itself. A missed run is caught up within twelve hours, and one is skipped while the last is still open.
+- **See what it may do**, on each card, opens every restriction of that agent with its switches. They belong to the agent, not to the position.
+- **More settings**: work that starts by itself with a local model can wait until you are away, for set hours, or for a game to stop using the graphics card. A local model you start yourself runs at once.
 
-Limits: plans do not repeat on a schedule yet. Only NVIDIA cards are read, and only programs that take over a third of the card's memory are noticed. This was tested with stand-in programs, not with real models or on Windows.
+Limits: only NVIDIA cards are read, and only programs that take over a third of the card's memory are noticed. Working hours count only for work that starts by itself. This was tested with stand-in programs, not with real models or on Windows.
 
 ## Vaults page
 
@@ -243,7 +260,7 @@ Lists the open pull requests of a project (the 30 oldest) with their state: read
 - **Merge.** The agent first looks the pull request over in a copy it only reads. Only a clear "looks good" leads to a merge, and only of exactly the version it looked at. Every check must have passed and GitHub must allow it. The app never goes around a branch rule, also when your sign-in could.
 - **Never, Ask me, By itself.** Both have this choice per agent in **Settings, Roles and permissions**, with **Ask me** as the standard.
 - **Let it start by itself.** Off at first, per project. While the app is open it looks every five minutes. Each version is looked over once and repaired at most twice in a row. After that it is your turn.
-- **Always yours.** Pull requests that raise the version number (which can publish a release, as it does for this repository), change files that can run things or steer agents, change too many files to check, or had no checks wait for your press. You can allow the version ones per project. Agents leave alone what comes from a fork, a shared test build, a draft, and anything marked "do not merge" or "on hold".
+- **Always yours.** Pull requests that raise the version number (which can publish a release, as it does for this repository), change files that can run things or steer agents, change too many files to check, or had no checks wait for your press. You can allow the version ones per project, and the files that run things in Settings, Rules. Agents leave alone what comes from a fork, a shared test build, a draft, and anything marked "do not merge" or "on hold".
 
 ## Test builds page
 Watches a shared test branch (`playtest` unless changed) of a project hosted on GitHub. It lists each tested version, its updates and who added them, its check results and its download. Reading uses the official GitHub CLI (`gh`) with its own sign-in.

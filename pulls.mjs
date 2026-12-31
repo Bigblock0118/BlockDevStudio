@@ -2,7 +2,7 @@
 // The agent never reaches GitHub. It works in a copy or reads one, and this app pushes or merges as far as you chose.
 // Nothing here force-pushes, deletes, or gets around a rule that GitHub has for the main branch.
 import {goodBranch,PR_PREFIX} from './builds.mjs';
-import {acts,openCopy} from './changes.mjs';
+import {acts,keyFile,openCopy} from './changes.mjs';
 import {VERDICT_RULES} from './flow.mjs';
 
 const fail=(message,status=409)=>Object.assign(Error(message),{status});
@@ -44,10 +44,10 @@ export async function readPulls(api,repo,{main='',test,seen}={}){
   return {repo,main,list,more:Math.max(0,all.length-MANY),at:Date.now()};
 }
 // Why a merge waits for the person even when the agent may merge by itself.
-export function holdOf(p,{release=false}={}){
+export function holdOf(p,{release=false,special=true}={}){
   if(p.fork)return 'It comes from someone else’s copy of the repository.';
   if(p.release&&!release)return 'It raises the version from '+(p.release.from||'none')+' to '+p.release.to+', which can publish a release.';
-  if(p.more)return 'It changes too many files to check.';if(p.risky.length)return 'It changes files that can run things or steer agents: '+p.risky.slice(0,4).join(', ')+(p.risky.length>4?' and '+(p.risky.length-4)+' more':'')+'.';
+  if(p.more)return 'It changes too many files to check.';const risky=special?p.risky:p.risky.filter(keyFile);if(risky.length)return 'It changes files that can run things or steer agents: '+risky.slice(0,4).join(', ')+(risky.length>4?' and '+(risky.length-4)+' more':'')+'.';
   return p.state==='unchecked'?'No checks ran on it.':'';
 }
 // What to do with one pull request. "seen" is what was already done for it.

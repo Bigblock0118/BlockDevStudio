@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {LEVELS,needsFiles,POSTS} from './posting.mjs';
+import {LIMITS,limitLevels} from './guardrails.mjs';
 import {ASKED_FIRST,canDo,firstLevel,levelsOf} from './abilities.mjs';
 
 const bad=message=>{throw Object.assign(Error(message),{status:400});};
@@ -37,7 +38,7 @@ export async function codexModels({home=os.homedir(),env=process.env}={}){
 }
 // What can be chosen for each agent right now.
 export async function choices(read=codexModels,here=async()=>[]){
-  const [codex,mine]=await Promise.all([read(),here()]);return Object.fromEntries(Object.entries(KINDS).map(([id,k])=>[id,{models:id==='codex'?codex:k.here?mine:k.models||[],efforts:k.efforts||[],typed:!!k.typed||id==='codex'&&!codex.length,effortNeedsModel:!!k.effortNeedsModel,reach:!!k.reach,stop:!!k.stop,posts:Object.keys(POSTS).filter(p=>canPost(id,p)),able:canDo(id),first:Object.fromEntries(canDo(id).map(w=>[w,firstLevel(id,w)])),levels:Object.fromEntries(canDo(id).map(w=>[w,levelsOf(id,w)])),start:Object.keys(ASKED_FIRST[id]||{}),can:Object.keys(PERMISSIONS).filter(p=>PERMISSIONS[p].includes(id))}]));
+  const [codex,mine]=await Promise.all([read(),here()]);return Object.fromEntries(Object.entries(KINDS).map(([id,k])=>[id,{models:id==='codex'?codex:k.here?mine:k.models||[],efforts:k.efforts||[],typed:!!k.typed||id==='codex'&&!codex.length,effortNeedsModel:!!k.effortNeedsModel,reach:!!k.reach,stop:!!k.stop,posts:Object.keys(POSTS).filter(p=>canPost(id,p)),able:canDo(id),first:Object.fromEntries(canDo(id).map(w=>[w,firstLevel(id,w)])),levels:Object.fromEntries(canDo(id).map(w=>[w,levelsOf(id,w)])),limits:Object.fromEntries(Object.keys(LIMITS).filter(w=>limitLevels(id,w).length).map(w=>[w,limitLevels(id,w)])),start:Object.keys(ASKED_FIRST[id]||{}),can:Object.keys(PERMISSIONS).filter(p=>PERMISSIONS[p].includes(id))}]));
 }
 const effortsFor=(k,model)=>k.effortNeedsModel&&!model?[]:k.models.find(m=>m.id===model)?.efforts||k.efforts;
 // Checks a model and an effort against what this agent offers. Empty means its own standard.
@@ -50,13 +51,16 @@ export function pickUse(k,{model,effort}){
 export function setControl(all,id,change,offered){
   const k=Object.hasOwn(offered,id)?offered[id]:null;if(!k||!change||typeof change!=='object')bad('That agent has no settings here.');
   const was=all?.[id]||{},next={...was};
-  for(const key of Object.keys(change))if(!['off','model','effort','stopAt','allow','project','post','able','reach'].includes(key))bad('Unknown setting');
+  for(const key of Object.keys(change))if(!['off','model','effort','stopAt','allow','project','post','able','limit','reach','standard'].includes(key))bad('Unknown setting');
+  // Back to how the agent came. What the person picked for its model, effort and stop point is no restriction, so it stays.
+  if(change.standard!==undefined){if(change.standard!==true||Object.keys(change).length>1)bad('Unknown choice');for(const key of ['deny','keepOut','posts','able','limits','reach'])delete next[key];}
   if(change.off!==undefined){if(typeof change.off!=='boolean')bad('Choose on or off.');if(change.off)next.off=true;else delete next.off;}
   const toggle=(key,name,on)=>{if(typeof on!=='boolean')bad('Choose on or off.');const list=(next[key]||[]).filter(x=>x!==name);if(!on)list.push(name);if(list.length)next[key]=list;else delete next[key];};
   if(change.allow!==undefined){const {what,on}=change.allow||{};if(!Object.hasOwn(PERMISSIONS,what)||!PERMISSIONS[what].includes(id))bad('That agent cannot be given this.');toggle('deny',what,on);}
   if(change.project!==undefined){const {id:project,on}=change.project||{};if(typeof project!=='string'||!/^[\w-]{1,60}$/.test(project))bad('Unknown project');toggle('keepOut',project,on);}
   if(change.post!==undefined){const {what,level}=change.post||{};if(!Object.hasOwn(POSTS,what)||!LEVELS.includes(level)||!canPost(id,what))bad('That agent cannot be given this.');const posts={...was.posts,[what]:level};if(level==='ask')delete posts[what];if(Object.keys(posts).length)next.posts=posts;else delete next.posts;}
   if(change.able!==undefined){const {what,level}=change.able||{};if(!levelsOf(id,what).includes(level))bad('That agent cannot be given this.');const able={...was.able,[what]:level};if(level===firstLevel(id,what))delete able[what];if(Object.keys(able).length)next.able=able;else delete next.able;}
+  if(change.limit!==undefined){const {what,level}=change.limit||{};if(!limitLevels(id,what).includes(level))bad('That agent cannot be given this.');const limits={...was.limits,[what]:level};if(level==='ask')delete limits[what];if(Object.keys(limits).length)next.limits=limits;else delete next.limits;}
   if(change.reach!==undefined){if(!k.reach||!['project','pc'].includes(change.reach))bad('That agent cannot be given this.');if(change.reach==='pc')next.reach='pc';else delete next.reach;}
   if(change.stopAt!==undefined){if(!change.stopAt)delete next.stopAt;else if(k.stop&&STOPS.includes(change.stopAt))next.stopAt=change.stopAt;else bad('Unknown choice');}
   if(change.model!==undefined||change.effort!==undefined){

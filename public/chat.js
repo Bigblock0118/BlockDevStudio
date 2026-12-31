@@ -20,8 +20,8 @@ const drafts=new Map(),trays=new Map();
 // One suggested step. act(choice) runs after a press on one of its buttons.
 function cardBox(k,{act:run,preview=null,resized=()=>{}}){
   const b=el('div','c-card '+k.status),row=el('div','c-do');b.append(el('b','',k.label));if(k.design&&preview)b.append(preview(k));if(k.detail)b.append(el('p','',k.detail));if(k.why&&k.status==='open')b.append(el('p','','It did not go out by itself: '+k.why));
-  if(k.more){const d=el('details');d.append(el('summary','',['new_task','plan'].includes(k.do)?'Read the instructions':k.do==='answer_task'?'Read the answer':'See the list'),el('pre','',k.more));d.ontoggle=resized;b.append(d);}
-  const act=choice=>button(({do:({plan:'Start this plan',set_position:'Change the chart',new_task:'Start it',answer_task:'Send it',stop_task:'Stop it',clear_tasks:'Put away',move_files:'Move them',bin_files:'Put in the bin',add_style:'Keep it',add_sky:'Keep it'})[k.do]||'Do it',skip:'No thanks',undo:'Undo'})[choice],async e=>{for(const x of row.children)x.disabled=true;await run(choice);},choice==='do'?'go':'quiet');
+  if(k.more){const d=el('details');d.append(el('summary','',['new_task','plan','repeat'].includes(k.do)?'Read the instructions':k.do==='answer_task'?'Read the answer':'See the list'),el('pre','',k.more));d.ontoggle=resized;b.append(d);}
+  const act=choice=>button(({do:({plan:'Start this plan',set_position:'Change the team',set_team:'Change the team',repeat:'Repeat this',stop_repeat:'Stop it',new_task:'Start it',answer_task:'Send it',stop_task:'Stop it',clear_tasks:'Put away',move_files:'Move them',bin_files:'Put in the bin',add_style:'Keep it',add_sky:'Keep it'})[k.do]||'Do it',skip:'No thanks',undo:'Undo'})[choice],async e=>{for(const x of row.children)x.disabled=true;await run(choice);},choice==='do'?'go':'quiet');
   if(k.status==='open')row.append(act('do'),act('skip'));else{row.append(el('span','',k.status==='skipped'?'Skipped':k.status==='busy'?'Working on it':k.result||'Done'));if(k.status==='done'&&k.undo)row.append(act('undo'));}
   b.append(row);return b;
 }

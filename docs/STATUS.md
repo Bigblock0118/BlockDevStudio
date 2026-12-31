@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, `README.md` is the short introduction, and `docs/PAGES.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: December 30, 2026, for version 0.10.1._
+_Last updated: December 31, 2026, for version 0.13.0._
 
 ## What it is
 
@@ -17,7 +17,7 @@ Desktop Android pairing is off by default. [Pairing design and setup](Phone%20pa
 | Home | Run up to 12 tasks and chats at once (3 by default). Give an agent a task, have its change checked, fixed and tested by itself, answer its questions, look through its changes, see usage left |
 | Board | Cards for you, your team and your agents, who is online, and a warning when work overlaps. Shared through the studio vault |
 | Building | A place to give an agent a task, and everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Every other page opens on top of it in tabs, from its room or from the shelf of tools above the building, which also opens programs on this computer. The Research room has a screen each for Steam, YouTube and TikTok. Includes Claude Code, Codex, Copilot, Gemini, Grok Build and Cursor running outside the app |
-| Team | An employment chart of the agents: who reports to whom, what work and which projects each is for. A supervisor splits goals into jobs, hands them out, sets the order and time, follows up, and advises who should do what with the least paid usage. A switch lets posted tasks and plans start by themselves, and agents ask each other. Rules say when local models may use this PC |
+| Team | Who does what, in levels: each agent has a title, someone it reports to, its work, model, effort, working hours, and what it is good and weak at. A supervisor splits goals into jobs, hands them out, follows up, and can give every agent a role. Tasks can repeat on a schedule. A switch lets posted tasks and plans start by themselves, and agents ask their lead before the person. Each card opens every restriction of its agent. Rules say when local models may use this PC |
 | Chat | One window for every agent: agents, their projects and conversations on the left, the conversation in the center, threads and files on the right. Give work, go on with finished work, allow steps, answer questions and look through changes there. Also plain chats, plus a secretary that passes your prompts and answers on to agents, and a janitor |
 | Run and test | Play a Godot project from this computer, run its own tests or some of them, export it, and hand an error to an agent |
 | Test builds | Builds from the shared `playtest` branch: checks, a playtest report per person, save to a synced folder, take an update out or go back to an earlier build, one pull request when a build works |
@@ -29,7 +29,7 @@ Desktop Android pairing is off by default. [Pairing design and setup](Phone%20pa
 | Toolbox, Get more | Places to find add-ons, agents, models and game tools |
 | Research | Games on Steam, channels and videos on YouTube, and videos and accounts on TikTok, with notes per project. It only reads public pages |
 | Search (Ctrl+K, every page) | Tasks, chats, notes by their words, and files by name, in every project and vault |
-| Settings | Projects, notifications, agents, roles, permissions, looks, labels, updates |
+| Settings | Projects, notifications, agents, roles, permissions (a table of all agents, and a list with every restriction of one agent at `#limits-<agent>`), looks, labels, updates. Rules: everything agents are told, to read and edit, and limits for single commands, files and websites |
 
 Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which includes Cursor's agent), local Ollama models, and four free agents that use those models: Goose, OpenCode, Qwen Code and Aider. All may change files, each in a separate copy that a person looks through first. Local models with tool support can instead be given every file on the PC, a switch in Settings, Agents, that is off at first. They then change real files at once, and the task can put those back. Models can also run in Ollama on another computer of yours, added in Settings, Agents. Files and commands stay on this PC. The four free agents use only the models on this PC.
 
@@ -41,7 +41,9 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Every project linked to GitHub gets a `playtest` branch.
 - Playtest reports are one file per person per build in the studio vault, so synced computers never write the same file. `state.me` (`id`, `name`) says who uses this computer.
 - Going back never rewrites the test branch: it adds a version on top, and keeps what came from `main`.
-- Work starts by itself only after the person switches it on once, on the Team page. It then follows the same permissions, stop points and limits as a click. Changes to the chart still wait for a person, and so do changes to a project unless the person switched on adding approved ones.
+- Work starts by itself only after the person switches it on once, on the Team page. It then follows the same permissions, stop points and limits as a click. The supervisor may then also change the team (titles, levels, model, effort, hours) and add repeating tasks; each change of the team is kept with an undo. It can never change what an agent may do, who the supervisor is, or remove a position. Changes to a project wait for a person unless the person switched on adding approved ones.
+- A question from work that started by itself goes to the agent's lead, then up, and then to the person. A lead's answer is information, not permission. Tasks the person started ask the person.
+- What agents are good and weak at is a starting text in `team.mjs`, from makers, published tests and small trials. It is not a measurement by this app; the results of the last 30 days are.
 - The supervisor puts quality first, then saves paid usage by giving short, clear work to free local models.
 - Local models that start by themselves follow the person's rules for this PC. One the person starts runs at once.
 - Only board cards that nobody else wrote on reach the supervisor by themselves, because text from others could steer an agent.
@@ -64,6 +66,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Nothing pays for usage by itself. Paid routes and credits need a person's yes each time.
 - Steam is for research. Research reads public pages without keys, and posting on YouTube and TikTok stays on their own sites. TikTok lets apps for a team's own use post only as private, and Steam sales and wishlists need a key with financial rights.
 
+- Block decides every agent limit: what used to stop for a person always (commands that reach outside, files outside the project, connector steps, files that run things or steer agents) is a setting now, with asking as the standard. GitHub sign-ins, keys and paid routes stay closed.
+
 ## How a change gets out
 
 1. Work on a branch, run `npm test`, and look at the pages in light and dark, wide and narrow.
@@ -74,8 +78,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 - The Android app. It was written without an Android SDK at hand, so compiling, lint, its unit tests, Android Keystore and every screen are unproven until the **Android debug APK** workflow and a real phone have run it.
 - Live Windows pairing dialogs, encrypted storage, network changes and Android camera scanning. Tests use stand-ins for Windows, decode the pairing QR payload and exercise loopback TLS, rejected peers, network interruptions and session expiry. `test/phone-walk.test.mjs` pairs, starts a job and approves a change through the real listener, server and Git, with a stand-in agent.
-
 - Local test versions with the live desktop UI, queued agents and Godot playback. Git operations have been tested in temporary repositories.
+- Rules and stop points with real agents and on Windows. Only stand-ins were used. For Codex, a rule that stops commands switches it to asking before each command.
 - **Add approved changes automatically** with the real Claude and Codex, and with a real Godot project. Only stand-ins were used. Godot's start check sees only scripts that the game loads, so a broken script that nothing uses yet passes.
 - The Chat page with real agents, above all going on with a finished task in the same session, and on Windows. Only a stand-in for Claude was used.
 - The one chat with the real Claude, above all writing on in a finished thread. Local models and Goose were tried there on Windows, and so were the secretary passing work on, moving rooms and the task box.
@@ -88,10 +92,10 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Saving a build with the button on the page, and syncing it to a second computer.
 - Gemini changing files and running commands. Its program could not be installed where this was built, so that part follows its documentation and is tested with a stand-in only.
 - Copilot and Codex asking for a yes, with a real account or on Windows. The real programs were tried on Linux with a stand-in model.
-- Grok Build with a real account or on Windows, above all signed in through Cursor. It may then run through its background service, which this app has not met yet: whether that takes the hook, its step names, a refused step, web search and `grok usage --json`. The real program was tried on Linux with a stand-in model, but in the older version 1.0.122. The PC has the newer 2.0, which could not be installed there.
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
 - File reviews with real art in a real Godot project, and reviews synced between two computers. If two people review the same file at once, the sync tool keeps both notes and the app reads only the first.
 - **Fix this error** on the Run and test page with a real agent. Play, tests, a found error and an export work with Godot 4.8 on Windows.
+- The supervisor setting up a whole team, repeating tasks, working hours and helpers of a local model, with real models and on Windows. They were tested with stand-ins.
 - Pausing a local model when a person really comes back to the PC; it was tried on Windows with a pretend idle time. The supervisor, its plans and the rules for local models were tried there with qwen3.5:9b.
 - The board between two real computers through Syncthing, and its pull request check on the real GitHub. Two copies sharing one folder on one computer work.
 - Pixelorama, AudioMass and BeepBox inside the window, installs through winget, and the real Windows file window for choosing a program. Blockbench and jsfxr open on Windows, and a jsfxr sound was saved into the library.
@@ -100,8 +104,9 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Seeing and pressing a real notification on Windows. They were switched off for the whole PC where this was tried. The app now says so after **Send a test**.
 - Handing a change on between the real Claude and Codex. Only stand-ins were used so far.
 - Gemini, Grok Build and Cursor in their own windows, with real sessions on Windows. Their file names and fields were checked against a real PC (agy 1.6.6, grok 2.0.25), the page itself only with made-up sessions.
-- Tasks with Grok Build 2 on a real account. The adapter follows its documentation and was tried with version 1.0.122 against a pretend service. It refuses to start when that version does not take the way this app asks first.
-- Making images with Codex and images or video with Grok on a real account. The real programs (Codex 0.180.0, Grok Build 1.0.122) were run on Linux against a pretend service. Grok Build 2, which may keep files elsewhere and name its tools differently, was tried only with a stand-in.
+- Tasks with Grok Build 2: reading, a follow-up, an edit, a refused command, the web settings and `grok usage --json` were tried on Block's PC with 2.0.25 on December 30, 2026. Not tried there: other models, helpers that a person allowed, pictures handed to a task, and repairing or checking a pull request.
+- Making images with Codex on a real account. The real program (0.180.0) was run on Linux against a pretend service.
+- Grok in Studio: a 10 second video, a video from your own picture, and the shape Tall. Pictures, two at once, stopping, and a 6 second video were made on Block's PC with 2.0.25 on December 30, 2026.
 - Goose, OpenCode, Qwen Code and Aider: web pages, added files and shared notes with a real model. Reading, changing files, a yes and a no to a command, answering a question and stopping were tried on Windows with qwen3.5:9b.
 - A real ComfyUI. Only a stand-in was used.
 - Playing a TikTok video on the Research page. On a real PC the player only showed TikTok’s own cover, as it does on TikTok’s site there. Steam and YouTube work with the real sites, except that finding a channel by its @ address was added after that.
@@ -127,12 +132,13 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Traps
 
+- `weigh` in `abilities.mjs` applies the person's rules only when it gets `own`. A new way to run an agent must pass `own: guardOf(task)`, or those rules are silently left out.
 - On the Chat page a finished task goes on through `/api/tasks/:id/say`, which uses the same start as a click. `follow` in `server.mjs` puts everything back when that start is refused. What is shown, and in which order, is decided in `public/stream.js`, which has no page code and is tested by itself.
 - Codex loads its skills, plugins and connectors in every task unless it is told not to, also in read-only ones. `codexAbilityArgs` switches them off one by one, because turning off plugins leaves the skills on.
 - Copilot names a connector only in the first message about a step. Its own settings can hold a connector the project brought along, so `acp.mjs` lists the allowed ones by name.
 - A website tool is a native view above the page, so nothing on the page can cover it. The Tools page hides it while a dialog is open, and `desktop/tools.mjs` shows it only while the window is at `/tools`. It cannot open inside a frame or a panel.
 - A website tool saves through a normal download because direct file access is switched off for it (`FileSystemAccessLocal`). With it on, files would skip the library.
-- Grok Build refuses a tool in a run without a person unless `--allow` names it, and the name there is the tool's own (`image_gen`, not `GenerateImage`). Its results carry a watermark that may not be removed.
+- Grok Build 2 makes no picture or video in a run without a person, and no `--allow` rule names those tools. So `media.mjs` talks to it through `agent stdio` too. The hook must leave out `GenerateImage` and `GenerateVideo`, because they fail when a hook asks, and `--deny Edit` forbids them as well. Grok then asks by itself before a picture, with only a title, so the app finds the step by its id. Before a video it does not ask at all, so `GenerateVideo` may be left out only where a person asked for a video. Results carry a watermark that may not be removed.
 - Codex offers its picture tool only with a ChatGPT sign-in, never with a key, and goes on with bought credits when the plan is used up. `media.mjs` checks both before it starts.
 - A notification goes through `tell()` in `server.mjs` with a kind from `notices.mjs`. The page it opens must listen for `hashchange`, or a press does nothing when that page is already open.
 - `harmless.mjs` finds commands that never need a question: chains that only look, and deletes of link-free things inside the agent’s own copy. It lets through only what Bash and PowerShell read the same way, so anything odd still asks. It never applies to `cmd`, to a connection to the internet, or to Git started in a folder below the copy, where another repository’s settings could name a program.
@@ -141,7 +147,9 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Claude Code runs a step without asking when a saved rule allows it. `abilities.mjs` adds its own ask rules on top and never loads a project's settings, because those can hold hooks.
 - Copilot runs a step without asking when a hook in the project's `.github/hooks` or an approval saved in `~/.copilot/permissions-config.json` allows it, and an approval for a repository also counts in its worktrees. Its setting `disableAllHooks` did not stop hooks (version 1.0.129). `saved.mjs` looks for both, and `acp.mjs` stops Copilot when a command ran without a question.
 - Copilot ends its turn when a step is refused. `acp.mjs` tells it why and lets it go on.
-- Grok Build reads anywhere and runs simple commands without asking. `grok.mjs` gives it a hook that answers "ask" to every step, sent as `_meta.pluginDirs`, so a version that cannot take it refuses to start. A plugin folder that does not exist is ignored without a word, so `acp.mjs` also stops Grok when a step was done without a question. Models of other companies can be billed on top of the plan, so only Grok's own are used. Its `--tools` flag does nothing in this mode. It reads `~` in a path as the home folder.
+- Grok Build reads anywhere and runs simple commands without asking. `grok.mjs` gives it a hook that answers "ask" to every step but one, sent as `_meta.pluginDirs`, so a version that cannot take it refuses to start. A plugin folder that does not exist is ignored without a word, so `acp.mjs` also stops Grok when a step was done without a question. Models of other companies can be billed on top of the plan, so only Grok's own are used. Its `--tools` flag does nothing in this mode. It reads `~` in a path as the home folder.
+- Grok Build 2 runs `agent stdio` through a background service. That service ignores the app's agent profile, also as `_meta.agentProfile`, so Grok always has all its own tools. What limits it are the hook, the `--deny` rules and the app's answers. The hook leaves out only `GetDynamicTools` (shown in messages as `search_tool`), because web search must be looked up there first and the look-up fails when a hook asks. The connectors of the Grok account, GitHub among them, come along whatever the settings say. `--deny MCPTool` keeps them shut.
+- When Grok Build 2 searches for files, its question names only the folder, or nothing. The pattern stands in the step sent just before, and `acp.mjs` judges both. After a web search Grok may try to read its own saved result outside the project. That is refused, and the answer still comes. Its search on X is always refused.
 - A saved allow rule in `~/.codex/rules` lets a Codex command leave the sandbox without asking. The app-server has no switch for that.
 - A folder Codex is told not to trust loses its `.codex` rules, and its `AGENTS.md` too, so the task tells Codex to read that file.
 - Page scripts and styles must be separate files: the content policy blocks inline ones.

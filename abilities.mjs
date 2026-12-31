@@ -1,4 +1,5 @@
 import path from 'node:path';
+import {holdsSecrets,limit,namesSecrets,pathIn,ruled} from './guardrails.mjs';
 import {GIT_ACTS,harmless} from './harmless.mjs';
 
 // What an agent may do beyond reading and changing files in its copy. While it works, its program
@@ -8,7 +9,7 @@ export const LEVELS=Object.freeze(['never','ask','auto']);
 // Codex keeps its commands in a sandbox, so they run by themselves there and it asks to leave it. It reads through commands too, so they are never all off.
 // It cannot ask before each search either, so its web access starts switched off. The same goes for Grok.
 const FIRST={commands:'ask',web:'ask',helpers:'auto',addons:'ask'},FIRST_OF={codex:{commands:'auto',web:'never'},grok:{web:'never'}},LEVELS_OF={codex:{commands:['ask','auto']}};
-const HAVE=Object.freeze({claude:Object.keys(ABILITIES),codex:Object.keys(ABILITIES),gemini:Object.keys(ABILITIES),copilot:Object.keys(ABILITIES),grok:['commands','web','helpers'],ollama:['commands','addons'],goose:['commands'],opencode:['commands','web'],qwen:['commands','web'],aider:[]});
+const HAVE=Object.freeze({claude:Object.keys(ABILITIES),codex:Object.keys(ABILITIES),gemini:Object.keys(ABILITIES),copilot:Object.keys(ABILITIES),grok:['commands','web','helpers'],ollama:['commands','helpers','addons'],goose:['commands'],opencode:['commands','web'],qwen:['commands','web'],aider:[]});
 export const canDo=id=>HAVE[id]||[];
 export const firstLevel=(id,what)=>FIRST_OF[id]?.[what]||FIRST[what];
 export const levelsOf=(id,what)=>canDo(id).includes(what)?LEVELS_OF[id]?.[what]||LEVELS:[];
@@ -28,9 +29,13 @@ export function abilityArgs(able,edit){
   // A project's own settings never load: they can hold hooks, and an agent can write them.
   return [...(addons?[]:['--safe-mode']),'--print','--input-format','stream-json','--output-format','stream-json','--verbose','--permission-mode','manual','--permission-prompt-tool','stdio','--settings',ASK_ALL,'--setting-sources','user','--tools',toolsFor(able,edit).join(','),...(addons?[]:['--disallowedTools','mcp__*','--strict-mcp-config']),'--no-chrome'];
 }
-export function abilityRules(able,edit,id='claude'){
-  const say={commands:id==='codex'?'You may run commands in the current folder, for example to run its tests. They run in a sandbox without the internet. If one cannot work there, ask to run it outside, and the person decides. That can take hours, so do it only when the work needs it. Looking around and deleting inside the current folder do not wait when written plainly, such as Remove-Item -LiteralPath .\\cache -Recurse -Force, without variables, loops or wildcards. Do not commit, push or change Git settings, and do not work in other folders.':id!=='claude'?'You may run commands in the current folder, for example to run its tests. Use your reading and searching tools to look at files, not commands: each command may wait for the person. Do not commit, push or change Git settings, and do not work in other folders.':'You may run commands in the current folder, for example to run its tests. Use Read, Glob and Grep to look at files, not commands: each command may wait for the person. Do not commit, push or change Git settings, and do not work in other folders.',web:'You may look things up on the web. Do not send any of the project’s contents there.',helpers:'You may use subagents when parts of the work are independent.',addons:id==='ollama'?'You may use the skills listed under use_skill, when the task needs them.':'You may use the skills and connectors that are installed, when the task needs them.'};
-  const list=Object.keys(ABILITIES).filter(w=>on(able,w));return list.length?'On top of the rules above, this is allowed:\n'+list.map(w=>'- '+say[w]).join('\n')+'\nSome steps wait for the person’s yes. If they say no, find another way or explain what is missing. Do not try the same step in another form.':'';
+const NO_GIT=' Do not commit, push or change Git settings, and do not work in other folders.',RUN='You may run commands in the current folder, for example to run its tests.';
+// What an agent is told about each thing it may do. The person can rewrite these. Until then some agents get wording that fits how they work.
+export const ABILITY_WORDS=Object.freeze({commands:RUN+' Use your reading and searching tools to look at files, not commands: each command may wait for the person.'+NO_GIT,web:'You may look things up on the web. Do not send any of the project’s contents there.',helpers:'You may use subagents. Do so when parts of the work are independent, or when many files must be read, so that you keep room for the main work. Do small things yourself, because each subagent uses more. Check what they report before you rely on it.',addons:'You may use the skills and connectors that are installed, when the task needs them.'});
+const WORDS_OF={codex:{commands:RUN+' They run in a sandbox without the internet. If one cannot work there, ask to run it outside, and the person decides. That can take hours, so do it only when the work needs it. Looking around and deleting inside the current folder do not wait when written plainly, such as Remove-Item -LiteralPath .\\cache -Recurse -Force, without variables, loops or wildcards.'+NO_GIT},
+  claude:{commands:RUN+' Use Read, Glob and Grep to look at files, not commands: each command may wait for the person.'+NO_GIT},ollama:{helpers:'You may use use_helper to have a helper read a part of the project and report back. Use it when many files must be read, so that you keep room for the main work. Look up single files yourself, and check what a helper reports before you rely on it.',addons:'You may use the skills listed under use_skill, when the task needs them.'}};
+export function abilityRules(able,edit,id='claude',own={}){
+  const list=Object.keys(ABILITIES).filter(w=>on(able,w));return list.length?'On top of the rules above, this is allowed:\n'+list.map(w=>'- '+(own?.[w]||WORDS_OF[id]?.[w]||ABILITY_WORDS[w])).join('\n')+'\nSome steps wait for the person’s yes. If they say no, find another way or explain what is missing. Do not try the same step in another form.':'';
 }
 
 const READS=/^(?:git|"[^"]*[\\/]git\.exe")\s+(?:--no-pager\s+)?(?:status|diff|log|show|rev-parse|ls-files|blame|grep|describe)\b/i;
@@ -60,20 +65,30 @@ export function withoutGitHub(env,emptyDir){
 }
 const host=u=>{try{return new URL(u).hostname;}catch{return '';}};
 const clip=(v,n)=>String(v??'').slice(0,n);
+// A change to one file, by the person's own rules for files.
+export function fileRule(own,file){const says=ruled(own,'file',file);return says==='never'?{no:RULED}:says==='ask'?{what:'change a file you want to be asked about',text:clip(file,1000),again:'Edit '+clip(file,1000)}:{yes:true};}
+export const RULED='A rule of the person says no to this. Do not try it in another form.';
 // Decides one step: yes, no, or a card for the person. "again" names what "for the rest of this task" would cover.
-export function weigh(name,input,{able,cwd,edit,roots=[],at=cwd,shell=''}){
+// "own" holds the person's own rules and stop points (guardrails.mjs). GitHub and Git's own files stay closed whatever they say.
+export function weigh(name,input,{able,cwd,edit,roots=[],at=cwd,shell='',own=null}){
   const i=input&&typeof input==='object'?input:{},by=(w,ask)=>!on(able,w)?{no:'This is switched off for this agent.'}:able[w]==='auto'&&!ask.always?{yes:true}:ask;
-  if(['Edit','Write','MultiEdit','NotebookEdit'].includes(name)){const f=i.file_path||i.notebook_path;return !edit?{no:'This task only reads.'}:typeof f==='string'&&within(f,cwd)&&!/(^|[\\/])\.git([\\/]|$)/i.test(path.relative(cwd,path.resolve(cwd,f)))?{yes:true}:{no:'Only files inside the current folder may be changed.'};}
-  if(['Read','Glob','Grep','LS'].includes(name)){const f=i.file_path||i.path||'';return !f||[cwd,...roots].some(r=>within(f,r))?{yes:true}:{what:'read a file outside the project',text:clip(f,1000),again:null};}
+  if(['Edit','Write','MultiEdit','NotebookEdit'].includes(name)){const f=i.file_path||i.notebook_path;return !edit?{no:'This task only reads.'}:typeof f==='string'&&within(f,cwd)&&!/(^|[\\/])\.git([\\/]|$)/i.test(path.relative(cwd,path.resolve(cwd,f)))?fileRule(own,pathIn(cwd,f)):{no:'Only files inside the current folder may be changed.'};}
+  if(['Read','Glob','Grep','LS'].includes(name)){const f=i.file_path||i.path||'';if(!f||[cwd,...roots].some(r=>within(f,r)))return {yes:true};const free=limit(own,'outside');return free==='never'?{no:'Files outside the project are switched off for this agent.'}:free==='auto'&&!holdsSecrets(path.resolve(cwd,f))?{yes:true}:{what:'read a file outside the project',text:clip(f,1000),again:null};}
   if(['Bash','PowerShell'].includes(name)&&GITHUB.test(clip(i.command,1e5)))return {no:VIA};
-  if(['Bash','PowerShell'].includes(name))return by('commands',{what:'run a command',text:clip(i.command,6000),note:clip(i.description,200),again:name+' '+clip(i.command,6000),always:(risky(i.command,cwd)||i.dangerouslyDisableSandbox===true||clip(i.command,6001).length>6000)&&(shell==='cmd'||!harmless(i.command,cwd,at))});
+  if(['Bash','PowerShell'].includes(name)){
+    const says=ruled(own,'command',clip(i.command,1e5));if(says==='never')return {no:RULED};if(says==='allow'&&on(able,'commands'))return {yes:true};
+    const far=(risky(i.command,cwd)||i.dangerouslyDisableSandbox===true||clip(i.command,6001).length>6000)&&(shell==='cmd'||!harmless(i.command,cwd,at)),free=limit(own,'risky');
+    if(far&&free==='never'&&on(able,'commands'))return {no:'Commands that reach outside, install or delete are switched off for this agent.'};
+    return by('commands',{what:'run a command',text:clip(i.command,6000),note:clip(i.description,200),again:name+' '+clip(i.command,6000),always:says==='ask'||far&&(free!=='auto'||namesSecrets(clip(i.command,1e5)))});
+  }
   if(name==='WebSearch')return by('web',{what:'search the web',text:clip(i.query,1000),again:'WebSearch'});
+  if(name==='WebFetch'){const says=ruled(own,'site',i.url);if(says==='never')return {no:RULED};if(says==='allow'&&on(able,'web'))return {yes:true};if(says==='ask')return by('web',{what:'open a web page',text:clip(i.url,2000),again:'WebFetch '+host(i.url),always:true});}
   if(name==='WebFetch')return by('web',{what:'open a web page',text:clip(i.url,2000),again:'WebFetch '+host(i.url)});
   if(name==='Agent'||name==='Task')return by('helpers',{what:'start a subagent',text:clip(i.description||i.prompt,1000),again:'Agent'});
   if(name==='Skill')return by('addons',{what:'use a skill',text:clip(i.skill||i.command,200),again:'Skill '+clip(i.skill||i.command,200)});
   // Something from an add-on that the agent's program does not name further. It may be anything, so it is always shown.
-  if(name==='AddOn'){const title=clip(i.title,200);return /github/i.test(title+' '+clip(JSON.stringify(i.input),6000))&&!/^\W*(?:get|list|search|read)/i.test(title)?{no:VIA}:by('addons',{what:'use an add-on: '+title,text:clip(JSON.stringify(i.input??{},null,1),6000),again:null,always:true});}
-  // A connector can act on accounts, so each kind of step is asked at least once in a task, whatever was chosen.
-  if(name.startsWith('mcp__')){const [,server,...tool]=name.split('__');if(/github/i.test(server)&&!/^(?:get|list|search|read)(?:_|$)/i.test(tool.join('__')))return {no:VIA};return by('addons',{what:'use the connector '+clip(server,80).replace(/_/g,' ')+': '+clip(tool.join('__'),80).replace(/_/g,' '),text:clip(JSON.stringify(i,null,1),6000),again:name,always:true});}
+  if(name==='AddOn'){const title=clip(i.title,200);return /github/i.test(title+' '+clip(JSON.stringify(i.input),6000))&&!/^\W*(?:get|list|search|read)/i.test(title)?{no:VIA}:by('addons',{what:'use an add-on: '+title,text:clip(JSON.stringify(i.input??{},null,1),6000),again:null,always:limit(own,'connectors')!=='auto'});}
+  // A connector can act on accounts, so each kind of step is asked at least once in a task, unless the person chose otherwise.
+  if(name.startsWith('mcp__')){const [,server,...tool]=name.split('__');if(/github/i.test(server)&&!/^(?:get|list|search|read)(?:_|$)/i.test(tool.join('__')))return {no:VIA};return by('addons',{what:'use the connector '+clip(server,80).replace(/_/g,' ')+': '+clip(tool.join('__'),80).replace(/_/g,' '),text:clip(JSON.stringify(i,null,1),6000),again:name,always:limit(own,'connectors')!=='auto'});}
   return {no:'This step is not available here.'};
 }
