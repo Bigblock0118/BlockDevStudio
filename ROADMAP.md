@@ -122,6 +122,9 @@
 ## Android companion
 
 - [ ] Set up a private `BlockDevStudio-Android` repository for the companion.
-- [ ] Build and verify the [Android companion](android/README.md) as an installable debug APK. Unpaired, the first screen shows a read-only sample list. After pairing it shows the desktop task list.
+- [ ] Build and verify the [Android app](android/README.md) as an installable debug APK. Pairing, the live task list, new tasks and approvals are written but not yet compiled or tried.
 - [x] Document the [threat model](docs/Phone%20pairing.md) and implement optional read-only desktop pairing separately from the loopback app on the 0.10.1 baseline.
-- [ ] Verify Electron encrypted storage and network selection on Windows, then build the Android companion and try pairing links, certificate pinning, key storage and the live task list on a phone.
+- [x] Add desktop phone roles, task actions, bound approvals, review diffs, audit and same-network address discovery.
+- [ ] Verify Electron encrypted storage and network selection on Windows, and pairing, starting and approving from a real phone.
+- [ ] Let the Android app find the PC again from its address broadcast.
+- [x] Automatically request an independent check for edits started on Android.

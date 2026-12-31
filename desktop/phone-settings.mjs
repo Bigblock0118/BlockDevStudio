@@ -1,4 +1,5 @@
 import {execFile} from 'node:child_process';
+import {randomInt} from 'node:crypto';
 import {promisify} from 'node:util';
 import {identity,homeNetwork,listenPhone} from './phone.mjs';
 
@@ -41,7 +42,8 @@ export function phoneStore(dir,storage){
       }
       try{
         const state=JSON.parse(storage.decryptString(bytes));
-        if(!Array.isArray(state.grants)||!state.grants.every(g=>Array.isArray(g)&&/^[a-f0-9]{64}$/.test(g[0])&&Number.isInteger(g[1]))||
+        if(!Array.isArray(state.grants)||!state.grants.every(g=>Array.isArray(g)&&/^[a-f0-9]{64}$/.test(g[0])&&Number.isSafeInteger(g[1])&&[undefined,'look','act'].includes(g[2]))||
+          state.lastId!==undefined&&!Number.isSafeInteger(state.lastId)||
           (state.grants.length||state.resume)&&!state.identity?.key)throw Error();
         return state;
       }catch{
@@ -77,13 +79,16 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
       e.code==='EACCES'?'Windows blocked the listener. Check private network permissions.':'Could not verify the network or open the listener. Check your connection.';
   }
   async function enable(network,resume){
-    const verify=async()=>(await inspect()).find(n=>n.identity===network.identity&&n.address===network.address);
+    const verify=async()=>{
+      const matches=(await inspect()).filter(n=>n.identity===network.identity);
+      return matches.find(n=>n.address===network.address)??matches[0];
+    };
     const current=await verify();
     if(closed||cancelled)return;
-    if(!current)throw new Problem('The selected network changed. Select your home connection again.');
+    if(current?.address!==network.address)throw new Problem('The selected network changed. Select your home connection again.');
     if(!saved.identity)save({identity:identity()});
-    session=await start(network,verify,snapshot,{...saved,resume:resume?network.identity:null},grants=>{
-      try{save({grants});}catch(e){failure(e);throw e;}
+    session=await start(network,verify,snapshot,{...saved,resume:resume?network.identity:null},(grants,lastId)=>{
+      try{save({grants,lastId});}catch(e){failure(e);throw e;}
     });
     if(closed||cancelled){session.stop();return;}
     save({port:Number(session.address.split(':')[1]),resume:resume?network.identity:null});
@@ -106,8 +111,18 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
   function status(){
     const on=!!session?.active();
     if(!on||!session.access.pending())pair=null;
-    return {on,address:on?session.address:null,resume:!!saved?.resume,ids:saved?.grants.map(([,id])=>id)||[],
+    return {on,address:on?session.address:null,resume:!!saved?.resume,phones:saved?.grants.map(([,id,role='look'])=>({id,role}))||[],
       error:error||session?.reason?.()||'',pair,recover,retry:!saved&&!!error,stopping:!!busy&&cancelled,starting:!!busy&&!cancelled&&!on};
+  }
+  function updateGrant(action){
+    const [op,value]=action.split('-'),id=Number(value);
+    if(session?.active()){
+      if(op==='remove')session.access.revoke(id);
+      else session.access.role(id,op);
+    }else{
+      const grants=saved.grants.filter(g=>op!=='remove'||g[1]!==id).map(g=>g[1]===id?[g[0],id,op]:g);
+      save({grants,lastId:Math.max(id,saved.lastId||0)});
+    }
   }
   async function open(request,origin,id){
     if(closed||!fromSettings(request,origin,id))return;
@@ -118,11 +133,11 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
         await busy.promise;
         return open(request,origin,id);
       }
-      if(saved&&(action==='off'||/^remove-\d+$/.test(action))){
+      if(saved&&(action==='off'||/^(remove|look|act)-\d+$/.test(action))){
         cancelled=true;
         try{
-          if(action==='off'){save({resume:null});error='';}
-          else save({grants:saved.grants.filter(([,id])=>id!==Number(action.slice(7)))});
+          if(action==='off'){session?.stop();save({resume:null});error='';}
+          else updateGrant(action);
         }catch(e){failure(e);}
       }
       return status();
@@ -134,7 +149,7 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
       if(action==='reset'&&recover){
         const yes=await choose('Forget all phones and start again?','This replaces the unreadable pairing file and desktop identity. Every phone will need to pair again.',['Cancel','Forget all phones']);
         if(yes===1&&!closed&&!cancelled){
-          const fresh={grants:[]};
+          const fresh={grants:[],lastId:randomInt(1_000_000,2**46)};
           store.save(fresh);saved=fresh;recover=false;error='';session=null;
         }
         return {...status(),starting:false};
@@ -148,21 +163,22 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
         const network=networks[index];
         if(network&&!cancelled&&!closed){
           const yes=await choose('Enable Android access on '+network.name+' ('+network.address+')?',
-            'Phones can read project names, task titles (often the first line of a prompt), statuses and times. Only enable on a trusted home network.',
+            'Phones can read project names, task titles, questions, commands, answers and change diffs. Can act phones can run tasks, approve steps and add checked changes. Only enable on a trusted home network.',
             ['Cancel','Enable once','Enable and resume on this network']);
           if(!cancelled&&!closed&&(yes===1||yes===2))await enable(network,yes===2);
         }
       }else if(action==='off'){
         session?.stop();session=null;save({resume:null});error='';
       }else if(action==='pair'&&session?.active()){
-        const {code,id}=session.access.issue(),{pin,address}=session;
+        const choice=await choose('What can this phone do?','Can act includes starting tasks, approving commands and adding checked changes.',['Cancel','Look only','Can act']);
+        if(cancelled||closed||!session.active()||![1,2].includes(choice))return status();
+        const role=choice===2?'act':'look';
+        const {code,id}=session.access.issue(role),{pin,address}=session;
         const [host,port]=address.split(':');
         const uri='blockdevstudio://pair?address='+host+'&port='+port+'&sha256='+pin.replaceAll(':','')+'&code='+code;
-        pair={code,id,pin,grid:pairingQR(uri)};
-      }else if(/^remove-\d+$/.test(action)){
-        const n=Number(action.slice(7));
-        if(session?.active())session.access.revoke(n);
-        else save({grants:saved.grants.filter(([,id])=>id!==n)});
+        pair={code,id,pin,role,grid:pairingQR(uri)};
+      }else if(/^(remove|look|act)-\d+$/.test(action)){
+        updateGrant(action);
       }
     }catch(e){if(!cancelled)failure(e);}finally{busy.resolve();busy=false;}
     return status();
@@ -171,9 +187,22 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
 }
 
 export function connectPhones(child,webRequest,origin,getId,choose,store,create=phoneSettings){
-  // Only the filtered snapshot crosses the utility process channel. No management HTTP route.
-  let reading=null;
-  function phoneSnapshot(){
+  let reading=null,nextId=0;
+  const pending=new Map();
+  child.on('message',m=>{
+    const job=pending.get(m?.id);
+    if(!job)return;
+    if(m.type==='phoneAuthorize')child.postMessage({type:'phoneAuthorized',id:m.id,ok:job.authorized()});
+    if(m.type==='phoneResult')job.finish(m.result);
+  });
+  function phoneSnapshot(action,phoneId,authorized,taskId){
+    if(action||taskId)return new Promise(resolve=>{
+      const id=++nextId;
+      const timer=setTimeout(()=>finish([503]),30000);
+      function finish(result){clearTimeout(timer);pending.delete(id);resolve(result);}
+      pending.set(id,{authorized,finish});
+      child.postMessage(taskId?{type:'phoneChange',id,taskId}:{type:'phoneAction',id,action,phoneId});
+    });
     if(reading)return reading;
     reading=new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>finish(),5000);

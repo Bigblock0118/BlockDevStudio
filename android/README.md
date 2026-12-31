@@ -1,19 +1,28 @@
 # BlockDevStudio Android
 
-The Android companion opens to a read-only task list. Until a phone is paired it shows four bundled examples and works offline, including in airplane mode. After pairing it reads project names, task titles, statuses and times from the desktop listener. Pairing needs Android 10 or newer for TLS 1.3. The app asks for the `INTERNET` permission so it can reach the desktop on the home network. It does not use the camera: paste the pairing link, open that link, or enter the address, port, fingerprint and code from Settings.
+The Android companion pairs with BlockDevStudio on a PC in the same home network and shows the studio's tasks. If the PC set the phone to **Can act**, it also starts tasks, answers questions, allows or refuses steps, sends changes back and approves checked changes. The PC decides what each phone may see and do. An unpaired phone sees nothing and can do nothing. The rules and messages are in `docs/Phone pairing.md` of the desktop repository.
+
+It needs Android 10 or newer, because pairing requires TLS 1.3. It connects to the paired PC, uses Android device authentication for approvals and can send generic notifications. Background checks use Android scheduling, survive restarts and may be delayed. With notifications enabled, dismiss an alert and refresh. The same pending items should stay quiet. A new step or question should alert again, and a review should alert only after its automatic check ends. Pairing details are encrypted with a key in Android Keystore.
 
 ## Build and check
 
 Use JDK 17, Gradle 8.9, and the Android SDK with platform 35 and Build Tools 34.0.0. Set `ANDROID_HOME` to your SDK directory before building.
 
-From this directory, run `gradle :app:lintDebug :app:assembleDebug`. The debug APK lands at `app/build/outputs/apk/debug/app-debug.apk`. On an Android 6.0 or newer emulator or test device, run `adb install -r app/build/outputs/apk/debug/app-debug.apk`. Open BlockDevStudio in airplane mode. Check that the offline preview label and all four tasks show their project and status, and that the list scrolls in landscape or at a large text size.
+From this directory, run `gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug`. The debug APK lands at `app/build/outputs/apk/debug/app-debug.apk`. Install it with `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
 
-To try pairing, turn on **Settings > General > Android pairing** in the Windows desktop app, choose **Pair phone**, then paste the link or enter the shown address, port, fingerprint and code on the phone. Confirm the desktop address and SHA-256 fingerprint. The phone should list the same task titles, statuses and times the desktop pairing feed allows. **Forget this desktop** clears the phone only; remove the phone in desktop Settings to revoke it.
+Then check on a phone in the same network as the PC:
+
+1. Before pairing, the app shows only how to pair, and no tasks.
+2. On the PC, open **Settings > General > Android pairing**, turn it on, choose **Pair phone** and **Can act**. Scan the code or type the details. Compare the address and fingerprint before you press **Pair**.
+3. Press **New task**, choose a project and an agent, and start it. It appears on the PC too.
+4. Open a task with a change that a different agent found good. Look through its files and press **Approve and add to the project**. If nobody checked it, the app says so. For an edit, select a different reviewer when starting the job. Check that Android requires device authentication to approve and that without a screen lock approval stays on the PC.
+5. Switch the phone to **Look only** on the PC. **New task** and the approval buttons go away.
+6. Remove the phone on the PC. The app says that the PC does not accept it any more, and shows no tasks.
+
+A phone that was paired before roles existed is **Look only**. Switch it to **Can act** on the PC. It does not have to pair again. If the PC's address changes, use **Change PC address** with the address shown in Settings.
 
 ## Private GitHub repository
 
-The **Android debug APK** workflow in `.github/workflows/android.yml` runs lint, assembles the APK, and attaches it to the run as `blockdevstudio-android-debug`. It runs for pull requests and pushes to `main` and can be run manually. It needs no project secrets or release signing keys.
+The **Android debug APK** workflow in `.github/workflows/android.yml` runs lint and the unit tests, assembles the APK, and attaches it to the run as `blockdevstudio-android-debug`. It runs for pull requests and pushes to `main` and can be run manually. It needs no project secrets or release signing keys.
 
 To set up the private `BlockDevStudio-Android` repository, use the contents of this directory as its root, including `.gitignore`, and copy the workflow to `.github/workflows/android.yml` in that repository. The same workflow handles both layouts.
-
-Keep the desktop server loopback-only by default. Never forward the pairing port.

@@ -327,6 +327,16 @@ Open **Connections → Connection setup** for installation links and version com
 
 For a script-policy-friendly detection check, run `node check-providers.mjs` from this folder. This only checks command discovery and local Ollama availability, never launches cloud agents. Restart the dashboard after installing CLIs so it inherits the current PATH. A CLI found status does not mean authenticated or subscription-backed. Claude has an experimental plan-mode review adapter; Gemini and Copilot remain detection/setup-only.
 
+## Android companion
+
+In **Settings > General > Android pairing**, enable access on a trusted Private home network. Access starts off. Choose **Pair phone** and compare the address and fingerprint on both screens. Existing pairings start as **Look only**. Switch a trusted phone to **Can act** on the PC to allow work. Removing it cuts off new requests immediately.
+
+On Android, open **New task**, choose a project and agent, and enter the request. For edits, choose a different reviewer. Work runs in a copy. The PC requests the check automatically. If the reviewer cannot run, finish the check on the PC.
+
+Open a task to answer questions, inspect a command or load its change. While an automatic check runs, the phone shows its progress and waits to offer approval. Tap filenames to read patches. **Look closely** flags files that can run things or steer agents. Non-command steps show what they touch and must be decided on the PC. Paths and commands are visible. A shortened or credential-masked patch prevents approval. A complete change needs a good independent check of this revision and no failed test. Approval adds it locally. GitHub, publishing, merges and settings stay on the PC.
+
+Android requires fingerprint, face or screen lock confirmation to allow commands or add changes. Without a screen lock use the PC. Allow notifications for a generic alert when a question, step or review needs attention. Reviews alert after the automatic check ends. Dismissing an alert keeps those items quiet. A new question, step or revision can alert again. The list refreshes every 15 seconds while open. Android schedules background checks about every 15 minutes, including after a restart, and can delay them. The app follows the system light or dark theme.
+
 ## Developer
 
 `npm test` runs Node's built-in test runner, including a mock Codex executable that verifies read-only flags, queue behavior, persistence and origin checks. No real AI calls are made by tests.
