@@ -77,7 +77,7 @@ const KINDS={
   grok:{name:'Grok',signIn:'Grok Build needs you to sign in again. Open Settings, then Agents.'}
 };
 const tagged=o=>o?._meta?.['github.com/copilot']?.agentId;
-export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,connectors=[],keepOut=[],approve,roots=[],pictures=[],use=null,resume=null,trusted=false,kit='',files=true,progress=()=>{},answer=()=>{},activity=()=>{},usage=()=>{},session=()=>{},crew=()=>{}},{env=process.env,spawn=start,stop=killTree,ready=roomy}={}){
+export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,own:rules=null,connectors=[],keepOut=[],approve,roots=[],pictures=[],use=null,resume=null,trusted=false,kit='',files=true,progress=()=>{},answer=()=>{},activity=()=>{},usage=()=>{},session=()=>{},crew=()=>{}},{env=process.env,spawn=start,stop=killTree,ready=roomy}={}){
   const mineToo=isLocal(id),{name,signIn}=mineToo?{name:LOCALS[id],signIn:LOCALS[id]+' asked for a sign-in, which it does not need here. Check that Ollama is running, then try again.'}:KINDS[id];
   if(!mineToo&&paidRoute[id](env))throw Error(name+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.');
   if(resume&&!isSession(resume))throw Error('This '+name+' conversation cannot be continued.');if(signal.aborted)return;
@@ -127,7 +127,7 @@ export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,c
     // Grok Build 2 asks about a search for files as if it read a folder, and leaves the pattern out. The step itself said it, so both count.
     const was=calls.get(call.toolCallId),listing=grok&&was?.rawInput?.variant==='ListDir'&&call.rawInput?.variant==='ReadFile',found=listing?read(was):[];
     const steps=listing?found.length?[...(call.rawInput.target_file===''?[]:read(call)),...found]:[]:read(call);
-    const verdict=signal.aborted?{ok:false}:await decide(steps.map(([n,i])=>n==='Own'?{yes:true}:weigh(n,i,{able,cwd,edit,roots})),approve).catch(()=>({ok:false,why:''}));
+    const verdict=signal.aborted?{ok:false}:await decide(steps.map(([n,i])=>n==='Own'?{yes:true}:weigh(n,i,{able,cwd,edit,roots,own:rules})),approve).catch(()=>({ok:false,why:''}));
     if(signal.aborted)return {outcome:{outcome:'cancelled'}};
     if(verdict.why)progress('Refused: '+(titleOf(call)||'a step').replace(/\s+/g,' ').slice(0,200)+'. '+verdict.why+'\n');
     // Only ever for this one step. "Always" would be saved in the agent's own program.

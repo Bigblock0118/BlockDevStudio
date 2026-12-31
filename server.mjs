@@ -16,15 +16,17 @@ import {killTree} from './processes.mjs';
 import {hide,reason} from './failures.mjs';
 import {fileList,paidRoute,plainPaths,RULES,runReviewer} from './reviewers.mjs';
 import {chosenModel,findLocal,isLocal,localHooks,localModels,localRules,LOCALS,runAider} from './locals.mjs';
-import {ASK_RULES,isSession,parseAsk,replyPrompt} from './asks.mjs';
+import {ASK_HOW,ASK_WHEN,askRules,isSession,parseAsk,replyPrompt} from './asks.mjs';
 import {claudeWindow,outOfUsage,readCodexLimits} from './limits.mjs';
 import {canPost,choices as offers,held,may,PERMISSIONS,pickUse,setControl,useArgs,useFor} from './controls.mjs';
 import {createPresence} from './presence.mjs';
 import {moving,next,note,passOn,readFlow,verdict,VERDICT_RULES} from './flow.mjs';
 import {outsideAgents} from './outside.mjs';
 import {codexConnectors,copilotConnectors,findSkills,projectConnectors} from './addons.mjs';
-import {abilitiesFor,abilityOf,abilityRules,ASKED_FIRST} from './abilities.mjs';
+import {abilitiesFor,abilityOf,abilityRules,ABILITY_WORDS,ASKED_FIRST} from './abilities.mjs';
 import {claim,forget,packed,paths,receive,shownPicture,sweep} from './files.mjs';
+import {ownFor,ownWords,ruled,setGuard,wordFor} from './guardrails.mjs';
+import {commitRuleFile,readRuleFiles,saveRuleFile} from './rulefiles.mjs';
 import {holdsKey,levelOf,needsFiles,parsePosts,post,postRules,POSTS} from './posting.mjs';
 import {readGrokLimits} from './grok.mjs';
 import {readToolbox} from './toolbox.mjs';
@@ -45,14 +47,15 @@ import {createMedia,MAKERS,SHAPES} from './media.mjs';
 import {createComfy,fillWorkflow,readWorkflow} from './comfy.mjs';
 import {findGames,KEEP,lookUp,newItem,NOTE,pageOf,readChannel,readGame as readSteam} from './research.mjs';
 import {decide,inspect,LICENSES,STATUSES} from './assets.mjs';
-import {badName,keepNote,layOut,notesFor,shareProject} from './hub.mjs';
+import {RULES_FILE} from './rules.mjs';
+import {badName,EVERYONE,keepNote,layOut,notesFor,shareProject} from './hub.mjs';
 import {checkFolder,saveBuild,saved} from './testfolder.mjs';
 import {AREAS,cleanAreas,cleanName,cleanReport,dropReport,readAreas,readReports,saveAreas,saveReport} from './playtests.mjs';
 import {plan,undo} from './rollback.mjs';
 import {BEAT,QUIET,beat,boardPlace,loose,moveBoard,newId,overlaps,readBoard,readPrs,readTeam,saveCard,teamFile} from './board.mjs';
 import {createKeeper} from './keeper.mjs';
 import {draftPr,gameFile,ghApi,makeBranch,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
-import {addApproved,addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
+import {addApproved,addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,keyFile,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
 import {createDispatch} from './dispatch.mjs';
 import {createGpu,unload} from './gpu.mjs';
 import {colleagueReply,colleagueRules,dropPosition,JOBS,onThisPc,setPosition,setRules,suggestTeam,teamFacts} from './team.mjs';
@@ -319,8 +322,9 @@ async function readPosts(task){
 async function sendAllowed(task){
   const mine=(task.posts||[]).filter(p=>p.state==='open'&&postLevel(task,p.kind)==='auto');if(!mine.length)return;
   // Files that run things or steer agents always wait for a person, whatever was chosen.
-  const risky=mine.some(p=>needsFiles(p.kind))&&(await readChanges(await copyGit(),task.work).then(c=>c.more>0||c.files.some(f=>f.acts||holdsKey(f.diff)||f.cut),()=>true));
-  for(const p of mine){if(needsFiles(p.kind)&&task.work.hold){p.why=task.work.hold;continue;}if(needsFiles(p.kind)&&risky){p.why='It changes a file that can run things or steer agents, holds something like a key, or is too long to check, so it waits for you.';continue;}await sendPost(task,p).catch(e=>append(task,'Not posted: '+e.message+'\n'));}
+  const risky=mine.some(p=>needsFiles(p.kind))&&(await readChanges(await copyGit(),task.work).then(c=>c.more>0||c.files.some(f=>specialWaits()&&f.acts||holdsKey(f.diff)||f.cut||keyFile(f.path)),()=>true));
+  const mine_=mine.some(p=>needsFiles(p.kind))&&await myFile(task,'ask');
+  for(const p of mine){if(needsFiles(p.kind)&&task.work.hold){p.why=task.work.hold;continue;}if(needsFiles(p.kind)&&mine_){p.why='Your own rule asks you before '+mine_+' changes, so it waits for you.';continue;}if(needsFiles(p.kind)&&risky){p.why='It changes a file that can run things or steer agents, holds something like a key, or is too long to check, so it waits for you.';continue;}await sendPost(task,p).catch(e=>append(task,'Not posted: '+e.message+'\n'));}
 }
 // ---- Pull requests that an agent repairs, looks over and merges. keeper.mjs decides, this part gives it what it needs.
 const pullKeeper=createKeeper({getState:()=>state,save,buildSetup,barred:(...a)=>barred(...a),startOrLine:t=>startOrLine(t),sendAllowed:t=>sendAllowed(t),nameFor:id=>nameFor(id),append:(...a)=>append(...a),work:path.join(dataDir,'work'),levelFor:(id,kind)=>canPost(id,kind)?levelOf(state.settings?.agents,id,kind):'never'});
@@ -339,9 +343,27 @@ const merging=new Map();
 function inTurn(root,fn){const mine=(merging.get(root)||Promise.resolve()).catch(()=>{}).then(fn);merging.set(root,mine);return mine.finally(()=>{if(merging.get(root)===mine)merging.delete(root);});}
 const choices=()=>offers(undefined,localModels);
 const NAMES={claude:'Claude',codex:'Codex',gemini:'Gemini',copilot:'Copilot',grok:'Grok',...LOCALS},nameFor=id=>NAMES[id]||'Your local model',reviewer=id=>['gemini','copilot','grok'].includes(id);
-async function recordWork(git,task){const w=task.work;await record(git,w,{who:nameFor(task.provider),title:task.title});w.names=w.files?(await changedFiles(git,w).catch(()=>[])).slice(0,60).map(f=>f.path):[];}
+async function recordWork(git,task,closed=true){const w=task.work;if(closed||!w.parents)await closeFiles(git,task);await record(git,w,{who:nameFor(task.provider),title:task.title});w.names=w.files?(await changedFiles(git,w).catch(()=>[])).slice(0,60).map(f=>f.path):[];}
+// ---- The person's own rules (guardrails.mjs) for the work at hand.
+const placeId=t=>t.projectId||t.place?.project||'',guardOf=t=>ownFor(state.settings,t.provider,placeId(t)),specialWaits=()=>state.settings?.guard?.acts!=='auto';
+const inProject=(w,f)=>w.inside&&f.startsWith(w.inside)?f.slice(w.inside.length):f,word=(key,standard=WORDS[key])=>wordFor(state.settings,key,standard);
+// The first changed file with this rule on it, or nothing.
+async function myFile(task,act){const own=guardOf(task);if(!task.work||!own.steps.some(r=>r.kind==='file'))return '';return (await changedFiles(await copyGit(),task.work)).map(f=>f.path).find(f=>ruled(own,'file',inProject(task.work,f))===act)||'';}
+// A command can change a file without asking about it. What the person closed is put back before the change is recorded.
+async function closeFiles(git,task){
+  const w=task.work,own=guardOf(task);if(!own.steps.some(r=>r.kind==='file'&&r.act==='never'))return;
+  const shut=(await git.inCopy(w,['status','--porcelain','-z','--no-renames','--untracked-files=all'])).out.split('\0').filter(Boolean).map(l=>l.slice(3)).filter(f=>ruled(own,'file',inProject(w,f))==='never');if(!shut.length)return;
+  // A repair joins two versions, so the other side may bring such a file along. Only one that matches neither side was touched here.
+  if(w.parents){
+    const same=async(f,at)=>{const [there,here]=await Promise.all([git.inCopy(w,['rev-parse','-q','--verify',at+':'+f],{ok:[0,1,128]}),readFile(path.join(w.dir,f)).then(()=>git.inCopy(w,['hash-object','--',f]),()=>({code:1,out:''}))]);return there.out.trim()===here.out.trim();};
+    for(const f of shut)if(!(await Promise.all(w.parents.map(p=>same(f,p)))).some(Boolean))throw Error('This repair changes '+f+', which your own rule closes to agents, so it was not kept as finished. Repair it yourself, or change the rule in Settings, Rules.');
+    return;
+  }
+  for(const f of shut)if((await git.inCopy(w,['checkout','HEAD','--',':(top,literal)'+f],{ok:[0,1]})).code)await rm(path.join(w.dir,f),{force:true});
+  append(task,'Put back, because your own rule closes them to agents: '+shut.join(', ')+'\n');task.answer=((task.answer||'')+'\n\nPut back, because your own rule closes them to agents:\n'+shut.map(f=>'- '+f).join('\n')).slice(-MAX_LOG);
+}
 // A copy left behind by a stopped task: keep it when it holds changes, tidy it away when it does not.
-async function settle(task){await withCopy(task,async git=>{await recordWork(git,task);if(!task.work.files)await closeWork(git,task,'none');});await save();}
+async function settle(task){await withCopy(task,async git=>{await recordWork(git,task,false);if(!task.work.files)await closeWork(git,task,'none');});await save();}
 async function closeWork(git,task,state){await dropCopy(git,task.work);if(state!=='added')await dropBranch(git,task.work);task.work.state=state;}
 const trials=new Map();
 async function finishAddition(git,task){
@@ -355,7 +377,7 @@ async function considerAddition(git,task){
   if(task.pull||!task.work.autoReview)return;
   await inTurn(task.work.root,async()=>{
     const project=state.projects.find(p=>p.id===task.projectId),check=state.tasks.find(c=>c.id===task.work.autoReview);
-    if(await addApproved(git,project,task,check))await finishAddition(git,task);
+    if(await addApproved(git,project,task,check,{special:specialWaits(),waits:f=>ruled(guardOf(task),'file',inProject(task.work,f))==='ask'}))await finishAddition(git,task);
   });
 }
 async function addIfApproved(task){
@@ -576,7 +598,9 @@ async function canAsk(task,cwd,edit,signal){
   const own=await ownHooks(task.provider);if(own.length)append(task,'Your own '+nameFor(task.provider)+' hooks run too: '+own.join(', ')+'.\n');
   if(edit)await savedCard(task,task.provider,cwd,signal);return !signal.aborted;
 }
-const carryOn=task=>task.ask.helper?colleagueReply(task.ask,task.reply):task.ask.by?passOn(task.ask,task.reply):replyPrompt(task.ask.question,task.reply);
+const carryOn=task=>task.ask.helper?colleagueReply(task.ask,task.reply):task.ask.by?passOn(task.ask,task.reply):replyPrompt(task.ask.question,task.reply,word('ask'));
+// The app's own words for agents, as they stand until the person rewrites them. The ones an answer is read by are shown but stay fixed.
+const WORDS={read:RULES.trim(),edit:EDIT_RULES,direct:DIRECT_RULES,local:LOCAL_RULES,project:READ_RULES.trim(),ask:ASK_WHEN,...ABILITY_WORDS};
 // Runs one turn of one agent. A chat brings its own words. A task uses the review rules.
 async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,prompt='',files=false,messages=null,notes='',edit=false}){
   const added=await addedFiles(task,{chat,files,resume,cwd,edit}),extra=added?.text||'';if(added?.dir&&task.provider!=='gemini')dirs=[...dirs,added.dir];
@@ -585,19 +609,22 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
   // A plain chat and a check of another agent's change stay as they were: they only read.
   let able=chat||task.checkOf?null:await agreed(task,abilitiesFor(state.settings?.agents,task.provider,{edit:edit||!!task.direct}),controller.signal);if(controller.signal.aborted)return;
   if(edit&&task.provider!=='claude')able||={};
+  const own=guardOf(task),mine=ownWords(state.settings,task.provider,placeId(task)),EDIT=word('edit'),READ=word('read')+'\n\n',PROJECT=word('project')+'\n\n',ASK=askRules(word('ask'));
+  if(!resume)notes=mine+notes;if(chat&&!resume)prompt=mine+prompt;
+  // Rules for files need the live questions too, also when nothing else does.
+  if(edit&&own.steps.some(r=>r.kind==='file'))able||={};
   // Which connectors this agent's own program has. Each program loads them itself.
   const listed=able&&['codex','copilot'].includes(task.provider)?await (task.provider==='codex'?codexConnectors(exe):copilotConnectors(exe)):[],connectors=listed||[];if(controller.signal.aborted)return;
   if(!listed)append(task,NAMES[task.provider]+' did not list its connectors'+(task.provider==='codex'&&able.addons==='never'?', so they could not be switched off by name. Any step that needs a yes is refused.':'.')+'\n');
   const asksLive=!chat&&!!able&&able.addons!=='never'&&connectors.length>0; // Only then does reading need questions in the middle.
-  if(able&&!resume&&task.provider!=='ollama')notes=abilityRules(able,edit,task.provider)+'\n\n'+notes;
-  const live={able,use,pictures,resume:resume?task.session:null,session:id=>{task.session=id;},progress:m=>append(task,m),approve:step=>askStep(task,step,controller.signal),usage:u=>{if(u.total)task.usage=task.usageBefore;addUsage(task,u);}};
-  const READS='Review only. Do not modify files, commit, push, install dependencies, contact external services, or execute write operations. Follow repository instructions. Report evidence and uncertainties.'+'\n\n';
+  if(able&&!resume&&task.provider!=='ollama')notes=abilityRules(able,edit,task.provider,state.settings?.guard?.words)+'\n\n'+notes;
+  const live={able,own,use,pictures,resume:resume?task.session:null,session:id=>{task.session=id;},progress:m=>append(task,m),approve:step=>askStep(task,step,controller.signal),usage:u=>{if(u.total)task.usage=task.usageBefore;addUsage(task,u);}};
   if(task.provider==='codex'&&(edit||asksLive)){
     if(edit)await savedCard(task,'codex',cwd,controller.signal);
-    await runCodex(exe,cwd,(edit?EDIT_RULES+'\n\n':READS)+(resume?reply:READ_RULES+ASK_RULES+'\n\n'+extra+notes+task.prompt),controller.signal,{...live,edit,connectors,answer:m=>{task.answer=m.slice(-MAX_LOG);append(task,'Assistant response received.\n');},
+    await runCodex(exe,cwd,(edit?EDIT+'\n\n':READ)+(resume?reply:PROJECT+ASK+'\n\n'+extra+notes+task.prompt),controller.signal,{...live,edit,connectors,answer:m=>{task.answer=m.slice(-MAX_LOG);append(task,'Assistant response received.\n');},
       item:(starts,i)=>{if(starts)codexActivity(task,i);else setActivity(task,'think');codexCrew(task,i);append(task,(starts?'item.started · ':'item.completed · ')+(i.type||'event')+'\n');},usage:u=>live.usage({...u,total:true})}); // Codex reports the whole conversation so far, not one turn.
   } else if(task.provider==='codex'){
-    const instruction=chat?extra+prompt:(resume?'':ASK_RULES+'\n\n')+READS+(resume?reply:extra+notes+task.prompt);
+    const instruction=chat?extra+prompt:(resume?'':ASK+'\n\n')+READ+(resume?reply:extra+notes+task.prompt);
     const shots=pictures.map(p=>'--image='+p);
     if(resume&&!isSession(task.session))throw Error('This Codex conversation cannot be continued.');
     const child=spawn(exe.command,[...exe.prefix,'--ask-for-approval','never','exec','--sandbox','read-only',...(chat?['--skip-git-repo-check']:[]),'--json',...useArgs('codex',use),...codexAbilityArgs(able,connectors),...(resume?['resume',...shots,task.session]:shots),'-'],{cwd,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
@@ -630,7 +657,7 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
     if(!task.answer&&!controller.signal.aborted)throw Error('Codex finished without a response. Check its sign-in and the events above.');
   } else if(task.provider==='claude'){
     await runClaudeReview(exe,cwd,chat?extra+prompt:resume?reply:extra+notes+task.prompt,controller.signal,{
-      ...(chat?{intro:'',files}:{}),...(edit?{edit:EDIT_RULES}:{}),...(able?{able,roots:edit?added?.dir?[added.dir]:[]:dirs,approve:step=>askStep(task,step,controller.signal)}:{}),extra:[...useArgs('claude',use),...(edit?added?.dir?['--add-dir='+added.dir]:[]:dirs.map(d=>'--add-dir='+d))],pictures:added?.dir?[]:added?.pictures||[], // Never while it may edit: an added folder could then be changed.
+      ...(chat?{intro:'',files}:{}),words:{read:READ,project:PROJECT,ask:ASK},...(edit?{edit:EDIT}:{}),...(able?{able,own,roots:edit?added?.dir?[added.dir]:[]:dirs,approve:step=>askStep(task,step,controller.signal)}:{}),extra:[...useArgs('claude',use),...(edit?added?.dir?['--add-dir='+added.dir]:[]:dirs.map(d=>'--add-dir='+d))],pictures:added?.dir?[]:added?.pictures||[], // Never while it may edit: an added folder could then be changed.
       resume:resume?task.session:null,session:id=>{task.session=id;},
       progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u),crew:(id,change)=>setCrew(task,id,change),limit:noteClaudeLimit
@@ -640,37 +667,37 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
     const of=task.checkOf&&state.tasks.find(t=>t.id===task.checkOf),hooks=!chat||files?await projectHooks('grok',(task.work||task.spare||of?.work)?.dir||cwd,cwd):[];
     if(hooks.length)throw Error('Grok cannot work in this project, because its hooks could run without asking you: '+hooks.join(', ')+'. Use Claude or Codex here, or remove the hooks from the project.');
     const words=chat?extra+prompt:resume?reply:extra+notes+task.prompt;
-    await runLive('grok',exe,cwd,chat?words:edit?EDIT_RULES+'\n\n'+(resume?'':ASK_RULES+'\n\n')+words:(resume?'':RULES+ASK_RULES+'\n\n')+words,controller.signal,{...live,edit,files:!chat||files,kit:path.join(dataDir,'grok'),roots:edit?added?.dir?[added.dir]:[]:dirs,
+    await runLive('grok',exe,cwd,chat?words:edit?EDIT+'\n\n'+(resume?'':ASK+'\n\n')+words:(resume?'':READ+ASK+'\n\n')+words,controller.signal,{...live,edit,files:!chat||files,kit:path.join(dataDir,'grok'),roots:edit?added?.dir?[added.dir]:[]:dirs,
       ...(chat?{approve:async()=>({ok:false})}:{}), // A chat has no card to ask on, so what needs a yes is refused there.
       answer:m=>{task.answer=plainPaths(m,cwd).slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),crew:(id,change)=>setCrew(task,id,change)});
   } else if(isLocal(task.provider)){
     const hooks=await localHooks(task.provider,(task.work||task.spare)?.dir||cwd,cwd);
     if(hooks.length)throw Error(nameFor(task.provider)+' cannot work in this project, because it would run or follow what is in '+hooks.join(', ')+' before this app is asked. Use another agent here, or remove that from the project.');
-    const lead=resume?'':localRules(task.provider,able,edit),words=resume?reply:extra+notes+task.prompt,full=edit?EDIT_RULES+'\n\n'+(resume?'':ASK_RULES+'\n\n')+lead+words:(resume?'':RULES+ASK_RULES+'\n\n')+lead+words;
+    const lead=resume?'':localRules(task.provider,able,edit),words=resume?reply:extra+notes+task.prompt,full=edit?EDIT+'\n\n'+(resume?'':ASK+'\n\n')+lead+words:(resume?'':READ+ASK+'\n\n')+lead+words;
     const to={...live,edit,kit:path.join(dataDir,'local-agents'),answer:m=>{task.answer=plainPaths(m,cwd).slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),crew:(id,change)=>setCrew(task,id,change)};
     if(task.provider==='aider')await runAider(exe,cwd,full,controller.signal,to);
     else await runLive(task.provider,exe,cwd,full,controller.signal,{...to,roots:edit?added?.dir?[added.dir]:[]:dirs});
   } else if(able&&reviewer(task.provider)&&await canAsk(task,cwd,edit,controller.signal)){
     // Gemini has no tool that lists files, so it gets the names here too.
     const words=resume?reply:(task.provider==='gemini'?await copyFiles(cwd):'')+extra+notes+task.prompt;
-    await runLive(task.provider,exe,cwd,edit?EDIT_RULES+'\n\n'+(resume?'':ASK_RULES+'\n\n')+words:(resume?'':RULES+ASK_RULES+'\n\n')+words,controller.signal,{...live,edit,connectors,keepOut:task.provider==='copilot'?await projectConnectors(task.work?.dir||cwd,cwd):[],roots:edit?added?.dir?[added.dir]:[]:dirs,trusted:!!task.trusts,
+    await runLive(task.provider,exe,cwd,edit?EDIT+'\n\n'+(resume?'':ASK+'\n\n')+words:(resume?'':READ+ASK+'\n\n')+words,controller.signal,{...live,edit,connectors,keepOut:task.provider==='copilot'?await projectConnectors(task.work?.dir||cwd,cwd):[],roots:edit?added?.dir?[added.dir]:[]:dirs,trusted:!!task.trusts,
       answer:m=>{task.answer=plainPaths(m,cwd).slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),crew:(id,change)=>setCrew(task,id,change)});
   } else if(reviewer(task.provider)){
     await runReviewer(task.provider,exe,cwd,chat?extra+prompt:resume?reply:(task.spare?await copyFiles(cwd):'')+extra+notes+task.prompt,controller.signal,{
-      ...(chat?{intro:'',files}:{}),dirs,use,pictures,resume:resume?task.session:null,session:id=>{task.session=id;},progress:message=>append(task,message),answer:message=>{task.answer=(task.spare?plainPaths(message,cwd):message).slice(-MAX_LOG);},
+      ...(chat?{intro:'',files}:{}),words:{read:READ,ask:ASK},dirs,use,pictures,resume:resume?task.session:null,session:id=>{task.session=id;},progress:message=>append(task,message),answer:message=>{task.answer=(task.spare?plainPaths(message,cwd):message).slice(-MAX_LOG);},
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>{if(u.total)task.usage=task.usageBefore;addUsage(task,u);}
     });
   } else {
     const at=modelPlace(task.model,machines());if(chat&&at.machine&&!(await machineModels(at.machine)).some(m=>m.name===at.model))throw Error(at.machine.name+' does not have the model '+at.model+' any more.');
     const pc=everyFile(task.model)&&(!chat||task.role==='chat'),direct=!chat&&!!task.direct,root=chat?files?cwd:pc?os.homedir():null:cwd||(pc?os.homedir():null),tools=!!root&&await canUseTools(at.model,at);if(at.machine&&!chat)append(task,'The model runs on '+at.machine.name+'. What it reads goes there over your network.\n');
     if(!tools&&(edit||direct||chat&&files))throw Error(task.model+' cannot open files, because it has no support for tools. Choose another model under Get more, Models.');
-    const pics=added?.pictures.length?{images:added.pictures.map(p=>p.data)}:{},words=(edit||direct)&&able?abilityRules(able,true,'ollama')+'\n\n':'';
+    const pics=added?.pictures.length?{images:added.pictures.map(p=>p.data)}:{},words=(edit||direct)&&able?abilityRules(able,true,'ollama',state.settings?.guard?.words)+'\n\n':'';
     if(tools&&!resume&&!chat)append(task,direct?'It may use every file on this PC, starting in '+root+'.\n':pc&&!edit?'It may read every file on this PC, starting in '+root+'.\n':'It works in the project’s folder.\n');
-    let talk;if(chat)talk=messages.map((m,i)=>i===messages.length-1?{...m,content:(tools?LOCAL_RULES+' You can read files here but not change them. For a change, suggest a task on the home page.\n\n':'')+extra+m.content,...pics}:m);
+    let talk;if(chat)talk=messages.map((m,i)=>i===messages.length-1?{...m,content:mine+(tools?word('local')+' You can read files here but not change them. For a change, suggest a task on the home page.\n\n':'')+extra+m.content,...pics}:m);
     else if(resume){talk=await readTalk(talksDir,task.session);talk.push({role:'user',content:reply,...pics});}
-    else talk=[{role:'system',content:tools?LOCAL_RULES+'\n\n'+(edit?EDIT_RULES:direct?DIRECT_RULES:RULES)+'\n\n'+words+ASK_RULES:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:extra+notes+task.prompt,...pics}];
+    else talk=[{role:'system',content:tools?word('local')+'\n\n'+(edit?EDIT:direct?word('direct'):READ)+'\n\n'+words+ASK:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:extra+notes+task.prompt,...pics}];
     const keep=direct?keeper(path.join(undoDir,task.id),task.changed||=[]):null;
-    await runLocal({model:at.model,messages:talk,cwd:tools?root:null,edit:edit||direct,able:able||{},skills:tools&&able?.addons&&able.addons!=='never'?await findSkills():[],all:pc&&!edit,closed:pc&&!edit?[dataDir]:[],...(keep?{before:async f=>{await keep.before(f);await save();},after:keep.after}:{}),approve:step=>askStep(task,step,controller.signal),signal:controller.signal,godot:godotProgram,pause:()=>chat||at.machine?null:dispatch.pause(task,controller.signal,{free:()=>unload(at.model)}),
+    await runLocal({model:at.model,messages:talk,cwd:tools?root:null,edit:edit||direct,able:able||{},own,skills:tools&&able?.addons&&able.addons!=='never'?await findSkills():[],all:pc&&!edit,closed:pc&&!edit?[dataDir]:[],...(keep?{before:async f=>{await keep.before(f);await save();},after:keep.after}:{}),approve:step=>askStep(task,step,controller.signal),signal:controller.signal,godot:godotProgram,pause:()=>chat||at.machine?null:dispatch.pause(task,controller.signal,{free:()=>unload(at.model)}),
       progress:m=>append(task,m),answer:m=>{task.answer=m.slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u)},{url:at.url,fetch:at.fetch});
     if(tools&&!chat&&!controller.signal.aborted){const id=isSession(task.session)?task.session:randomUUID();await keepTalk(talksDir,id,talk);task.session=id;}
   }
@@ -810,7 +837,7 @@ async function flowTest(task){
   if(!kind||!nativeExecutable(executable)){f.state='done';f.why=kind?'Its tests did not run, because '+(kind==='godot'?'Godot':'Node')+' was not found.':'This project has no tests that the app can run.';delete f.checkId;await sendAllowed(task);await addIfApproved(task);await save();return flowTell(task);}
   // A team plan asks before tests, unless the person switched on adding approved changes for this project. That switch says so.
   const tests=f.tests==='ask'&&task.plan&&state.projects.find(p=>p.id===task.projectId)?.autoAdd===true?'auto':f.tests;
-  let why='';if(tests==='auto'){const c=await readChanges(await copyGit(),task.work);if(!goesOn(task))return;if(c.more>0||c.files.some(x=>x.acts||x.cut))why='It changes a file that can run things or steer agents, or is too long to check, so look before you run its tests.';}
+  let why='';if(tests==='auto'){const c=await readChanges(await copyGit(),task.work);if(!goesOn(task))return;if(c.more>0||c.files.some(x=>specialWaits()&&x.acts||x.cut||keyFile(x.path)))why='It changes a file that can run things or steer agents, or is too long to check, so look before you run its tests.';}
   if(tests==='ask'||why){f.state='ask';f.why=why||'The check is good. Its tests run after your yes.';if(task.work.autoReview)task.work.autoReason=f.why;delete f.checkId;await save();return flowTell(task);}
   f.state='test';runTrial(task,kind,executable);await save();
 }
@@ -1035,7 +1062,7 @@ const staticRoutes={'/pulls':['pulls.html','text/html; charset=utf-8'],'/pulls.c
 Object.assign(staticRoutes,TOOLS_PAGE);
 Object.assign(staticRoutes,{'/godot':['godot.html','text/html; charset=utf-8'],'/godot.css':['godot.css','text/css; charset=utf-8'],'/godot.js':['godot.js','text/javascript; charset=utf-8']});
 for(const [name,type] of [['team.js','text/javascript'],['team.css','text/css']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];Object.assign(staticRoutes,{'/team':['team.html','text/html; charset=utf-8']});
-for(const [name,type] of [['give.js','text/javascript'],['give.css','text/css'],['panel.js','text/javascript'],['panel.css','text/css'],['rooms.js','text/javascript'],['rooms.css','text/css'],['review.js','text/javascript'],['make.js','text/javascript'],['synth.js','text/javascript']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];
+for(const [name,type] of [['rules.js','text/javascript'],['rules.css','text/css'],['give.js','text/javascript'],['give.css','text/css'],['panel.js','text/javascript'],['panel.css','text/css'],['rooms.js','text/javascript'],['rooms.css','text/css'],['review.js','text/javascript'],['make.js','text/javascript'],['synth.js','text/javascript']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];
 Object.assign(staticRoutes,{'/board':['board.html','text/html; charset=utf-8'],'/board.css':['board.css','text/css; charset=utf-8'],'/board.js':['board.js','text/javascript; charset=utf-8']});
 for(const [name,type] of [['research.js','text/javascript'],['research.css','text/css']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];Object.assign(staticRoutes,{'/research':['research.html','text/html; charset=utf-8']});
 const server=http.createServer(async(req,res)=>{
@@ -1107,6 +1134,19 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='GET'&&route==='/api/controls')return json(res,200,{offered:await choices(),now:state.settings?.agents||{}});
     if(req.method==='POST'&&route==='/api/controls'){const b=await body(req),offered=await choices(),agents=setControl(state.settings?.agents,b.id,b.change,offered);state.settings={...state.settings,agents};await save();return json(res,200,agents);}
+    // ---- The Rules page. Only the page writes here, never an agent's answer.
+    if(route==='/api/rules'){
+      if(req.method==='POST'){const b=await body(req);state.settings={...state.settings,guard:setGuard(state.settings?.guard,b,{agents:Object.keys(NAMES).concat('ollama'),projects:state.projects.map(p=>p.id),words:WORDS,newId:()=>randomUUID().slice(0,8)})};await save();}
+      if(['GET','POST'].includes(req.method)){const g=state.settings?.guard||{};return json(res,200,{rules:g.rules||[],steps:g.steps||[],vault:!!hub(),words:g.words||{},standard:WORDS,acts:g.acts!=='auto',agents:[...Object.entries(NAMES),['ollama','Local models']].map(([id,name])=>({id,name})),
+        fixed:[['How to ask you a question',ASK_HOW],['How to start a check',VERDICT_RULES],['How to ask for a post on GitHub',postRules({},'claude',{edit:true})]].map(([name,text])=>({name,text}))});}
+    }
+    const ruleFiles=route.match(/^\/api\/rules\/files\/([\w-]+)$/);
+    if(ruleFiles&&['GET','POST'].includes(req.method)){
+      if(ruleFiles[1]==='vault'){const v=hub();if(!v)throw error('Make the studio vault first.',409);const at=path.join(v.path,EVERYONE),names={[RULES_FILE]:'every agent that gets shared notes'};if(req.method==='POST')await saveRuleFile(at,await body(req,1000000),names);return json(res,200,await readRuleFiles(at,null,names));}
+      const p=boardProject(ruleFiles[1]),git=await copyGit().catch(()=>null);
+      if(req.method==='POST'){const b=await body(req,1000000);if(b.do==='commit'){if(b.confirm!==true)throw error('Confirm first.');if(!git)throw error('Git is not installed.',409);await inTurn(p.path,()=>commitRuleFile(git,p.path,b.name));}else await saveRuleFile(p.path,b);}
+      return json(res,200,await readRuleFiles(p.path,git));
+    }
     if(req.method==='POST'&&route==='/api/look'){
       const b=await body(req);state.look={...state.look,...(b.sky!==undefined?{sky:oneOf(b.sky,looksNow('skies'))}:{}),...(b.office!==undefined?{office:oneOf(b.office,looksNow('styles'))}:{})};await save();return json(res,200,state.look);
     }
