@@ -9,8 +9,8 @@ export const KEEPERS=Object.freeze(['claude','codex','copilot','grok']);
 const BUSY=['queued','running','cancelling','answered','waiting'];
 export function createKeeper({getState,save,buildSetup,levelFor,barred,startOrLine,sendAllowed,nameFor,work,append}){
   const reads=new Map(),files=new Map(),problems=new Map();
-  const set=p=>({watch:false,agent:'claude',release:false,...p.pulls,seen:p.pulls?.seen||{}});
-  const note=(p,n,change)=>{p.pulls={...set(p),seen:{...set(p).seen,[n]:{...set(p).seen[n],...change}}};};
+  const set=p=>({watch:false,agent:'claude',release:false,special:getState().settings?.guard?.acts!=='auto',...p.pulls,seen:p.pulls?.seen||{}});
+  const note=(p,n,change)=>{const {special,...was}=set(p);p.pulls={...was,seen:{...set(p).seen,[n]:{...set(p).seen[n],...change}}};};
   const levels=(p,agent=set(p).agent)=>({repair:levelFor(agent,'repair'),merge:levelFor(agent,'merge')});
   const project=id=>getState().projects.find(p=>p.id===id);
   const openPost=t=>(t.posts||[]).find(x=>x.state==='open');
@@ -33,7 +33,7 @@ export function createKeeper({getState,save,buildSetup,levelFor,barred,startOrLi
       return {...x,skip:!!seen.skip,hold:['ready','unchecked'].includes(x.state)?holdOf(x,s):'',next:t?'busy':step.do,because:step.why,task:t?{id:t.id,do:t.pull.do,status:t.status,agent:t.provider,ask:!!openPost(t)}:null,looked:seen.looked===x.head?{verdict:seen.verdict,task:look?.id||''}:null,can:{repair:!t&&!x.fork&&!x.frozen&&!x.unstarted&&(bad||['conflicts','failed'].includes(x.state)),look:!t&&!x.fork&&['ready','unchecked'].includes(x.state)&&seen.looked!==x.head,merge:['ready','unchecked'].includes(x.state)}};})};
   }
   function choose(p,b){
-    const next={...set(p)};if(b.agent!==undefined){if(!KEEPERS.includes(b.agent))throw fail('That agent cannot look after pull requests.',400);next.agent=b.agent;}
+    const {special,...next}=set(p);if(b.agent!==undefined){if(!KEEPERS.includes(b.agent))throw fail('That agent cannot look after pull requests.',400);next.agent=b.agent;}
     for(const k of ['watch','release'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw fail('Choose on or off.',400);if(b[k]&&b.confirm!==true)throw fail('Confirm first.',400);next[k]=b[k];}
     p.pulls=next;if(b.leave!==undefined){if(!Number.isInteger(b.leave)||b.leave<1||typeof b.on!=='boolean')throw fail('Unknown pull request',400);note(p,b.leave,{skip:b.on});}
     problems.delete(p.id);

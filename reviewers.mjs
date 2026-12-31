@@ -72,7 +72,7 @@ const KINDS={
     }
   }
 };
-export async function runReviewer(id,executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},session=()=>{},resume=null,use=null,intro=null,files=true,dirs=[],pictures=[]},{env=process.env,spawn=start,stop=killTree}={}){
+export async function runReviewer(id,executable,cwd,prompt,signal,{progress,answer,activity=()=>{},usage=()=>{},session=()=>{},resume=null,use=null,intro=null,files=true,dirs=[],pictures=[],words={}},{env=process.env,spawn=start,stop=killTree}={}){
   const kind=KINDS[id];
   if(paidRoute[id](env))throw Error(kind.name+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.');
   if(resume&&!isSession(resume))throw Error('This '+kind.name+' conversation cannot be continued.');
@@ -83,7 +83,7 @@ export async function runReviewer(id,executable,cwd,prompt,signal,{progress,answ
   if(signal.aborted){if(notes)await rm(notes,{recursive:true,force:true});return;}
   const child=spawn(executable,[...kind.args(resume,use,files),...(id==='copilot'&&files?dirs.map(d=>'--add-dir='+d):[]),...(id==='copilot'?pictures.map(p=>'--attachment='+p):[]),...(sheet?['--usage-output-file='+sheet]:[])],{cwd,env:mine,windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
   const exit=new Promise((resolve,reject)=>{child.once('error',()=>reject(Error(kind.name+' could not start.')));child.once('close',resolve);});void exit.catch(()=>{});
-  child.stdin.on('error',()=>{});child.stdin.end(kind.input(intro!==null?intro+prompt:resume?prompt:RULES+ASK_RULES+'\n\n'+prompt));
+  child.stdin.on('error',()=>{});child.stdin.end(kind.input(intro!==null?intro+prompt:resume?prompt:(words.read||RULES)+(words.ask||ASK_RULES)+'\n\n'+prompt));
   let why='',noise='';child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);}); // Read for the reason only, never saved: it may hold account details.
   const abort=()=>stop(child);signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();
   let buffer='',said='',done=false,failed=false;

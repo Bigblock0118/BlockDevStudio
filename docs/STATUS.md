@@ -27,7 +27,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Toolbox, Get more | Places to find add-ons, agents, models and game tools |
 | Research | Games on Steam, channels and videos on YouTube, and videos and accounts on TikTok, with notes per project. It only reads public pages |
 | Search (Ctrl+K, every page) | Tasks, chats, notes by their words, and files by name, in every project and vault |
-| Settings | Projects, notifications, agents, roles, permissions, looks, labels, updates |
+| Settings | Projects, notifications, agents, roles, permissions, looks, labels, updates. Rules: everything agents are told, to read and edit, and limits for single commands, files and websites |
 
 Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which includes Cursor's agent), local Ollama models, and four free agents that use those models: Goose, OpenCode, Qwen Code and Aider. All may change files, each in a separate copy that a person looks through first. Local models with tool support can instead be given every file on the PC, a switch in Settings, Agents, that is off at first. They then change real files at once, and the task can put those back. Models can also run in Ollama on another computer of yours, added in Settings, Agents. Files and commands stay on this PC. The four free agents use only the models on this PC.
 
@@ -60,6 +60,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Nothing pays for usage by itself. Paid routes and credits need a person's yes each time.
 - Steam is for research. Research reads public pages without keys, and posting on YouTube and TikTok stays on their own sites. TikTok lets apps for a team's own use post only as private, and Steam sales and wishlists need a key with financial rights.
 
+- Block decides every agent limit: what used to stop for a person always (commands that reach outside, files outside the project, connector steps, files that run things or steer agents) is a setting now, with asking as the standard. GitHub sign-ins, keys and paid routes stay closed.
+
 ## How a change gets out
 
 1. Work on a branch, run `npm test`, and look at the pages in light and dark, wide and narrow.
@@ -68,6 +70,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Not tested yet
 
+- Rules and stop points with real agents and on Windows. Only stand-ins were used. For Codex, a rule that stops commands switches it to asking before each command.
 - **Add approved changes automatically** with the real Claude and Codex, and with a real Godot project. Only stand-ins were used. Godot's start check sees only scripts that the game loads, so a broken script that nothing uses yet passes.
 - The Chat page with real agents, above all going on with a finished task in the same session, and on Windows. Only a stand-in for Claude was used.
 - The one chat with the real Claude, above all writing on in a finished thread. Local models and Goose were tried there on Windows, and so were the secretary passing work on, moving rooms and the task box.
@@ -118,6 +121,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Traps
 
+- `weigh` in `abilities.mjs` applies the person's rules only when it gets `own`. A new way to run an agent must pass `own: guardOf(task)`, or those rules are silently left out.
 - On the Chat page a finished task goes on through `/api/tasks/:id/say`, which uses the same start as a click. `follow` in `server.mjs` puts everything back when that start is refused. What is shown, and in which order, is decided in `public/stream.js`, which has no page code and is tested by itself.
 - Codex loads its skills, plugins and connectors in every task unless it is told not to, also in read-only ones. `codexAbilityArgs` switches them off one by one, because turning off plugins leaves the skills on.
 - Copilot names a connector only in the first message about a step. Its own settings can hold a connector the project brought along, so `acp.mjs` lists the allowed ones by name.

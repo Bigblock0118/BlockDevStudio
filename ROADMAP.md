@@ -77,6 +77,7 @@
 - [x] Agents wait in the office for an answer, with answer cards and a reply box.
 - [x] Step-by-step guide for every page, and one place to find add-ons, connectors, models and game tools.
 - [x] Control panel: model, effort, on or off, a stop point, roles, permissions and projects per agent.
+- [x] Rules page: own rules, limits for commands, files and websites, project rule files and the app's own wording.
 - [x] List of coding agents that could be added, with setup steps and plan links.
 - [x] Studio page: view and compare 3D models, images, audio and video.
 - [x] File library in the studio vault, listed for agents and able to supply files to their changes.

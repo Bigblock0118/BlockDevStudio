@@ -56,6 +56,7 @@ const ACTS=[
   /\.(bat|cmd|ps1|sh|exe|dll|so|gdextension)$/i,
   /(^|\/)(\.env(\.[^/]*)?|id_(rsa|dsa|ecdsa|ed25519)[^/]*)$|\.(pem|pfx|p12|key|keystore|jks)$/i, // Keys, by their name.
 ];
+export const keyFile=p=>ACTS.at(-1).test(p);
 export const acts=p=>ACTS.some(r=>r.test(p));
 export async function readChanges(git,w){
   let left=MAX_ALL;const all=await list(git,w),files=[];
@@ -114,7 +115,7 @@ export function approvalProblem(task,check,kind){
   if(kind&&w.check?.kind!==kind)return 'Run the project check for this version first.';
   return '';
 }
-export async function addApproved(git,project,task,check){
+export async function addApproved(git,project,task,check,{special=true,waits=()=>false}={}){
   const w=task.work;
   if(project?.autoAdd!==true||project.id!==task.projectId||w.state!=='review')return false;
   try{
@@ -122,7 +123,9 @@ export async function addApproved(git,project,task,check){
     w.autoReason=approvalProblem(task,check,kind);
     if(w.autoReason)return false;
     // The same files wait for a person here as before a merge or a test run by itself. Otherwise agents could change each other's rules.
-    const c=await readChanges(git,w);if(c.more>0||c.files.some(f=>f.acts||f.cut||holdsKey(f.diff))){w.autoReason='It changes a file that can run things or steer agents, holds something like a key, or is too long to check, so it waits for you.';return false;}
+    // The person can switch that off for all such files (special), and name files of their own that always wait.
+    const c=await readChanges(git,w),mine=c.files.find(f=>waits(f.path));if(mine){w.autoReason='Your own rule asks you before '+mine.path+' changes, so it waits for you.';return false;}
+    if(c.more>0||c.files.some(f=>special&&f.acts||f.cut||holdsKey(f.diff)||keyFile(f.path))){w.autoReason='It changes a file that can run things or steer agents, holds something like a key, or is too long to check, so it waits for you.';return false;}
     if(path.relative(path.join(w.root,w.inside||''),project.path))throw fail('The project folder changed.');
     await addChange(git,w,task.title,()=>project.autoAdd===true&&!approvalProblem(task,check,kind));
     (task.autoAdds||=[]).push({task:task.id,maker:task.provider,checker:check.provider,check:check.id,head:w.head,after:w.after,at:new Date().toISOString()});
