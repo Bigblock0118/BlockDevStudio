@@ -27,7 +27,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 | Toolbox, Get more | Places to find add-ons, agents, models and game tools |
 | Research | Games on Steam, channels and videos on YouTube, and videos and accounts on TikTok, with notes per project. It only reads public pages |
 | Search (Ctrl+K, every page) | Tasks, chats, notes by their words, and files by name, in every project and vault |
-| Settings | Projects, notifications, agents, roles, permissions, looks, labels, updates. Rules: everything agents are told, to read and edit, and limits for single commands, files and websites |
+| Settings | Projects, notifications, agents, roles, permissions (a table of all agents, and a list with every restriction of one agent at `#limits-<agent>`), looks, labels, updates. Rules: everything agents are told, to read and edit, and limits for single commands, files and websites |
 
 Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which includes Cursor's agent), local Ollama models, and four free agents that use those models: Goose, OpenCode, Qwen Code and Aider. All may change files, each in a separate copy that a person looks through first. Local models with tool support can instead be given every file on the PC, a switch in Settings, Agents, that is off at first. They then change real files at once, and the task can put those back. Models can also run in Ollama on another computer of yours, added in Settings, Agents. Files and commands stay on this PC. The four free agents use only the models on this PC.
 
