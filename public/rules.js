@@ -13,7 +13,7 @@ function create(box,{call,projects,say}){
   let data=null,editing=null,shown='',files=null;
   const busy=async(b,fn)=>{say('');if(b)b.disabled=true;try{return await fn();}catch(e){say(e.message);}finally{if(b)b.disabled=false;}};
   const send=async(b,change)=>busy(b,async()=>{data=await call('/api/rules',change);editing=null;draw();return true;});
-  const names=r=>(r.agents?.length?r.agents.map(a=>data.agents.find(x=>x.id===a)?.name||a).join(', '):'Every agent')+(r.project?', in '+(projects().find(p=>p.id===r.project)?.name||'a removed project'):'');
+  const names=r=>(r.agents?.length?r.agents.map(a=>data.agents.find(x=>x.id===a)?.name||a).join(', '):'Every agent')+(r.project?', in '+(projects().find(p=>p.id===r.project)?.name||'a removed project'):'')+(r.skip?.length?'. Switched off for '+r.skip.map(a=>data.agents.find(x=>x.id===a)?.name||a).join(', '):'');
   // Who a rule is for: every agent unless some are picked.
   function scope(now={}){
     const set=el('fieldset','who'),chips=el('div','chips'),label=el('label','','Project'),pick=el('select');set.append(el('legend','','For which agents? Pick none for all of them.'));

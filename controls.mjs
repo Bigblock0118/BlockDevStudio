@@ -51,7 +51,9 @@ export function pickUse(k,{model,effort}){
 export function setControl(all,id,change,offered){
   const k=Object.hasOwn(offered,id)?offered[id]:null;if(!k||!change||typeof change!=='object')bad('That agent has no settings here.');
   const was=all?.[id]||{},next={...was};
-  for(const key of Object.keys(change))if(!['off','model','effort','stopAt','allow','project','post','able','limit','reach'].includes(key))bad('Unknown setting');
+  for(const key of Object.keys(change))if(!['off','model','effort','stopAt','allow','project','post','able','limit','reach','standard'].includes(key))bad('Unknown setting');
+  // Back to how the agent came. What the person picked for its model, effort and stop point is no restriction, so it stays.
+  if(change.standard!==undefined){if(change.standard!==true||Object.keys(change).length>1)bad('Unknown choice');for(const key of ['deny','keepOut','posts','able','limits','reach'])delete next[key];}
   if(change.off!==undefined){if(typeof change.off!=='boolean')bad('Choose on or off.');if(change.off)next.off=true;else delete next.off;}
   const toggle=(key,name,on)=>{if(typeof on!=='boolean')bad('Choose on or off.');const list=(next[key]||[]).filter(x=>x!==name);if(!on)list.push(name);if(list.length)next[key]=list;else delete next[key];};
   if(change.allow!==undefined){const {what,on}=change.allow||{};if(!Object.hasOwn(PERMISSIONS,what)||!PERMISSIONS[what].includes(id))bad('That agent cannot be given this.');toggle('deny',what,on);}

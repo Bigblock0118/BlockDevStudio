@@ -79,6 +79,8 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 - **Files in your projects**: AGENTS.md, CLAUDE.md and similar files, and the vault's shared rules. The app refuses to save over a newer version. **Save it in Git** commits only that file.
 - **The app's own rules** can be read and rewritten. A few stay fixed because the app reads the answer by them. Changing words changes what agents are told, not what the app allows.
 
+**Every restriction of one agent** (Settings, Roles and permissions, pick the agent under Show; or All restrictions on its card). Each restriction has its own switch or choice, what you changed is marked, and what an agent's program cannot do or what stays locked is listed with the reason. Your own rules that reach the agent can be switched off for it alone. One button puts everything back to the standard. `public/limits.js` holds the rows for this list and the table. Another page can show the list with `Limits.list(box,{call,agent}).show()` and `limits.css`.
+
 **When it stops for you** (Settings, Roles and permissions) sets, per agent, what happens with commands that reach outside, install or delete, with reading files outside the project, and with connector steps. Ask me is the standard. GitHub stays closed, and steps that name a file with keys or sign-ins still ask.
 
 **What Claude may do while it works.** Settings, Roles and permissions has a choice for each kind of step: never, ask me, or by itself. Ask me is the standard, except for subagents.
