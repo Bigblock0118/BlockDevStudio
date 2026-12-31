@@ -79,7 +79,7 @@ test('the conversation goes on until the model answers, and a stuck model is tol
 
 test('settings: only local models can be given every file, and they never post',async()=>{
   const offered=await choices(async()=>[]);assert.deepEqual(setControl({},'ollama',{reach:'pc'},offered).ollama,{reach:'pc'});assert.equal(setControl({ollama:{reach:'pc'}},'ollama',{reach:'project'},offered).ollama?.reach,undefined);
-  for(const [id,reach] of [['claude','pc'],['codex','pc'],['ollama','all'],['ollama',true]])assert.throws(()=>setControl({},id,{reach},offered));assert.equal(canPost('ollama','comment'),false);assert.deepEqual(abilitiesFor({},'ollama',{edit:true}),{commands:'ask',addons:'ask'});assert.deepEqual(abilitiesFor({},'ollama'),{commands:'never',addons:'ask'});
+  for(const [id,reach] of [['claude','pc'],['codex','pc'],['ollama','all'],['ollama',true]])assert.throws(()=>setControl({},id,{reach},offered));assert.equal(canPost('ollama','comment'),false);assert.deepEqual(abilitiesFor({},'ollama',{edit:true}),{commands:'ask',helpers:'auto',addons:'ask'});assert.deepEqual(abilitiesFor({},'ollama'),{commands:'never',helpers:'auto',addons:'ask'});
 });
 
 test('whole tasks: a copy to look through, or your real files with a way back',async t=>{
@@ -106,4 +106,16 @@ test('whole tasks: a copy to look through, or your real files with a way back',a
     // A task made for the real files does not start once that is switched off, unless it can use a copy.
     const kept=await make();await call('/api/controls',{id:'ollama',change:{reach:'project'}});script=[change(),says('Changed it.')];x=await run(kept);assert.equal(x.status,'review',x.log);assert.equal(await readFile(path.join(game,'a.txt'),'utf8'),'one\n');
   }finally{child.kill();await new Promise(r=>child.once('close',r));await new Promise(r=>mock.close(r));await rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
+});
+test('a local model can send a helper that only reads, starts fresh, and cannot send its own',async()=>{
+  const dir=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-helper-')));
+  try{
+    await writeFile(path.join(dir,'save.gd'),'func save():\n  pass\n');const asked=[],crew=[],use=(name,args)=>({message:{content:'',tool_calls:[{function:{name,arguments:args}}]}}),say=content=>({message:{content}});
+    const go=(replies,o)=>{let i=0;asked.length=crew.length=0;return runLocal({model:'m',messages:[{role:'user',content:'SECRETPLAN'}],cwd:dir,edit:true,able:{helpers:'auto',commands:'auto'},signal:new AbortController().signal,crew:(id,c)=>crew.push(c.state),...o},{fetch:async(u,q)=>{asked.push(JSON.parse(q.body));return {ok:true,body:[new TextEncoder().encode(JSON.stringify({...replies[i++],done:true,prompt_eval_count:1,eval_count:1})+'\n')]};}});};
+    const job=use('use_helper',{name:'Find save',job:'Where is save?'});let answer=await go([job,use('write_file',{path:'x.gd',content:'x'}),say('In save.gd'),say('Done')]);
+    assert.equal(answer,'Done');assert.ok(asked[0].tools.some(t=>t.function.name==='use_helper'));assert.deepEqual(asked[1].tools.map(t=>t.function.name),['list_files','read_file','search']);assert.doesNotMatch(JSON.stringify(asked[1].messages),/SECRETPLAN/);
+    assert.match(asked[2].messages.at(-1).content,/only reads/);assert.match(asked[3].messages.at(-1).content,/Report from the helper[\s\S]*In save\.gd/);assert.deepEqual([crew[0],crew.at(-1)],['working','reporting']);await assert.rejects(readFile(path.join(dir,'x.gd')));
+    await go([job,say('Fine')],{able:{helpers:'ask'},approve:async()=>({ok:false})});assert.match(asked[1].messages.at(-1).content,/said no/);
+    await go([job,say('Fine')],{able:{helpers:'never'}});assert.ok(!asked[0].tools.some(t=>t.function.name==='use_helper'));assert.match(asked[1].messages.at(-1).content,/no step named/);
+  }finally{await rm(dir,{recursive:true,force:true});}
 });
