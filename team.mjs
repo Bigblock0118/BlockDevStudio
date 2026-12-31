@@ -53,7 +53,7 @@ export const hoursText=h=>h?h.from+' to '+h.to+' '+dayNames(h.days):'';
 // Hours that run past midnight belong to the day on which they start.
 export function onShift(h,at=new Date()){if(!h)return true;if(!inHours(h,at))return false;const n=at.getHours()*60+at.getMinutes(),late=mins(h.from)>=mins(h.to)&&n<mins(h.to),day=(at.getDay()+(late?6:0))%7;return !h.days?.length||h.days.includes(day);}
 // The position that a task belongs to: the one it was given to, or else the first one that its agent fills.
-export const seatOf=(team,t)=>team.positions.find(p=>p.id===t.position)||team.positions.find(p=>p.agent===t.provider&&(p.agent!=='ollama'||p.model===t.model));
+export const seatOf=(team,t)=>{const mine=team.positions.filter(p=>p.agent===t.provider&&(p.agent!=='ollama'||p.model===t.model));return team.positions.find(p=>p.id===t.position)||mine.find(p=>p.id!==team.supervisor)||mine[0];};
 // Everyone above a position, nearest first.
 export function above(team,id){const out=[];for(let p=team.positions.find(x=>x.id===id);p?.boss&&!out.includes(p.boss)&&p.boss!==id;p=team.positions.find(x=>x.id===p.boss))out.push(p.boss);return out.map(id=>team.positions.find(p=>p.id===id)).filter(Boolean);}
 export function setPosition(team,b,{projects=[],agents=[]}={}){
@@ -67,7 +67,7 @@ export function setPosition(team,b,{projects=[],agents=[]}={}){
   if(b.note!==undefined)p.note=long(b.note,600);if(b.hours!==undefined)p.hours=readHours(b.hours);
   const usual=traits(p.agent,p.model);for(const k of ['strong','weak'])if(b[k]!==undefined){p[k]=flat(b[k],240);if(p[k]===usual[k])p[k]='';}
   for(const k of ['boss','backup'])if(b[k]!==undefined){if(b[k]&&!others.some(x=>x.id===b[k]))bad('Choose a position that is on the chart.');p[k]=b[k]||'';}
-  if(b.supervisor===true)p.boss='';
+  if(b.supervisor===true||b.supervisor!==false&&team.supervisor===p.id)p.boss=''; // The supervisor reports to the person.
   for(let at=p.boss,n=0;at;at=others.find(x=>x.id===at)?.boss){if(at===p.id||++n>MAX)bad('Someone cannot report to a person below them.');}
   if(!old&&others.length>=MAX)bad('The chart has room for '+MAX+' positions.');
   const supervisor=b.supervisor===true?p.id:b.supervisor===false&&team.supervisor===p.id?'':team.supervisor;

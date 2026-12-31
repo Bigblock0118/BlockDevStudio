@@ -95,6 +95,7 @@ Describe a task, pick a project and an agent, then choose **Start** or **Save fo
 - **Copilot** can use your skills, and the connectors you added yourself. Its built-in GitHub and computer control ones stay off, and so do the ones a project brings along.
 - **Gemini** asks before each connector step. That part follows its documentation and has not run with the real program.
 - **Local models** get your skills only. The app hands them the instructions; they have no plugins or connectors.
+- **Local models in Ollama have subagents through this app.** A model can send up to eight helpers per task. A helper is the same model with a fresh memory. It only reads, sends no helpers of its own, and follows the same rules. Helpers take turns, because they share one graphics card. Goose, OpenCode, Qwen Code and Aider get none, because the app cannot hold theirs to your limits.
 - Plain chats use no add-ons.
 
 For the rest:
@@ -230,14 +231,17 @@ Suggestions are cards. The app checks each one against that role's fixed list, d
 
 ## Team page
 
-An employment chart, a supervisor, and a switch that lets work start by itself (http://127.0.0.1:4317/team). The Guide has the steps.
+The team and its levels, a supervisor, repeating tasks, and a switch that lets work start by itself (http://127.0.0.1:4317/team). The Guide has the steps.
 
-- **Who does what**: each position has an agent or model, someone it reports to, the kinds of work it is for, and its projects. **Suggest a chart** fills in a first version from the agents you have.
-- **Supervisor**: tell it what should get done. It splits the goal into jobs, picks who does each, and sets the order and time. It also advises who should do what for which project, with quality first and free local models where they are good enough. You start a plan or change the chart with a click.
-- **Work starts by itself** is off until you switch it on. Then posted tasks and started plans begin when their agent is free, and an agent with a question asks a colleague before it asks you. Permissions, stop points and usage limits still apply, and changes to a project still wait for you.
-- **Local models on this PC**: work that starts by itself can wait until you are away, for set hours, or for a game to stop using the graphics card. A local model you start yourself runs at once.
+- **Who does what**: each position has a title, an agent or model, an effort, someone it reports to, the kinds of work it is for, and optionally projects and working hours. **Suggest a team** fills in a first version from the agents you have. Drag a card onto another to change who it reports to, or use the form.
+- **Good at and weak at** start from what makers and published tests say, and from how each agent works here. You can rewrite them. Results of the last 30 days stand beside them, per project.
+- **The supervisor** splits a goal into jobs, picks who does each, and sets the order, the time, and a model and effort for one job. It can also give every agent that is ready a role, and add repeating tasks. It cannot remove a position, replace its own agent or change what an agent may do. While it is out of usage, its stand-in supervises.
+- **Work starts by itself** is off until you switch it on. Then posted tasks, plans and repeating tasks begin when their agent is free, and the supervisor's steps need no click. Its changes to the team are listed with **Undo**. An agent with a question asks its lead first, then the next one up, and a lead passes on what only you can decide. Permissions, stop points and usage limits still apply, and changes to a project still wait for you.
+- **Repeating tasks** run only while work starts by itself. A missed run is caught up within twelve hours, and one is skipped while the last is still open.
+- **See what it may do**, on each card, opens every restriction of that agent with its switches. They belong to the agent, not to the position.
+- **More settings**: work that starts by itself with a local model can wait until you are away, for set hours, or for a game to stop using the graphics card. A local model you start yourself runs at once.
 
-Limits: plans do not repeat on a schedule yet. Only NVIDIA cards are read, and only programs that take over a third of the card's memory are noticed. This was tested with stand-in programs, not with real models or on Windows.
+Limits: only NVIDIA cards are read, and only programs that take over a third of the card's memory are noticed. Working hours count only for work that starts by itself. This was tested with stand-in programs, not with real models or on Windows.
 
 ## Vaults page
 
