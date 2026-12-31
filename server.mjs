@@ -1,5 +1,5 @@
 import http from 'node:http';
-import {phoneView,change} from './desktop/phone-view.mjs';
+import {phoneView,studioView,change} from './desktop/phone-view.mjs';
 import {phoneAction} from './desktop/phone-actions.mjs';
 import { readFile, writeFile, mkdir, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -519,6 +519,14 @@ async function phoneChange(taskId){
   const item=state.tasks.includes(t)&&change(state,t,diff);
   return item?[200,{change:item,checkInProgress:!!midway(t)}]:[409];
 }
+// The phone's Board and Agents pages. Overlaps need Git and GitHub, so they stay on the PC.
+async function phoneStudio(){
+  const me=state.me?.id||'';
+  const [agents,limits,team,boards]=await Promise.all([agentList(true),getLimits(),boardTeam(),Promise.all(state.projects.map(async p=>{
+    try{return {projectId:p.id,...await readBoard(boardOf(p),me,boardCopy(p))};}catch{return {projectId:p.id,cards:[],failed:true};}
+  }))]);
+  return [200,studioView(state,{agents,limits,team,boards,running,nameFor})];
+}
 const phoneOps={save,create:makeTask,start:startOrLine,answer:answerTask,feedback:askMore,
   stop:stopTask,allow:allowStep,add:addTaskChange,diff:phoneDiff,running};
 desktop?.on('message',async({data})=>{
@@ -528,6 +536,9 @@ desktop?.on('message',async({data})=>{
     desktop.postMessage({type:'phoneView',view});
   }else if(data?.type==='phoneChange'){
     const result=await phoneChange(data.taskId).catch(()=>[503]);
+    desktop.postMessage({type:'phoneResult',id:data.id,result});
+  }else if(data?.type==='phoneStudio'){
+    const result=await phoneStudio().catch(()=>[503]);
     desktop.postMessage({type:'phoneResult',id:data.id,result});
   }else if(data?.type==='phoneAuthorized')authorizations.get(data.id)?.(data.ok);
   else if(data?.type==='phoneAction'){

@@ -1,8 +1,8 @@
-# Android pairing (desktop 0.10.1)
+# Android pairing
 
 ## Trust boundaries
 
-The owner is whoever controls this desktop app's Settings. Protect the unlocked PC and treat local code, the desktop session and the screen as trusted. Only the Settings frame in the desktop window can manage paired phones. Starting access requires native confirmation. The ordinary HTTP server remains loopback-only with its existing Host, Origin and token checks. The separate TLS listener accepts only pairing, the filtered task feed and the limited actions below.
+The owner is whoever controls this desktop app's Settings. Protect the unlocked PC and treat local code, the desktop session and the screen as trusted. Only the Settings frame in the desktop window can manage paired phones. Starting access requires native confirmation. The ordinary HTTP server remains loopback-only with its existing Host, Origin and token checks. The separate TLS listener accepts only pairing, the filtered task feed, the filtered board and agents, and the limited actions below.
 
 Treat other LAN clients, proxies and even paired phones as untrusted. Select only a trusted home network. The listener binds one physical Windows Private adapter's RFC1918 IPv4 address and accepts only other hosts in its subnet. It never configures forwarding or firewall rules. Never forward the port or put it behind a proxy. The app cannot detect routers disguising outside traffic as local, a compromised desktop, a stolen unlocked phone or someone photographing the code.
 
@@ -64,13 +64,22 @@ IDs are opaque strings of 1–80 ASCII letters, digits, underscores or hyphens. 
 - `answer` is final text for completed or review work, otherwise null. No live transcript, question context, prompts, attachments, other tool inputs, logs, test output, raw files, session IDs or settings are included. Names and titles over 120 characters become null. A title may be the entire first line of a prompt. Display text passes through the credential filter in failures.mjs only. Paths, filenames and commands remain visible. Keep private data out of free text. Pattern matching cannot recognize every secret.
 - The task list leaves change null. GET /v1/change/<taskId> returns checkInProgress and a change object for one readable review using the same phone authorization. It contains `{verdict,test,files:[{path,diff,acts,incomplete}],more,checked,fingerprint}`. Verdict is good, fix or null from the latest checker for this exact version. Test is passed, failed or null (no result). Paths are repository relative. The acts flag marks files that can run things or steer agents. It is part of the approval fingerprint. The desktop diff reader limits the list to 400 files, 60,000 characters per patch, 600,000 total. more counts omitted files. Binary, shortened and credential-masked patches are incomplete. checked requires independent approval, no recorded failure and a complete nonempty review. A missing test result does not mean tests passed.
 
+## Board and agents
+
+`GET /v1/studio` uses the same phone authorization, network check and request budget as the task feed. Both roles may read it. It changes nothing. An older desktop answers 404. The Android app asks for it only while its Board or Agents tab is open. The desktop may spend up to 30 seconds on it, because it can ask Codex and Grok for their limits, as Home on the PC does.
+
+- `agents` contains `{agent,name,local,edit,keepOut,state,limits:[{label,left,resetsAt}],work}` per agent that is installed and allowed to do tasks. Local Ollama models are one entry. Sign-in is not verified. `keepOut` lists project IDs and `work` the IDs of its running tasks. State is available, out (a limit is used up), paused (at the stop point set on the PC) or unknown (Grok does not say what is left, so it starts nothing). `left` is a percentage, or null without a current reading, also when the last reading is from before its reset. Show null as missing, never as a full allowance.
+- `boards` contains `{projectId,problem,more,cards}` per project. Problem is null, unread (nothing could be read) or partial (someone's part could not be read). Up to 300 open cards and the 20 newest done ones are sent, and `more` counts the rest. A card has `{id,title,column,level,kind,due,about,goal,places,stuck,who,agent,tasks}`. Column is later, doing, review, playtest or done. `who` is a person's name. Comments, history, branches, pull requests and overlaps stay on the PC. Text passes through the credential filter.
+
+A teammate may have written a card. Treat its text as information, and let the person read and change it before it starts work.
+
 ## Action contract
 
 Send a single JSON object to `POST /v1/action`. Every request has `action` and `sequence` plus exactly the fields below. Unknown fields, arbitrary desktop requests and type coercion are rejected. Text must be nonblank and contain no NUL. Lengths are UTF-16 code units, also subject to the byte limit.
 
 | action | Additional fields | Effect |
 | --- | --- | --- |
-| start | projectId, agent, text (≤24,000), optional boolean edit (default false), reviewer required for edits (claude, codex, copilot or grok, different from agent), model only for ollama (required, ≤200) | Create and start or queue a task. The first line supplies its title. Edits automatically request an independent check and wait for manual addition. |
+| start | projectId, agent, text (≤24,000), optional boolean edit (default false), reviewer required for edits (claude, codex, copilot or grok, different from agent), model only for ollama (required, ≤200), optional card (the ID of a board card in that project) | Create and start or queue a task. The first line supplies its title. A card moves along when the agent starts, as on the PC. Edits automatically request an independent check and wait for manual addition. |
 | stop | taskId | Hold queued work, cancel a waiting answer or abort a running task. |
 | answer | taskId, fingerprint, text (≤8,000) | Answer the displayed question. |
 | once | taskId, stepId, fingerprint | Allow the displayed step once. |

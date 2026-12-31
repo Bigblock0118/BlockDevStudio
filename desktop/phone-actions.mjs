@@ -1,7 +1,7 @@
 import {question,step,change} from './phone-view.mjs';
 
 const fields={
-  start:['projectId','agent','text','edit','model','reviewer'], stop:['taskId'],
+  start:['projectId','agent','text','edit','model','reviewer','card'], stop:['taskId'],
   answer:['taskId','fingerprint','text'], feedback:['taskId','fingerprint','text'], add:['taskId','fingerprint'],
   once:['taskId','stepId','fingerprint'], task:['taskId','stepId','fingerprint'], deny:['taskId','stepId','fingerprint','reason']
 };
@@ -12,7 +12,7 @@ function valid(a){
   const keys=fields[a.action];
   if(Object.keys(a).some(k=>k!=='action'&&k!=='sequence'&&!keys.includes(k)))return false;
   if(a.action==='start')return validId(a.projectId)&&validId(a.agent)&&words(a.text,24000)&&
-    (a.edit===undefined||typeof a.edit==='boolean')&&
+    (a.card===undefined||validId(a.card))&&(a.edit===undefined||typeof a.edit==='boolean')&&
     (a.edit?['claude','codex','copilot','grok'].includes(a.reviewer)&&a.reviewer!==a.agent:a.reviewer===undefined)&&(a.agent==='ollama'?words(a.model,200):a.model===undefined);
   return validId(a.taskId)&&(!keys.includes('stepId')||validId(a.stepId))&&
     (!keys.includes('fingerprint')||typeof a.fingerprint==='string'&&/^[a-f0-9]{64}$/.test(a.fingerprint))&&
@@ -27,7 +27,7 @@ async function perform(state,ops,a,authorize,entry){
   if(a.action==='start'){
     requireCurrent(state.projects.some(p=>p.id===a.projectId));
     const task=await ops.create({title:a.text.trim().split(/\r?\n/)[0].slice(0,120),prompt:a.text,provider:a.agent,
-      projectId:a.projectId,edit:a.edit===true,model:a.model,...(a.edit?{flow:{check:a.reviewer,rounds:0,tests:'never'}}:{})},true);
+      projectId:a.projectId,edit:a.edit===true,model:a.model,...(a.card?{card:a.card}:{}),...(a.edit?{flow:{check:a.reviewer,rounds:0,tests:'never'}}:{})},true);
     entry.taskId=task.id;
     await ops.start(task);
     return [200,{taskId:task.id}];

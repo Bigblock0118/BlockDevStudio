@@ -89,7 +89,8 @@ export function phoneAccess(snapshot,now=Date.now,grants=[],save=()=>{},lastId=0
         return [201,{key}];
       }
       const detail=/^\/v1\/change\/([\w-]{1,80})$/.exec(req.url);
-      if(!act&&(req.method!=='GET'||req.url!=='/v1/tasks'&&!detail))return [404];
+      const studio=req.url==='/v1/studio';
+      if(!act&&(req.method!=='GET'||req.url!=='/v1/tasks'&&!studio&&!detail))return [404];
       const phone=phones.get(hash);
       if(!phone||act&&phone.role!=='act')return [403];
       if(!phone.until||now()>=phone.until){phone.until=now()+60000;phone.requests=phone.actions=0;}
@@ -111,8 +112,8 @@ export function phoneAccess(snapshot,now=Date.now,grants=[],save=()=>{},lastId=0
         const result=await snapshot(action,phone.id,()=>phones.get(hash)===phone);
         return phones.get(hash)===phone?result:[403];
       }
-      if(detail){
-        const result=await snapshot(null,phone.id,null,detail[1]);
+      if(detail||studio){
+        const result=await snapshot(null,phone.id,null,detail?.[1],studio);
         return phones.get(hash)!==phone?[403]:result;
       }
       const {phoneSequences,...view}=await snapshot();

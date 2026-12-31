@@ -1,5 +1,6 @@
 package com.bigblock.blockdevstudio.companion;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -35,6 +36,25 @@ public class PhoneDecisionsTest {
         PhoneDecisions changed = new PhoneDecisions();
         changed.collect("a", "waiting", false, "", "q2", List.of());
         assertTrue(changed.needsAlert(more.pending));
+    }
+
+    @Test public void homePutsWhatWaitsForThePersonFirst() {
+        assertEquals(PhoneDecisions.NEEDS_YOU, PhoneDecisions.group("waiting", true, false));
+        assertEquals(PhoneDecisions.NEEDS_YOU, PhoneDecisions.group("running", true, false));
+        assertEquals(PhoneDecisions.NEEDS_YOU, PhoneDecisions.group("review", false, false));
+        assertEquals(PhoneDecisions.WORKING, PhoneDecisions.group("review", false, true));
+        for (String status : List.of("running", "cancelling", "answered", "waiting"))
+            assertEquals(PhoneDecisions.WORKING, PhoneDecisions.group(status, false, false));
+        assertEquals(PhoneDecisions.QUEUED, PhoneDecisions.group("queued", false, false));
+        for (String status : List.of("completed", "failed", "cancelled", "interrupted", ""))
+            assertEquals(PhoneDecisions.FINISHED, PhoneDecisions.group(status, false, false));
+    }
+
+    @Test public void aLongCardIsCutToWhatAMessageCanHold() {
+        assertEquals("Rain", PhoneDecisions.fit("Rain", 4));
+        assertEquals("Rai", PhoneDecisions.fit("Rain", 3));
+        assertEquals("a", PhoneDecisions.fit("a\nb", 6)); // A new line is sent as an escape.
+        assertEquals("a", PhoneDecisions.fit("a\ud83c\udf27b", 4)); // Never half of a character.
     }
 
     @Test public void onlyCommandApprovalAndAddingChangesRequireUnlock() {
