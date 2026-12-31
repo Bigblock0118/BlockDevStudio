@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
 import {phoneAction} from '../desktop/phone-actions.mjs';
-import {phoneView,question,step,change} from '../desktop/phone-view.mjs';
+import {phoneView,studioView,question,step,change} from '../desktop/phone-view.mjs';
 import {phoneAccess} from '../desktop/phone.mjs';
 
 function fixture(){
@@ -68,6 +68,42 @@ for(const [action,status] of Object.entries(actions)){
     }
   });
 }
+
+test('a start can name a board card, and only by a valid ID',async()=>{
+  const {t,body,send,calls}=fixture();t.status='queued';
+  assert.deepEqual(await send({...body('start'),card:'../x'}),[400]);
+  assert.deepEqual(await send({...body('start'),card:'card-1'}),[200,{taskId:'t'}]);
+  assert.equal(calls[0][1].card,'card-1');
+});
+
+test('board and agents cross field by field, and an old or missing usage reading stays unknown',()=>{
+  const now=Date.parse('2026-12-30T12:00:00.000Z'),hour=3600000,at=new Date(now+hour).toISOString();
+  const card={id:'c1',title:'Rain',about:'token=private12345',goal:'Wet',column:'doing',who:'k',agent:'codex',kind:'Art',level:'high',due:'',places:['sky.gd'],
+    after:[],stuck:'',branch:'private',pr:7,made:'2026-12-01',log:[{by:'k',name:'Kyle',text:'private',at:'2026-12-02'}],other:'private'};
+  const done=Array.from({length:25},(_,i)=>({...card,id:'d'+i,column:'done',log:[{by:'k',name:'Kyle',at:'2026-12-'+String(i+1).padStart(2,'0')}]}));
+  const state={me:{id:'b',name:'Block'},projects:[{id:'p',name:'Game',path:'private'},{id:'q',name:'Other'}],
+    tasks:[{id:'t',projectId:'p',provider:'codex',card:'c1',prompt:'private'},{id:'u',projectId:'p',provider:'codex'}]};
+  const view=studioView(state,{running:new Map([['t',{}]]),nameFor:id=>id.toUpperCase(),
+    agents:[{provider:'codex',edit:true,keepOut:['q'],offered:'private'},{provider:'claude'},{provider:'grok'},
+      {provider:'ollama',model:'qwen:9b',name:'qwen:9b (on this PC)',reach:'private'},{provider:'ollama',model:'gemma:12b',edit:true}],
+    limits:{codex:{windows:[{label:'5 hours',used:28,resetsAt:now+hour,id:'private'}],message:'private'},
+      claude:{held:true,windows:[{label:'5 hours',used:90,resetsAt:now-hour},{label:'7 days',used:null,resetsAt:now+hour}]}},
+    boards:[{projectId:'p',bad:1,cards:[...done,card]},{projectId:'q',cards:[],failed:true}]},now);
+  assert.doesNotMatch(JSON.stringify(view),/private/);
+  const row={local:false,edit:false,keepOut:[],state:'available',limits:[],work:[]};
+  assert.deepEqual(view.agents,[
+    {...row,agent:'codex',name:'CODEX',edit:true,keepOut:['q'],limits:[{label:'5 hours',left:72,resetsAt:at}],work:['t']},
+    {...row,agent:'claude',name:'CLAUDE',state:'paused',limits:[{label:'5 hours',left:null,resetsAt:null},{label:'7 days',left:null,resetsAt:at}]},
+    {...row,agent:'grok',name:'GROK',state:'unknown'},
+    {...row,agent:'ollama',name:'Local models',local:true,edit:true}]);
+  assert.deepEqual(view.starters,[{agent:'codex',model:null,name:'CODEX'},{agent:'claude',model:null,name:'CLAUDE'},{agent:'grok',model:null,name:'GROK'},
+    {agent:'ollama',model:'qwen:9b',name:'qwen:9b (on this PC)'},{agent:'ollama',model:'gemma:12b',name:'OLLAMA'}]);
+  const [p,q]=view.boards;
+  assert.deepEqual([p.problem,p.more,p.cards.length,p.cards[1].id],['partial',5,21,'d24']);
+  assert.deepEqual(p.cards[0],{id:'c1',title:'Rain',column:'doing',level:'high',kind:'Art',due:null,about:'token=...',goal:'Wet',places:['sky.gd'],
+    stuck:null,who:'Kyle',agent:'CODEX',tasks:['t']});
+  assert.deepEqual(q,{projectId:'q',problem:'unread',more:0,cards:[]});
+});
 
 test('only displayed work and safe labels cross the boundary',()=>{
   const {state,t,a,ops,diff}=fixture();

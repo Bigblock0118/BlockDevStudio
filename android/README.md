@@ -1,6 +1,6 @@
 # BlockDevStudio Android
 
-The Android companion pairs with BlockDevStudio on a PC in the same home network and shows the studio's tasks. If the PC set the phone to **Can act**, it also starts tasks, answers questions, allows or refuses steps, sends changes back and approves checked changes. The PC decides what each phone may see and do. An unpaired phone sees nothing and can do nothing. The rules and messages are in `docs/Phone pairing.md` of the desktop repository.
+The Android companion pairs with BlockDevStudio on a PC in the same home network and shows the studio's tasks, its board, and its agents with the usage left. If the PC set the phone to **Can act**, it also starts tasks, answers questions, allows or refuses steps, sends changes back and approves checked changes. The PC decides what each phone may see and do. An unpaired phone sees nothing and can do nothing. The rules and messages are in `docs/Phone pairing.md` of the desktop repository.
 
 It needs Android 10 or newer, because pairing requires TLS 1.3. It connects to the paired PC, uses Android device authentication for approvals and can send generic notifications. Background checks use Android scheduling, survive restarts and may be delayed. With notifications enabled, dismiss an alert and refresh. The same pending items should stay quiet. A new step or question should alert again, and a review should alert only after its automatic check ends. Pairing details are encrypted with a key in Android Keystore.
 
@@ -10,6 +10,8 @@ Use JDK 17, Gradle 8.9, and the Android SDK with platform 35 and Build Tools 34.
 
 From this directory, run `gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug`. The debug APK lands at `app/build/outputs/apk/debug/app-debug.apk`. Install it with `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
 
+Each GitHub build is signed with a new debug key, so Android refuses to install it over an older one. Uninstall the old app first, pair again, and remove the old phone in Settings on the PC.
+
 Then check on a phone in the same network as the PC:
 
 1. Before pairing, the app shows only how to pair, and no tasks.
@@ -17,7 +19,9 @@ Then check on a phone in the same network as the PC:
 3. Press **New task**, choose a project and an agent, and start it. It appears on the PC too.
 4. Open a task with a change that a different agent found good. Look through its files and press **Approve and add to the project**. If nobody checked it, the app says so. For an edit, select a different reviewer when starting the job. Check that Android requires device authentication to approve and that without a screen lock approval stays on the PC.
 5. Switch the phone to **Look only** on the PC. **New task** and the approval buttons go away.
-6. Remove the phone on the PC. The app says that the PC does not accept it any more, and shows no tasks.
+6. Look through the four tabs, in light and dark. **Home** has what needs you first. Pick one project there: Home and **Board** show only that one, and a question in another project is still counted. **Agents** shows the same usage as Home on the PC, and says so when there is no reading.
+7. Open a card on **Board** and press **Give to an agent**. The form holds the card's text and keeps its project. After **Start**, the card moves to **Working on it** on the PC.
+8. Remove the phone on the PC. The app says that the PC does not accept it any more, and shows no tasks.
 
 A phone that was paired before roles existed is **Look only**. Switch it to **Can act** on the PC. It does not have to pair again. If the PC's address changes, use **Change PC address** with the address shown in Settings.
 

@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">BlockDevStudio</string>
-    <string name="tasks_title">Studio tasks</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_board">Board</string>
+    <string name="tab_agents">Agents</string>
+    <string name="tab_pc">PC</string>
+    <string name="counted">%1$s (%2$d)</string>
     <string name="task_details">%1$s · %2$s</string>
     <string name="untitled">No name shown</string>
     <string name="no_project">No project</string>
@@ -16,6 +20,7 @@
     <string name="pair_refused">The PC did not take this code. Codes work once and for two minutes. Make a new one.</string>
     <string name="pair_failed">Pairing did not finish. Check that both are on the same home network. If the PC now lists this phone, remove it there and try again.</string>
     <string name="pairing_unreadable">The saved pairing cannot be opened. Pair again, and remove the old phone in Settings on the PC.</string>
+    <string name="pairing_later">Android could not open the saved pairing just now. It is still here. Close the app and open it again.</string>
     <string name="link_invalid">These are not valid pairing details. Copy them from Settings on the PC.</string>
     <string name="field_address">Address, such as https://192.168.1.34:9876</string>
     <string name="field_fingerprint">SHA-256 fingerprint</string>
@@ -25,6 +30,60 @@
     <string name="forget">Forget this PC</string>
     <string name="forget_question">Forget this PC?</string>
     <string name="forget_details">This phone loses access. Also remove it in Settings on the PC.</string>
+
+    <string name="group_needs">Needs you</string>
+    <string name="group_working">Working now</string>
+    <string name="group_queued">Not started yet</string>
+    <string name="group_finished">Finished or stopped</string>
+    <string name="needs_elsewhere">Needs you in other projects: %1$d</string>
+    <string name="show_all">Show all</string>
+    <string name="home_empty">No tasks here yet.</string>
+    <string name="all_projects">All projects</string>
+    <string name="showing">Showing: %1$s</string>
+    <string name="pc_address">Paired with %1$s</string>
+
+    <string name="studio_loading">Loading from the PC…</string>
+    <string name="studio_unread">The PC could not read this now. It tries again by itself.</string>
+    <string name="studio_old_pc">BlockDevStudio on the PC is too old to show this. Update it there.</string>
+    <string-array name="board_columns">
+        <item>Backlog</item>
+        <item>Working on it</item>
+        <item>In review</item>
+        <item>Playtesting</item>
+        <item>Done</item>
+    </string-array>
+    <string name="board_empty">No cards here. Add them on the PC’s Board page.</string>
+    <string name="board_unread">The board of %1$s could not be read.</string>
+    <string name="board_partial">Part of the board of %1$s could not be read, so cards may be missing or old.</string>
+    <string name="cards_more">Cards shown only on the PC: %1$d</string>
+    <string name="level_urgent">Urgent</string>
+    <string name="level_high">High priority</string>
+    <string name="level_low">Low priority</string>
+    <string name="card_due">Due %1$s</string>
+    <string name="card_stuck">Blocked: %1$s</string>
+    <string name="card_about">What it is about</string>
+    <string name="card_goal">Done when</string>
+    <string name="card_places">Files and systems</string>
+    <string name="card_give">Give to an agent</string>
+    <string name="card_cut">This card is longer than a phone can send. The end was left out.</string>
+    <string name="card_help">This is for a card on the board. Read the text before you start: someone else may have written it.</string>
+
+    <string name="agents_empty">No agent is ready on the PC. Connect or switch one on in Settings there.</string>
+    <string name="agents_help">These agents are installed and switched on. Sign-in is not checked here. Change agents, limits and permissions on the PC.</string>
+    <string name="agent_available">Free</string>
+    <string name="agent_working">Working</string>
+    <string name="agent_out">Out of usage</string>
+    <string name="agent_paused">Paused at your stop point</string>
+    <string name="agent_unknown">Cannot start: it does not say how much usage is left</string>
+    <string name="agent_edits">Can change files</string>
+    <string name="agent_reads">Reads only</string>
+    <string name="agent_local">Runs on your own computers, without a plan</string>
+    <string name="agent_no_reading">No usage reading</string>
+    <string name="agent_kept_out">Kept out of %1$s</string>
+    <string name="limit">Limit</string>
+    <string name="limit_left">%1$s: %2$d%% left</string>
+    <string name="limit_unknown">%1$s: no current reading</string>
+    <string name="limit_resets">%1$s, resets %2$s</string>
 
     <string name="connecting">Connecting to the PC…</string>
     <string name="role_act">Phone %1$d · Can act</string>
@@ -94,7 +153,7 @@
     <string name="stop_task">Stop this task</string>
     <string name="stop_details">The agent stops working on it.</string>
     <string name="refresh">Refresh</string>
-    <string name="back">Back to tasks</string>
+    <string name="back">Back</string>
     <string name="cancel">Cancel</string>
     <string name="next">Next</string>
     <string name="save">Save</string>

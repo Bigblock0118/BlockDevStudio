@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, `README.md` is the short introduction, and `docs/PAGES.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: December 31, 2026, for version 0.13.0._
+_Last updated: December 31, 2026, for version 0.14.0._
 
 ## What it is
 
@@ -10,7 +10,7 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 
 ## What works now
 
-Desktop Android pairing is off by default. [Pairing design and setup](Phone%20pairing.md) covers encrypted grants, optional same-network restart, address discovery, local QR codes and the separate HTTPS listener. Look only phones see task summaries, questions, approvals, final answers and change reviews. Can act phones can also direct work and add checked changes locally. The desktop records each accepted request number and its outcome. Titles can include prompt text. Paths and commands are visible. Recognized credentials are masked. Diffs load when a review opens, and request limits apply separately to each phone. The [Android app](../android/README.md) uses this to start tasks and approve steps and changes. A change can be approved there only after a different agent checked it, and phone edits automatically request that check from the selected reviewer. Android asks for biometrics or the screen lock before allowing commands or adding changes. Without a screen lock these approvals stay on the PC. Android remembers pending items, waits for automatic checks before announcing reviews, and schedules background checks across reboots. Alerts contain no project text. Reviews flag files that can run things or steer agents. Non-command steps show their targets and stay on the PC. A phone paired before roles existed is Look only until the PC switches it to Can act.
+Desktop Android pairing is off by default. [Pairing design and setup](Phone%20pairing.md) covers encrypted grants, optional same-network restart, address discovery, local QR codes and the separate HTTPS listener. Look only phones see task summaries, questions, approvals, final answers and change reviews. Can act phones can also direct work and add checked changes locally. The desktop records each accepted request number and its outcome. Titles can include prompt text. Paths and commands are visible. Recognized credentials are masked. Diffs load when a review opens, and request limits apply separately to each phone. The [Android app](../android/README.md) uses this to start tasks and approve steps and changes. A change can be approved there only after a different agent checked it, and phone edits automatically request that check from the selected reviewer. Android asks for biometrics or the screen lock before allowing commands or adding changes. Without a screen lock these approvals stay on the PC. Android remembers pending items, waits for automatic checks before announcing reviews, and schedules background checks across reboots. Alerts contain no project text. Reviews flag files that can run things or steer agents. Non-command steps show their targets and stay on the PC. A phone paired before roles existed is Look only until the PC switches it to Can act. The Android app has four tabs: Home groups the tasks and can show one project, Board shows the cards and can give one to an agent, Agents shows who is free and the usage left, and PC holds the connection. Phones of both roles can read the board and the agents. Chat with finished work, changing cards, the Building, builds and files are still on the PC only.
 
 | Page | What it does |
 | --- | --- |
@@ -35,7 +35,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Decisions that hold
 
-- It is its own desktop app. An Android version comes after the desktop app is done.
+- It is its own desktop app. The Android companion followed after 0.7.0.
 - The Block N Jimbo vault is the shared hub, split by project. Agents get only the notes of the project they work on. The app's code stays in this repository, not in the vault.
 - Work in progress goes to a game's `playtest` branch. Builds from it are what everyone plays. A build that works goes to `main` as one pull request.
 - Every project linked to GitHub gets a `playtest` branch.
@@ -76,7 +76,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Not tested yet
 
-- The Android app. It was written without an Android SDK at hand, so compiling, lint, its unit tests, Android Keystore and every screen are unproven until the **Android debug APK** workflow and a real phone have run it.
+- Most Android screens. GitHub builds the app with lint and its unit tests. On December 30, 2026 a real phone paired with version 0.13.0 and started a task. Notifications, fingerprint approvals and the four tabs have not been tried on a phone.
+- Installing a newer Android build over an older one. GitHub signs each debug APK with a new key, so the old app has to be uninstalled and the phone paired again.
 - Live Windows pairing dialogs, encrypted storage, network changes and Android camera scanning. Tests use stand-ins for Windows, decode the pairing QR payload and exercise loopback TLS, rejected peers, network interruptions and session expiry. `test/phone-walk.test.mjs` pairs, starts a job and approves a change through the real listener, server and Git, with a stand-in agent.
 - Local test versions with the live desktop UI, queued agents and Godot playback. Git operations have been tested in temporary repositories.
 - Rules and stop points with real agents and on Windows. Only stand-ins were used. For Codex, a rule that stops commands switches it to asking before each command.

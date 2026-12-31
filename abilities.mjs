@@ -1,3 +1,4 @@
+import os from 'node:os';
 import path from 'node:path';
 import {holdsSecrets,limit,namesSecrets,pathIn,ruled} from './guardrails.mjs';
 import {GIT_ACTS,harmless} from './harmless.mjs';
@@ -70,10 +71,13 @@ export function fileRule(own,file){const says=ruled(own,'file',file);return says
 export const RULED='A rule of the person says no to this. Do not try it in another form.';
 // Decides one step: yes, no, or a card for the person. "again" names what "for the rest of this task" would cover.
 // "own" holds the person's own rules and stop points (guardrails.mjs). GitHub and Git's own files stay closed whatever they say.
+// Claude Code saves long command output beside its conversation and reads it back from there. The folder is named after
+// the agent's own copy, so this never covers another task or a conversation of the person's.
+const ownOutput=(file,cwd,edit,home=os.homedir())=>{const p=path.relative(path.join(home,'.claude','projects',cwd.replace(/[^a-zA-Z0-9]/g,'-')),path.resolve(cwd,file)).split(path.sep);return edit&&p.length>2&&/^[\w-]{8,}$/.test(p[0])&&p[1]==='tool-results'&&!p.includes('..');};
 export function weigh(name,input,{able,cwd,edit,roots=[],at=cwd,shell='',own=null}){
   const i=input&&typeof input==='object'?input:{},by=(w,ask)=>!on(able,w)?{no:'This is switched off for this agent.'}:able[w]==='auto'&&!ask.always?{yes:true}:ask;
   if(['Edit','Write','MultiEdit','NotebookEdit'].includes(name)){const f=i.file_path||i.notebook_path;return !edit?{no:'This task only reads.'}:typeof f==='string'&&within(f,cwd)&&!/(^|[\\/])\.git([\\/]|$)/i.test(path.relative(cwd,path.resolve(cwd,f)))?fileRule(own,pathIn(cwd,f)):{no:'Only files inside the current folder may be changed.'};}
-  if(['Read','Glob','Grep','LS'].includes(name)){const f=i.file_path||i.path||'';if(!f||[cwd,...roots].some(r=>within(f,r)))return {yes:true};const free=limit(own,'outside');return free==='never'?{no:'Files outside the project are switched off for this agent.'}:free==='auto'&&!holdsSecrets(path.resolve(cwd,f))?{yes:true}:{what:'read a file outside the project',text:clip(f,1000),again:null};}
+  if(['Read','Glob','Grep','LS'].includes(name)){const f=i.file_path||i.path||'';if(!f||[cwd,...roots].some(r=>within(f,r))||name==='Read'&&ownOutput(f,cwd,edit))return {yes:true};const free=limit(own,'outside');return free==='never'?{no:'Files outside the project are switched off for this agent.'}:free==='auto'&&!holdsSecrets(path.resolve(cwd,f))?{yes:true}:{what:'read a file outside the project',text:clip(f,1000),again:null};}
   if(['Bash','PowerShell'].includes(name)&&GITHUB.test(clip(i.command,1e5)))return {no:VIA};
   if(['Bash','PowerShell'].includes(name)){
     const says=ruled(own,'command',clip(i.command,1e5));if(says==='never')return {no:RULED};if(says==='allow'&&on(able,'commands'))return {yes:true};

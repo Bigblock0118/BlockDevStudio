@@ -3,10 +3,12 @@ package com.bigblock.blockdevstudio.companion;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import javax.crypto.BadPaddingException;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -36,12 +38,22 @@ final class PhoneStore {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, secret(), new GCMParameterSpec(128, iv));
             String key = new String(cipher.doFinal(wrapped), StandardCharsets.US_ASCII);
-            if (!key.matches("[A-Za-z0-9_-]{43}")) throw new Exception("bad key");
+            if (!key.matches("[A-Za-z0-9_-]{43}")) throw new BrokenPairing();
             return new Session(address, port, pin, key);
         } catch (Exception e) {
+            if (!broken(e)) throw e;
             clear(context);
             throw new Exception("Saved pairing is incomplete. Pair this phone again.");
         }
+    }
+
+    /** Whether the saved pairing itself is unusable. Any other fault may pass, so the pairing is kept for the next try. */
+    static boolean broken(Exception e) {
+        return e instanceof BadPaddingException || e instanceof KeyPermanentlyInvalidatedException
+            || e instanceof IllegalArgumentException || e instanceof BrokenPairing;
+    }
+
+    static final class BrokenPairing extends Exception {
     }
 
     static void save(Context context, Session link) throws Exception {

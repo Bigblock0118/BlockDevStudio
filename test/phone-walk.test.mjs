@@ -90,10 +90,21 @@ test('a paired phone starts a job and approves a change, and an unpaired or look
   const phone=await pair('look');assert.equal((await act(phone.key,start)).status,403);
   assert.equal((await look(phone.key)).tasks.length,1);
 
+  // It reads the board and the agents too. An unpaired phone does not.
+  await pc('/api/settings',{myName:'Block'});
+  const {id:card}=await pc('/api/board/game/card',{change:{title:'Lamp',about:'Beside the door'}});assert.ok(card);
+  const studio=async key=>{const r=await send(session,key,'GET','/v1/studio');return {...r,card:r.boards?.[0].cards[0]};};
+  assert.deepEqual(await studio(stranger),{status:403,card:undefined});
+  const seen=await studio(phone.key);
+  assert.deepEqual([seen.card.id,seen.card.title,seen.card.about,seen.card.column,seen.card.tasks],[card,'Lamp','Beside the door','later',[]]);
+  assert.ok(seen.agents.some(a=>a.agent==='codex'));
+
   // The same pairing, switched to Can act on the PC, starts the job. It ends in a copy, not in the project.
   session.access.role(phone.id,'act');
-  const begun=await act(phone.key,start);assert.equal(begun.status,200);
+  const begun=await act(phone.key,{...start,card});assert.equal(begun.status,200);
   assert.equal((await act(phone.key,start)).status,409);
+  await until('the card to move along',async()=>(await pc('/api/board')).cards[0].column==='doing');
+  const moved=(await studio(phone.key)).card;assert.deepEqual([moved.agent,moved.who,moved.tasks],['Codex','Block',[begun.taskId]]);
   const task=async id=>{
     const row=(await look(phone.key)).tasks.find(x=>x.id===id);
     assert.equal(row.change,null);

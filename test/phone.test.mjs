@@ -107,6 +107,17 @@ test('request budgets are per phone and summaries never ask for patches',async()
   assert.deepEqual(loaded,['job']);
 });
 
+test('the board and agents need a paired phone and use its request budget',async()=>{
+  let reads=0;
+  const access=phoneAccess((action,id,guard,taskId,studio)=>{assert.ok(studio&&!action&&!taskId);reads++;return [200,{agents:[],boards:[]}];});
+  const send=(key,method='GET',url='/v1/studio')=>access.request({method,url,headers:{host:'pc',authorization:'Bearer '+key}},'pc');
+  assert.deepEqual(await send('unknown'),[403]);
+  const {key}=(await send(access.issue('look').code,'POST','/v1/pair'))[1];
+  assert.deepEqual(await send(key,'POST'),[404]);assert.deepEqual(await send(key,'GET','/v1/studio/x'),[404]);assert.equal(reads,0);
+  for(let i=0;i<120;i++)assert.deepEqual(await send(key),[200,{agents:[],boards:[]}]);
+  assert.deepEqual(await send(key),[429]);assert.equal(reads,120);
+});
+
 test('a cancelled check stays stopping, suppresses its error and accepts the next start',async()=>{
   const check=Promise.withResolvers();
   let probes=0;

@@ -32,6 +32,10 @@ test('files outside the copy, unknown tools and connectors are never let through
   const go=(name,input,more)=>weigh(name,input,{able:all,cwd,edit:true,...more});
   assert.ok(go('Write',{file_path:path.join(cwd,'a.gd')}).yes);for(const f of ['../x','.git/hooks/pre-commit',path.resolve('/etc/x')])assert.ok(go('Edit',{file_path:f}).no,f);assert.ok(go('Edit',{file_path:'a'},{edit:false}).no);assert.ok(go('Write',{}).no);
   assert.ok(go('Read',{file_path:'a'}).yes);assert.ok(go('Read',{file_path:path.resolve('/notes/a.md')}).what);assert.ok(go('Read',{file_path:path.resolve('/notes/a.md')},{roots:[path.resolve('/notes')]}).yes);
+  const saved=(dir,...rest)=>path.join(os.homedir(),'.claude','projects',dir.replace(/[^a-zA-Z0-9]/g,'-'),...rest),id='0b1c2d3e-1111';
+  assert.ok(go('Read',{file_path:saved(cwd,id,'tool-results','a.txt')}).yes);
+  for(const f of [saved(cwd,id+'.jsonl'),saved(cwd+'2',id,'tool-results','a.txt'),saved(cwd,id,'tool-results')])assert.ok(go('Read',{file_path:f}).what,f);
+  assert.ok(go('Read',{file_path:saved(cwd,id,'tool-results','a.txt')},{edit:false}).what);
   assert.ok(go('mcp__github__merge_pull_request',{}).no);assert.ok(go('mcp__github__list_issues',{}).what);assert.ok(go('mcp__notes__merge',{}).what);const env=withoutGitHub({PATH:'p',GH_TOKEN:'x',GITHUB_TOKEN:'x',SSH_AUTH_SOCK:'x'},'/none');assert.ok(!env.GH_TOKEN&&!env.GITHUB_TOKEN&&!env.SSH_AUTH_SOCK);assert.deepEqual([env.PATH,env.GH_CONFIG_DIR,env.GIT_CONFIG_KEY_0,env.GIT_CONFIG_VALUE_0],['p','/none','credential.helper','']);assert.ok(go('CronCreate',{}).no);assert.equal(go('WebFetch',{url:'https://a.b/c'},{able:{...all,web:'ask'}}).again,'WebFetch a.b');
 });
 test('Claude waits for your yes, a no reaches it, and stopping counts as no',{skip:process.platform==='win32'},async()=>{

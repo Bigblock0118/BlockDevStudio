@@ -11,6 +11,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.text.format.DateUtils;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.ArrayAdapter;
@@ -25,7 +26,10 @@ import android.widget.Toast;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -44,14 +48,31 @@ public final class TaskListActivity extends Activity {
     private int MUTED = 0xFFBFC6D7;
     private static final int REFRESH_MS = 15000;
     private static final int MAX_BODY = 16384;
+    private static final int MAX_DRAFT = 15000; // Leaves room for the rest of a start message.
     // The PC's own names for its agents. It refuses one that is missing, switched off or not allowed in the project.
     private static final String[] AGENTS = {"claude", "codex", "gemini", "copilot", "grok"};
+
+    private static final int TAB_HOME = 0;
+    private static final int TAB_BOARD = 1;
+    private static final int TAB_AGENTS = 2;
+    private static final int TAB_PC = 3;
+    private static final int[] TABS = {R.string.tab_home, R.string.tab_board, R.string.tab_agents, R.string.tab_pc};
+    private static final String[] COLUMNS = {"later", "doing", "review", "playtest", "done"};
+    private static final int FINISHED_SHOWN = 6;
 
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refreshLater = this::refresh;
     private PhoneStore.Session pc;
     private JSONObject feed;
+    private JSONObject studio; // The board and the agents, read only while one of those tabs is open.
+    private int studioProblem;
+    private JSONArray starters; // Who can start work, as the PC last said. Nothing until it was asked once.
+    private int tab = TAB_HOME;
+    private String project = "";
+    private boolean allFinished;
+    private ScrollView scroll;
+    private LinearLayout tabs;
     private String shown = "";
     private String notice = "";
     private boolean loading;
@@ -70,14 +91,23 @@ public final class TaskListActivity extends Activity {
             MUTED = 0xFF455065;
         }
         super.onCreate(savedInstanceState);
-        ScrollView scroll = page();
+        scroll = page();
         content = (LinearLayout) scroll.getChildAt(0);
-        setContentView(scroll);
+        tabs = new LinearLayout(this);
+        tabs.setBackgroundColor(CARD);
+        LinearLayout root = column();
+        root.setBackgroundColor(PAGE);
+        root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        root.addView(tabs, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        keepClear(root);
+        setContentView(root);
+        project = getPreferences(MODE_PRIVATE).getString("project", "");
         try {
             pc = PhoneStore.load(this);
         } catch (Exception e) {
-            PhoneStore.clear(this);
-            notice = getString(R.string.pairing_unreadable);
+            // Android's key store can fail for a moment, for example just after a restart. Such a pairing is kept.
+            notice = getString(PhoneStore.paired(this) ? R.string.pairing_later : R.string.pairing_unreadable);
         }
         if (pc != null) notifications();
         draw();
@@ -196,7 +226,10 @@ public final class TaskListActivity extends Activity {
     private void use(PhoneStore.Session pairing) {
         pc = pairing;
         notifications();
+        tab = TAB_HOME;
         feed = null;
+        studio = null;
+        starters = null;
         shown = "";
         notice = "";
         draw();
@@ -235,7 +268,11 @@ public final class TaskListActivity extends Activity {
                 PhoneStore.clear(this);
                 PhoneNotifications.stop(this);
                 pc = null;
+                tab = TAB_HOME;
+                choose("");
                 feed = null;
+                studio = null;
+                starters = null;
                 shown = "";
                 notice = "";
                 draw();
@@ -258,6 +295,10 @@ public final class TaskListActivity extends Activity {
         return DesktopConnection.send(from.address, from.port, from.pin, "GET", "/v1/tasks", from.key, null);
     }
 
+    private boolean needsStudio() {
+        return tab == TAB_BOARD || tab == TAB_AGENTS;
+    }
+
     private void refresh() {
         handler.removeCallbacks(refreshLater);
         if (pc == null || acting || loading || !visible) {
@@ -265,15 +306,35 @@ public final class TaskListActivity extends Activity {
         }
         loading = true;
         PhoneStore.Session from = pc;
+        boolean more = needsStudio() || starters == null && feed != null; // The tasks are never kept waiting for it.
         network.execute(() -> {
             JSONObject found = null;
+            JSONObject extra = null;
             String body = "";
             int problem = 0;
+            int extraProblem = 0;
             try {
                 DesktopConnection.Reply reply = tasks(from);
                 if (reply.status == 200) {
                     body = reply.body;
                     found = new JSONObject(body);
+                    if (more) {
+                        // The tasks that arrived are shown, whatever becomes of this second question.
+                        try {
+                            DesktopConnection.Reply second = DesktopConnection.send(
+                                from.address, from.port, from.pin, "GET", "/v1/studio", from.key, null);
+                            if (second.status == 200) {
+                                extra = new JSONObject(second.body);
+                                body += second.body;
+                            } else {
+                                extraProblem = second.status == 404 ? R.string.studio_old_pc : R.string.studio_unread;
+                            }
+                        } catch (DesktopConnection.WrongDesktop e) {
+                            throw e;
+                        } catch (IOException | JSONException e) {
+                            extraProblem = R.string.studio_unread;
+                        }
+                    }
                 } else {
                     problem = reply.status == 403 ? R.string.not_paired_any_more : R.string.pc_paused;
                 }
@@ -282,7 +343,9 @@ public final class TaskListActivity extends Activity {
             } catch (IOException | GeneralSecurityException | JSONException e) {
                 problem = R.string.pc_unreachable;
             }
-            JSONObject result = found;
+            JSONObject result = problem == 0 ? found : null;
+            JSONObject board = problem == 0 ? extra : null;
+            int boardProblem = extraProblem;
             String text = body;
             int said = problem;
             onScreen(() -> {
@@ -293,14 +356,24 @@ public final class TaskListActivity extends Activity {
                     return;
                 }
                 String now = said == 0 ? "" : getString(said);
-                if (!now.equals(notice) || !text.equals(shown)) {
+                if (board != null) {
+                    starters = board.optJSONArray("starters");
+                }
+                if (said == 0 && starters == null && boardProblem == R.string.studio_old_pc) {
+                    starters = new JSONArray(); // Only the usual agents can be offered then.
+                }
+                if (!now.equals(notice) || !text.equals(shown) || boardProblem != studioProblem) {
                     notice = now;
                     shown = text;
                     if (result != null) PhoneNotifications.update(this, result);
                     feed = result; // An old list is never left up as if it were current.
+                    studio = board;
+                    studioProblem = boardProblem;
                     draw();
                 }
-                if (visible) {
+                if (!more && (needsStudio() || result != null && starters == null)) {
+                    refresh(); // A tab was opened meanwhile, or the agents for new tasks are not known yet.
+                } else if (visible) {
                     handler.postDelayed(refreshLater, REFRESH_MS);
                 }
             });
@@ -392,7 +465,8 @@ public final class TaskListActivity extends Activity {
 
     private void draw() {
         content.removeAllViews();
-        heading(content, getString(R.string.tasks_title));
+        drawTabs();
+        heading(content, getString(pc == null ? R.string.app_name : TABS[tab]));
         if (!notice.isEmpty()) {
             content.addView(label(notice, 16, TEXT));
         }
@@ -401,30 +475,323 @@ public final class TaskListActivity extends Activity {
             button(content, R.string.pair_typed, this::typePairing);
             return;
         }
-        boolean canAct = canAct();
-        if (feed != null) {
-            content.addView(label(getString(canAct ? R.string.role_act : R.string.role_look,
-                feed.optInt("phoneId")), 15, MUTED));
-        } else if (notice.isEmpty()) {
+        if (feed == null && notice.isEmpty()) {
             content.addView(label(getString(R.string.connecting), 16, MUTED));
         }
-        if (canAct) {
-            button(content, R.string.new_task, this::newTask);
+        if (tab == TAB_PC) {
+            drawPc();
+        } else if (feed != null && tab == TAB_HOME) {
+            drawHome();
+        } else if (feed != null && studio == null) {
+            content.addView(label(getString(studioProblem == 0 ? R.string.studio_loading : studioProblem), 16, MUTED));
+        } else if (feed != null && tab == TAB_BOARD) {
+            drawBoard();
+        } else if (feed != null) {
+            drawAgents();
         }
+    }
+
+    private void drawTabs() {
+        tabs.removeAllViews();
+        tabs.setVisibility(pc == null ? View.GONE : View.VISIBLE);
+        int needs = 0;
         for (JSONObject task : list(feed, "tasks")) {
-            LinearLayout card = card(content);
-            TextView title = label(or(task, "title", R.string.untitled), 18, TEXT);
-            title.setTypeface(null, Typeface.BOLD);
-            card.addView(title);
-            card.addView(label(getString(R.string.task_details,
-                or(task, "project", R.string.no_project), status(task)), 15, MUTED));
-            card.setClickable(true);
-            card.setFocusable(true);
-            card.setOnClickListener(view -> open(task));
+            if (group(task) == PhoneDecisions.NEEDS_YOU) needs++;
+        }
+        for (int i = 0; i < TABS.length; i++) {
+            int to = i;
+            String name = getString(TABS[i]);
+            Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
+            button.setAllCaps(false);
+            button.setMinWidth(0);
+            button.setMinimumWidth(0);
+            button.setText(i == TAB_HOME && needs > 0 ? getString(R.string.counted, name, needs) : name);
+            button.setTextColor(i == tab ? TEXT : MUTED);
+            button.setTypeface(null, i == tab ? Typeface.BOLD : Typeface.NORMAL);
+            button.setSelected(i == tab);
+            button.setOnClickListener(view -> show(to));
+            tabs.addView(button, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        }
+    }
+
+    private void show(int to) {
+        tab = to;
+        draw();
+        scroll.scrollTo(0, 0);
+        refresh();
+    }
+
+    private void drawPc() {
+        content.addView(label(getString(R.string.pc_address, pc.address + ":" + pc.port), 15, MUTED));
+        if (feed != null) {
+            content.addView(label(getString(canAct() ? R.string.role_act : R.string.role_look,
+                feed.optInt("phoneId")), 15, MUTED));
         }
         button(content, R.string.refresh, this::refresh);
         button(content, R.string.change_address, this::changeAddress);
         button(content, R.string.forget, this::forget);
+    }
+
+    private void drawHome() {
+        if (canAct()) {
+            button(content, R.string.new_task, () -> newTask(chosen(), "", ""));
+        } else {
+            content.addView(label(getString(R.string.look_only), 15, MUTED));
+        }
+        drawFilter();
+        String only = chosen();
+        List<List<JSONObject>> groups = new ArrayList<>();
+        for (int i = 0; i < PhoneDecisions.GROUPS; i++) groups.add(new ArrayList<>());
+        int elsewhere = 0;
+        for (JSONObject task : list(feed, "tasks")) {
+            int group = group(task);
+            if (only.isEmpty() || only.equals(value(task, "projectId"))) {
+                groups.get(group).add(task);
+            } else if (group == PhoneDecisions.NEEDS_YOU) {
+                elsewhere++;
+            }
+        }
+        if (elsewhere > 0) {
+            button(content, getString(R.string.needs_elsewhere, elsewhere), () -> {
+                choose("");
+                draw();
+            });
+        }
+        int[] names = {R.string.group_needs, R.string.group_working, R.string.group_queued, R.string.group_finished};
+        boolean empty = true;
+        for (int i = 0; i < names.length; i++) {
+            List<JSONObject> found = groups.get(i);
+            if (found.isEmpty()) continue;
+            empty = false;
+            groupHeading(getString(names[i]), found.size());
+            boolean cut = i == PhoneDecisions.FINISHED && !allFinished && found.size() > FINISHED_SHOWN;
+            for (JSONObject task : cut ? found.subList(0, FINISHED_SHOWN) : found) {
+                String line = getString(R.string.task_details, or(task, "project", R.string.no_project), status(task));
+                item(or(task, "title", R.string.untitled), line, () -> open(task));
+            }
+            if (cut) {
+                button(content, R.string.show_all, () -> {
+                    allFinished = true;
+                    draw();
+                });
+            }
+        }
+        if (empty) content.addView(label(getString(R.string.home_empty), 16, MUTED));
+    }
+
+    private static int group(JSONObject task) {
+        return PhoneDecisions.group(value(task, "status"),
+            !task.isNull("question") || !list(task, "steps").isEmpty(), task.optBoolean("checkInProgress"));
+    }
+
+    // ---- One project at a time, on Home and on the board
+
+    /** The project picked on this phone, or nothing when the PC no longer has it. */
+    private String chosen() {
+        for (JSONObject one : list(feed, "projects")) {
+            if (!project.isEmpty() && project.equals(value(one, "id"))) return project;
+        }
+        return "";
+    }
+
+    private void choose(String id) {
+        project = id;
+        getPreferences(MODE_PRIVATE).edit().putString("project", id).apply();
+    }
+
+    private String projectName(String id) {
+        for (JSONObject one : list(feed, "projects")) {
+            if (id.equals(value(one, "id"))) return or(one, "name", R.string.untitled);
+        }
+        return getString(R.string.no_project);
+    }
+
+    private void drawFilter() {
+        List<String> ids = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        ids.add("");
+        names.add(getString(R.string.all_projects));
+        for (JSONObject one : list(feed, "projects")) {
+            if (value(one, "id").isEmpty()) continue;
+            ids.add(value(one, "id"));
+            names.add(or(one, "name", R.string.untitled));
+        }
+        if (ids.size() < 3) return;
+        int now = Math.max(0, ids.indexOf(chosen()));
+        button(content, getString(R.string.showing, names.get(now)), () -> new AlertDialog.Builder(this)
+            .setTitle(R.string.field_project)
+            .setSingleChoiceItems(names.toArray(new String[0]), now, (dialog, which) -> {
+                choose(ids.get(which));
+                dialog.dismiss();
+                draw();
+            }).setNegativeButton(R.string.cancel, null).show());
+    }
+
+    // ---- The board. Cards are changed on the PC. A card's work can be given to an agent from here.
+
+    private void drawBoard() {
+        drawFilter();
+        String only = chosen();
+        String[] names = getResources().getStringArray(R.array.board_columns);
+        List<JSONObject> boards = new ArrayList<>();
+        boolean empty = true;
+        for (JSONObject board : list(studio, "boards")) {
+            String id = value(board, "projectId");
+            if (!only.isEmpty() && !only.equals(id)) continue;
+            boards.add(board);
+            if (!value(board, "problem").isEmpty()) {
+                content.addView(label(getString(value(board, "problem").equals("unread")
+                    ? R.string.board_unread : R.string.board_partial, projectName(id)), 15, TEXT));
+                empty = false;
+            }
+        }
+        for (int i = 0; i < COLUMNS.length; i++) {
+            List<JSONObject> cards = new ArrayList<>();
+            List<String> projects = new ArrayList<>();
+            for (JSONObject board : boards) {
+                for (JSONObject card : list(board, "cards")) {
+                    if (!COLUMNS[i].equals(value(card, "column"))) continue;
+                    cards.add(card);
+                    projects.add(value(board, "projectId"));
+                }
+            }
+            if (cards.isEmpty()) continue;
+            empty = false;
+            groupHeading(names[i], cards.size());
+            for (int j = 0; j < cards.size(); j++) {
+                JSONObject card = cards.get(j);
+                String id = projects.get(j);
+                item(or(card, "title", R.string.untitled), cardDetails(card, id), () -> openCard(card, id));
+            }
+        }
+        int more = 0;
+        for (JSONObject board : boards) more += board.optInt("more");
+        if (more > 0) content.addView(label(getString(R.string.cards_more, more), 15, MUTED));
+        if (empty) content.addView(label(getString(R.string.board_empty), 16, MUTED));
+    }
+
+    private String cardDetails(JSONObject card, String projectId) {
+        List<String> parts = new ArrayList<>();
+        parts.add(projectName(projectId));
+        switch (value(card, "level")) {
+            case "urgent": parts.add(getString(R.string.level_urgent)); break;
+            case "high": parts.add(getString(R.string.level_high)); break;
+            case "low": parts.add(getString(R.string.level_low)); break;
+            default: break;
+        }
+        for (String part : new String[] {"kind", "who", "agent"}) {
+            if (!value(card, part).isEmpty()) parts.add(value(card, part));
+        }
+        if (!value(card, "due").isEmpty()) parts.add(getString(R.string.card_due, value(card, "due")));
+        if (!value(card, "stuck").isEmpty()) parts.add(getString(R.string.card_stuck, value(card, "stuck")));
+        return String.join(" · ", parts);
+    }
+
+    private void openCard(JSONObject card, String projectId) {
+        Dialog page = dialog();
+        LinearLayout body = inside(page);
+        heading(body, or(card, "title", R.string.untitled));
+        body.addView(label(cardDetails(card, projectId), 15, MUTED));
+        String places = places(card);
+        int[] titles = {R.string.card_about, R.string.card_goal, R.string.card_places};
+        String[] texts = {value(card, "about"), value(card, "goal"), places};
+        for (int i = 0; i < titles.length; i++) {
+            if (texts[i].isEmpty()) continue;
+            LinearLayout part = card(body);
+            section(part, titles[i]);
+            part.addView(selectable(texts[i]));
+        }
+        linkedTasks(body, card.optJSONArray("tasks"));
+        if (canAct() && !"done".equals(value(card, "column")) && !value(card, "id").isEmpty()) {
+            button(body, R.string.card_give, () -> {
+                page.dismiss();
+                String whole = draft(card, places);
+                String fits = PhoneDecisions.fit(whole, MAX_DRAFT);
+                if (fits.length() < whole.length()) toast(R.string.card_cut);
+                newTask(projectId, value(card, "id"), fits);
+            });
+        }
+        button(body, R.string.back, page::dismiss);
+        page.show();
+    }
+
+    private static String places(JSONObject card) {
+        StringBuilder text = new StringBuilder();
+        JSONArray items = card.optJSONArray("places");
+        for (int i = 0; items != null && i < items.length(); i++) {
+            text.append(i == 0 ? "- " : "\n- ").append(items.optString(i));
+        }
+        return text.toString();
+    }
+
+    // The same words as "Give to an agent" on the PC's board. The person reads and changes them before anything starts.
+    private static String draft(JSONObject card, String places) {
+        String about = value(card, "about");
+        String goal = value(card, "goal");
+        return value(card, "title") + (about.isEmpty() ? "" : "\n\n" + about)
+            + (goal.isEmpty() ? "" : "\n\nDone when:\n" + goal)
+            + (places.isEmpty() ? "" : "\n\nFiles and systems this is about:\n" + places);
+    }
+
+    private void linkedTasks(LinearLayout parent, JSONArray ids) {
+        for (int i = 0; ids != null && i < ids.length(); i++) {
+            for (JSONObject task : list(feed, "tasks")) {
+                if (ids.optString(i).equals(value(task, "id"))) {
+                    button(parent, getString(R.string.task_details,
+                        or(task, "title", R.string.untitled), status(task)), () -> open(task));
+                }
+            }
+        }
+    }
+
+    // ---- The agents. A missing reading is shown as missing, never as a full allowance.
+
+    private void drawAgents() {
+        List<JSONObject> agents = list(studio, "agents");
+        if (agents.isEmpty()) content.addView(label(getString(R.string.agents_empty), 16, MUTED));
+        for (JSONObject agent : agents) {
+            LinearLayout card = card(content);
+            title(card, or(agent, "name", R.string.untitled));
+            card.addView(label(getString(agentState(agent)), 15, TEXT));
+            card.addView(label(getString(agent.optBoolean("edit") ? R.string.agent_edits : R.string.agent_reads), 15, MUTED));
+            List<JSONObject> limits = list(agent, "limits");
+            for (JSONObject limit : limits) {
+                String name = or(limit, "label", R.string.limit);
+                String line = limit.isNull("left") ? getString(R.string.limit_unknown, name)
+                    : getString(R.string.limit_left, name, limit.optInt("left"));
+                String resets = when(value(limit, "resetsAt"));
+                card.addView(label(resets.isEmpty() ? line : getString(R.string.limit_resets, line, resets), 15, MUTED));
+            }
+            if (limits.isEmpty()) {
+                card.addView(label(getString(agent.optBoolean("local")
+                    ? R.string.agent_local : R.string.agent_no_reading), 15, MUTED));
+            }
+            JSONArray out = agent.optJSONArray("keepOut");
+            for (int i = 0; out != null && i < out.length(); i++) {
+                card.addView(label(getString(R.string.agent_kept_out, projectName(out.optString(i))), 15, MUTED));
+            }
+            linkedTasks(card, agent.optJSONArray("work"));
+        }
+        content.addView(label(getString(R.string.agents_help), 15, MUTED));
+    }
+
+    private static int agentState(JSONObject agent) {
+        JSONArray work = agent.optJSONArray("work");
+        switch (value(agent, "state")) {
+            case "out": return R.string.agent_out;
+            case "paused": return R.string.agent_paused;
+            case "unknown": return R.string.agent_unknown;
+            default: return work != null && work.length() > 0 ? R.string.agent_working : R.string.agent_available;
+        }
+    }
+
+    private String when(String time) {
+        try {
+            return time.isEmpty() ? "" : DateUtils.formatDateTime(this, Instant.parse(time).toEpochMilli(),
+                DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_SHOW_WEEKDAY | DateUtils.FORMAT_ABBREV_WEEKDAY);
+        } catch (DateTimeParseException e) {
+            return "";
+        }
     }
 
     private boolean canAct() {
@@ -451,23 +818,45 @@ public final class TaskListActivity extends Activity {
         }
     }
 
-    private void newTask() {
+    /** The form for a task. Work for a board card stays in the card's project. */
+    private void newTask(String projectId, String cardId, String draft) {
         List<String> ids = new ArrayList<>();
         List<String> names = new ArrayList<>();
-        for (JSONObject project : list(feed, "projects")) {
-            if (!value(project, "id").isEmpty()) {
-                ids.add(value(project, "id"));
-                names.add(or(project, "name", R.string.untitled));
+        for (JSONObject one : list(feed, "projects")) {
+            if (!value(one, "id").isEmpty()) {
+                ids.add(value(one, "id"));
+                names.add(or(one, "name", R.string.untitled));
             }
         }
-        if (ids.isEmpty()) {
+        if (ids.isEmpty() || !cardId.isEmpty() && !ids.contains(projectId)) {
             toast(R.string.no_projects);
             return;
         }
         LinearLayout form = form();
-        Spinner project = choice(form, R.string.field_project, names.toArray(new String[0]));
-        Spinner agent = choice(form, R.string.field_agent, getResources().getStringArray(R.array.agents));
+        if (!cardId.isEmpty()) form.addView(label(getString(R.string.card_help), 15, MUTED));
+        Spinner place = choice(form, R.string.field_project, names.toArray(new String[0]));
+        place.setSelection(Math.max(0, ids.indexOf(projectId)));
+        place.setEnabled(cardId.isEmpty());
+        List<String> agents = new ArrayList<>();
+        List<String> models = new ArrayList<>();
+        List<String> agentNames = new ArrayList<>();
+        for (int i = 0; starters != null && i < starters.length(); i++) {
+            JSONObject one = starters.optJSONObject(i);
+            if (one == null || value(one, "agent").isEmpty()) continue;
+            agents.add(value(one, "agent"));
+            models.add(value(one, "model"));
+            agentNames.add(or(one, "name", R.string.untitled));
+        }
+        if (agents.isEmpty()) {
+            for (String one : AGENTS) {
+                agents.add(one);
+                models.add("");
+            }
+            agentNames.addAll(Arrays.asList(getResources().getStringArray(R.array.agents)));
+        }
+        Spinner agent = choice(form, R.string.field_agent, agentNames.toArray(new String[0]));
         EditText words = input(form, R.string.field_task, true);
+        words.setText(draft);
         CheckBox edit = new CheckBox(this);
         edit.setText(R.string.may_edit);
         form.addView(edit);
@@ -482,9 +871,12 @@ public final class TaskListActivity extends Activity {
                 toast(R.string.write_something);
                 return;
             }
-            JSONObject start = action("start", "projectId", ids.get(project.getSelectedItemPosition()),
-                "agent", AGENTS[agent.getSelectedItemPosition()], "text", text(words));
+            JSONObject start = action("start", "projectId", ids.get(place.getSelectedItemPosition()),
+                "agent", agents.get(agent.getSelectedItemPosition()), "text", text(words));
             try {
+                if (!cardId.isEmpty()) start.put("card", cardId);
+                String model = models.get(agent.getSelectedItemPosition());
+                if (!model.isEmpty()) start.put("model", model);
                 start.put("edit", edit.isChecked());
                 if (edit.isChecked()) {
                     String check = reviewers[reviewer.getSelectedItemPosition()];
@@ -504,11 +896,8 @@ public final class TaskListActivity extends Activity {
     // ---- One task. This page does not change while it is open, so a decision is about exactly what it shows.
 
     private void open(JSONObject task) {
-        Dialog page = new Dialog(this, PAGE == 0xFF171923
-            ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
-        ScrollView scroll = page();
-        LinearLayout body = (LinearLayout) scroll.getChildAt(0);
-        page.setContentView(scroll);
+        Dialog page = dialog();
+        LinearLayout body = inside(page);
         boolean canAct = canAct();
         String id = value(task, "id");
         heading(body, or(task, "title", R.string.untitled));
@@ -769,18 +1158,59 @@ public final class TaskListActivity extends Activity {
     private ScrollView page() {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(PAGE);
+        LinearLayout inside = column();
+        inside.setPadding(dp(20), dp(24), dp(20), dp(24));
+        scroll.addView(inside);
+        return scroll;
+    }
+
+    /** Keeps the outermost view of a window clear of the system bars and the camera. */
+    private void keepClear(View outer) {
         if (Build.VERSION.SDK_INT >= 35) {
-            scroll.setOnApplyWindowInsetsListener((view, insets) -> {
+            outer.setOnApplyWindowInsetsListener((view, insets) -> {
                 Insets safeArea = insets.getInsets(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
                 view.setPadding(safeArea.left, safeArea.top, safeArea.right, safeArea.bottom);
                 return insets;
             });
         }
-        LinearLayout inside = column();
-        inside.setPadding(dp(20), dp(24), dp(20), dp(24));
-        scroll.addView(inside);
-        return scroll;
+    }
+
+    /** A page over the whole screen. Fill what inside() returns. */
+    private Dialog dialog() {
+        return new Dialog(this, PAGE == 0xFF171923
+            ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
+    }
+
+    private LinearLayout inside(Dialog dialog) {
+        ScrollView whole = page();
+        keepClear(whole);
+        dialog.setContentView(whole);
+        return (LinearLayout) whole.getChildAt(0);
+    }
+
+    /** One task or board card in a list. */
+    private void item(String name, String details, Runnable press) {
+        LinearLayout card = card(content);
+        title(card, name);
+        card.addView(label(details, 15, MUTED));
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setOnClickListener(view -> press.run());
+    }
+
+    private void title(LinearLayout parent, String text) {
+        TextView title = label(text, 18, TEXT);
+        title.setTypeface(null, Typeface.BOLD);
+        parent.addView(title);
+    }
+
+    private void groupHeading(String name, int count) {
+        TextView heading = label(getString(R.string.counted, name, count), 20, TEXT);
+        heading.setTypeface(null, Typeface.BOLD);
+        heading.setAccessibilityHeading(true);
+        heading.setPadding(0, dp(20), 0, 0);
+        content.addView(heading);
     }
 
     private ScrollView scrolling(View inside) {
