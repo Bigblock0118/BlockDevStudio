@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, `README.md` is the short introduction, and `docs/PAGES.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: December 31, 2026, for version 0.12.0._
+_Last updated: December 31, 2026, for version 0.13.0._
 
 ## What it is
 
@@ -10,9 +10,11 @@ One desktop app for a small game studio to run its AI agents, projects, notes, b
 
 ## What works now
 
+Desktop Android pairing is off by default. [Pairing design and setup](Phone%20pairing.md) covers encrypted grants, optional same-network restart, address discovery, local QR codes and the separate HTTPS listener. Look only phones see task summaries, questions, approvals, final answers and change reviews. Can act phones can also direct work and add checked changes locally. The desktop records each accepted request number and its outcome. Titles can include prompt text. Paths and commands are visible. Recognized credentials are masked. Diffs load when a review opens, and request limits apply separately to each phone. The [Android app](../android/README.md) uses this to start tasks and approve steps and changes. A change can be approved there only after a different agent checked it, and phone edits automatically request that check from the selected reviewer. Android asks for biometrics or the screen lock before allowing commands or adding changes. Without a screen lock these approvals stay on the PC. Android remembers pending items, waits for automatic checks before announcing reviews, and schedules background checks across reboots. Alerts contain no project text. Reviews flag files that can run things or steer agents. Non-command steps show their targets and stay on the PC. A phone paired before roles existed is Look only until the PC switches it to Can act.
+
 | Page | What it does |
 | --- | --- |
-| Home | Give an agent a task, have its change checked, fixed and tested by itself, answer its questions, look through its changes, see usage left |
+| Home | Run up to 12 tasks and chats at once (3 by default). Give an agent a task, have its change checked, fixed and tested by itself, answer its questions, look through its changes, see usage left |
 | Board | Cards for you, your team and your agents, who is online, and a warning when work overlaps. Shared through the studio vault |
 | Building | A place to give an agent a task, and everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Every other page opens on top of it in tabs, from its room or from the shelf of tools above the building, which also opens programs on this computer. The Research room has a screen each for Steam, YouTube and TikTok. Includes Claude Code, Codex, Copilot, Gemini, Grok Build and Cursor running outside the app |
 | Team | Who does what, in levels: each agent has a title, someone it reports to, its work, model, effort, working hours, and what it is good and weak at. A supervisor splits goals into jobs, hands them out, follows up, and can give every agent a role. Tasks can repeat on a schedule. A switch lets posted tasks and plans start by themselves, and agents ask their lead before the person. Each card opens every restriction of its agent. Rules say when local models may use this PC |
@@ -57,6 +59,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - A person chooses per agent what may be posted on GitHub: never, ask first, or by itself. Repairing and merging pull requests are on that list too. An agent starts on them by itself only in projects where that is switched on.
 - A merge that raises the version, changes files that can run things or steer agents, had no checks, or comes from a fork waits for a person even when the agent may merge by itself. Only the version one can be allowed ahead, per project. Agents never push to a main branch.
 - This should become the place where nearly all of the studio's work happens, so agents need their full abilities here, within limits a person sets.
+- Interrupted tests leave a revision marker so startup, the next test, a send-back or **Reapply edits** can clean the task copy. Cleanup checks for leftover files, including nested Git repositories, before clearing the marker. Closing the copy clears it too. For older unmarked files, **Discard leftover files** requires confirmation. Test version conflicts are checked against the project commit alone to identify jobs that need redoing.
+- **Settings > Projects** can also send approved changes to a private local test version. Later jobs use that version. Home shows the changes, runs a Godot copy, returns changes to review, and lets the person merge the batch locally. Returned tasks can reapply their edits for a fresh check. Leftover play copies are cleaned up on startup. GitHub test builds and pull request work remain separate. Ordinary tasks in test mode cannot post to GitHub, including comments and issues. Pull request tasks keep their own permissions.
 - A change can go from builder to reviewer to tests by itself. Adding it to the project waits for a person, unless they switched on **Add approved changes automatically** for that project (off at first, turned on in Settings and not through an agent's answer; as with every setting, a program running on the PC could still call the local server). Even then a change to a file that can run things or steer agents waits for a person, also when the Team page started the work. Changed tests do not wait, because the other agent checks them too and most work brings its own. Its tests wait too, unless the person chose otherwise for that task, or a team plan made it in a project with that switch on.
 - The released app comes without local AI set up. Goose, OpenCode, Qwen Code and Aider are an offer in Settings until someone installs one, the app never picks among someone's local models, and a suggested team chart leaves them out unless the chart already had one. An agent or local model that is not on the PC cannot get a position, and one that has gone since says so on the chart and starts nothing. What suits one person's PC goes in that person's settings, not in the code.
 - Nothing pays for usage by itself. Paid routes and credits need a person's yes each time.
@@ -72,6 +76,9 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Not tested yet
 
+- The Android app. It was written without an Android SDK at hand, so compiling, lint, its unit tests, Android Keystore and every screen are unproven until the **Android debug APK** workflow and a real phone have run it.
+- Live Windows pairing dialogs, encrypted storage, network changes and Android camera scanning. Tests use stand-ins for Windows, decode the pairing QR payload and exercise loopback TLS, rejected peers, network interruptions and session expiry. `test/phone-walk.test.mjs` pairs, starts a job and approves a change through the real listener, server and Git, with a stand-in agent.
+- Local test versions with the live desktop UI, queued agents and Godot playback. Git operations have been tested in temporary repositories.
 - Rules and stop points with real agents and on Windows. Only stand-ins were used. For Codex, a rule that stops commands switches it to asking before each command.
 - **Add approved changes automatically** with the real Claude and Codex, and with a real Godot project. Only stand-ins were used. Godot's start check sees only scripts that the game loads, so a broken script that nothing uses yet passes.
 - The Chat page with real agents, above all going on with a finished task in the same session, and on Windows. Only a stand-in for Claude was used.

@@ -1,6 +1,38 @@
 {
 const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
+// The desktop intercepts and cancels these requests before they reach the local server.
+const phoneAction=action=>fetch('/phone-settings?action='+action,{method:'POST'}).catch(()=>{});
+let lastPhoneState='';
+setInterval(()=>{if(!$('phone-row').hidden&&!document.hidden)phoneAction('status');},2500);
+addEventListener('phone-state',({detail})=>{
+  const signature=JSON.stringify(detail);
+  if(signature===lastPhoneState)return;
+  lastPhoneState=signature;
+  const {on,address,resume,phones,error,pair,recover,retry,starting,stopping}=detail;
+  $('phone-status').textContent=stopping?'Stopping...':(on?'On · https://'+address:starting?'Checking home network…':'Off')+(resume?' · Resume at next startup on saved home network':'')+(error?' · '+error:'');
+  const actions=$('phone-actions'),code=$('phone-code');
+  actions.replaceChildren();code.replaceChildren();
+  const add=(name,action)=>actions.append(button(name,()=>phoneAction(action)));
+  if(stopping)return;
+  if(retry){add('Try again','retry');if(recover)add('Forget all phones and start again','reset');return;}
+  if(!on&&!starting)add('Turn on','on');
+  if(on||resume||starting)add(on?'Turn off':resume?'Disable resume':'Cancel start','off');
+  if(on)add('Pair phone','pair');
+  const roleName=role=>role==='act'?'Can act':'Look only';
+  for(const {id,role} of phones){
+    actions.append(el('span','','Phone '+id+' · '+roleName(role)));
+    if(!starting)add(role==='act'?'Switch to Look only':'Switch to Can act',(role==='act'?'look-':'act-')+id);
+    add('Remove phone '+id,'remove-'+id);
+  }
+  if(!pair)return;
+  const canvas=el('canvas'),ctx=canvas.getContext('2d');
+  canvas.width=canvas.height=57*6;
+  ctx.fillStyle='white';ctx.fillRect(0,0,342,342);ctx.fillStyle='black';
+  pair.grid.forEach((row,y)=>row.forEach((dark,x)=>{if(dark)ctx.fillRect((x+4)*6,(y+4)*6,6,6);}));
+  code.append('Scan to pair phone '+pair.id+' ('+roleName(pair.role)+') within two minutes.',canvas,
+    'Or enter https://'+address+'\nSHA-256 '+pair.pin+'\nSingle-use code '+pair.code);
+});
 let state={projects:[],look:{},vaults:[],hub:''},found=null,setup=null,api,was='',waitingFor='';
 const say=text=>{$('notice').textContent=text||'';$('notice').hidden=!text;if(text)$('notice').scrollIntoView({block:'nearest'});};
 const go=async(...a)=>{say('');try{const r=await api(...a);await load();return r;}catch(e){say(e.message);}};
@@ -26,12 +58,15 @@ function projects(){
     const other=button('Change folder',async()=>{if(!setup?.desktop){const v=prompt('Paste the full path of the folder this project should use.',p.path);if(v?.trim())await change({path:v.trim().replace(/^"|"$/g,'')});return;}const r=await go('/api/projects/pick',{});if(r?.path)await change({path:r.path});});
     tools.append(up,down,other,button('Remove',()=>{if(confirm('Remove '+p.name+' from BlockDevStudio? Its folder and files stay where they are.'))go('/api/projects/'+p.id+'/remove',{}).then(find);}));
     box.append(name,el('small','',p.path));if(gitless.get(p.id)){const g=el('div','nogit'),b=button('Start using Git',async()=>{if(await go('/api/projects/'+p.id+'/git',{confirm:true})){gitless.delete(p.id);gitCheck();}},'go');g.append(el('p','','Agents only work in folders that use Git. This starts it here and changes none of your files.'),b);box.append(g);}
-    const setting=el('label','set'),words=el('div'),automatic=el('input');automatic.type='checkbox';automatic.checked=p.autoAdd===true;
+    const setting=el('label','set'),words=el('div'),automatic=el('select'),current=p.autoAdd===true?p.testOnly?'test':'project':'wait';
+    for(const [value,label] of [['wait','Wait for me'],['test','Add to test version'],['project','Add to project']])automatic.append(new Option(label,value));
+    automatic.value=current;
     automatic.onchange=async e=>{
-      if(!e.isTrusted||(automatic.checked&&!confirm('Allow automatic local additions to '+p.name+' after another agent approves? Tests in team plans then run by themselves too. You can review the changes afterward.'))){automatic.checked=p.autoAdd===true;return;}
-      automatic.disabled=true;if(!await go('/api/projects/'+p.id+'/auto-add',{enabled:automatic.checked,path:p.path,confirm:true}))automatic.checked=p.autoAdd===true;automatic.disabled=false;
+      const enabled=automatic.value!=='wait',testOnly=automatic.value==='test';
+      if(!e.isTrusted||(enabled&&!confirm('Allow automatic local additions to '+(testOnly?'the test version of ':'')+p.name+' after another agent approves? Tests in team plans then run by themselves too. You can review the changes afterward.'))){automatic.value=current;return;}
+      automatic.disabled=true;if(!await go('/api/projects/'+p.id+'/auto-add',{enabled,testOnly,path:p.path,confirm:true}))automatic.value=current;automatic.disabled=false;
     };
-    words.append(el('b','','Add approved changes automatically'),el('small','','Ask a different agent to check the change. After approval and any required tests pass, it is added on this computer only. For team plans, those tests also run by themselves, which runs the agent’s code. Godot’s start check sees only scripts that the game loads. Files that can run things or steer agents still wait for you.'));
+    words.append(el('b','','Add approved changes automatically'),el('small','','Choose a destination. Manage the local test version on Home under Projects. Ordinary tasks in test mode cannot post to GitHub, including comments and issues. Pull request tasks keep their own permissions. Ask a different agent to check the change. After approval and any required tests pass, it is added on this computer only. For team plans, those tests also run by themselves, which runs the agent’s code. Godot’s start check sees only scripts that the game loads. Files that can run things or steer agents still wait for you.'));
     setting.append(words,automatic);box.append(pair,tools,setting);card.append(wingShot(p,rows),box);return card;}));
   if(!state.projects.length)$('mine').append(el('p','note','No projects yet. Add your first one below and it gets its own wing.'));
   if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus();
@@ -223,8 +258,12 @@ async function tools(){
 }
 let prefs=null;
 async function general(){
-  prefs=await api('/api/settings');$('s-together').value=String(prefs.together);$('s-next').checked=prefs.next;$('s-start').value=prefs.start;$('s-outside').checked=prefs.outside;$('s-name').value=prefs.me?.name||'';$('s-around').checked=prefs.around;$('s-notify').checked=prefs.notify;$('s-approved').checked=prefs.approved;notices();$('s-notify').disabled=!prefs.desktop;if(!prefs.desktop)$('s-notify-note').textContent='Only the desktop app can send notifications. You are using BlockDevStudio in a browser.';themes();
+  prefs=await api('/api/settings');
+  $('s-together').replaceChildren(...Array.from({length:prefs.maxTogether},(_,i)=>new Option(String(i+1),String(i+1))));
+  $('s-together').value=String(prefs.together);$('s-next').checked=prefs.next;$('s-start').value=prefs.start;$('s-outside').checked=prefs.outside;$('s-name').value=prefs.me?.name||'';$('s-around').checked=prefs.around;$('s-notify').checked=prefs.notify;$('s-approved').checked=prefs.approved;notices();$('s-notify').disabled=!prefs.desktop;if(!prefs.desktop)$('s-notify-note').textContent='Only the desktop app can send notifications. You are using BlockDevStudio in a browser.';themes();
   $('godot-now').textContent=prefs.godot?'Using '+prefs.godot:prefs.godotFound?'Found on this computer. You only need to fill this in to use a different one.':'Not found yet. Paste where the program is.';
+  $('phone-row').hidden=!prefs.desktop;
+  if(prefs.desktop)phoneAction('status');
   $('facts').replaceChildren(...[['Version',prefs.version],['Your data is in',prefs.dataDir],['Running as',prefs.desktop?'Desktop app':'Browser version']].flatMap(([a,b])=>[el('dt','',a),el('dd','',b)]));
 }
 // Which notifications to get.

@@ -33,6 +33,8 @@
 - [ ] Confirm cost and account route explicitly; no paid fallback.
 
 ## Milestone 2 — safe repository editing
+- [x] Collect approved changes locally for later jobs and let the person move them into the project together.
+- [ ] Verify local test version playback and promotion in the desktop app with a Godot game.
 - [x] Isolated Git worktrees per editing task. Tried with real Claude and Codex on Windows.
 - [x] Review-only by default, with a separate choice to allow changes for one task.
 - [x] Choose per agent what may be posted on GitHub: never, ask first, or by itself.
@@ -100,7 +102,7 @@
 - [ ] Show Gemini's subagents next to it; its files link them only in the conversation's words.
 - [x] Claude: commands and tests, the web, subagents and add-ons, with a live yes or no for each step.
 - [x] Pictures and files in tasks and chats.
-- [x] Several agents at once, one to six.
+- [x] Several agents at once, one to twelve.
 - [x] Run and test page: play a Godot game, live console, collected errors, its own tests by part or group, exports, and handing an error to an agent.
 - [ ] Run and test page, next part: a host and a guest at once for co-op, performance capture, and testing an agent’s copy with the full tests.
 - [x] Search across tasks, chats, notes and files from every page.
@@ -123,5 +125,9 @@
 ## Android companion
 
 - [ ] Set up a private `BlockDevStudio-Android` repository for the companion.
-- [ ] Build and verify the [offline Android prototype](android/README.md) as an installable debug APK. The first screen shows a read-only task list backed by sample data.
-- [ ] Once the desktop `v0.7.0` Windows release is published, use it as the compatibility baseline for authenticated pairing. Complete a threat model before connecting to desktop task data, keeping the desktop server loopback-only by default.
+- [ ] Build and verify the [Android app](android/README.md) as an installable debug APK. Pairing, the live task list, new tasks and approvals are written but not yet compiled or tried.
+- [x] Document the [threat model](docs/Phone%20pairing.md) and implement optional read-only desktop pairing separately from the loopback app on the 0.10.1 baseline.
+- [x] Add desktop phone roles, task actions, bound approvals, review diffs, audit and same-network address discovery.
+- [ ] Verify Electron encrypted storage and network selection on Windows, and pairing, starting and approving from a real phone.
+- [ ] Let the Android app find the PC again from its address broadcast.
+- [x] Automatically request an independent check for edits started on Android.

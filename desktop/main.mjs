@@ -1,12 +1,13 @@
 // The desktop window around the local server. The page gets no Electron access.
 import {spawn} from 'node:child_process';
-import {app,BrowserWindow,nativeTheme,Menu,Notification,dialog,screen,session,shell,utilityProcess} from 'electron';
+import {app,BrowserWindow,nativeTheme,Menu,Notification,dialog,screen,session,shell,utilityProcess,safeStorage} from 'electron';
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {copyState,hasState,isAppPage,isAppRoute,isInstaller,isWebLink,placeKept,shownPages,windowPlace} from './rules.mjs';
 import {createTools} from './tools.mjs';
+import {connectPhones,phoneStore} from './phone-settings.mjs';
 const root=path.join(path.dirname(fileURLToPath(import.meta.url)),'..');
 // A copy run from source keeps using its own data folder, like the browser version.
 const dataDir=process.env.FORGE_DATA_DIR||(app.isPackaged?path.join(app.getPath('userData'),'data'):path.join(root,'.forge-data'));
@@ -95,6 +96,8 @@ async function start(){
   await firstStart();mkdirSync(dataDir,{recursive:true});
   const port=await free(app.isPackaged?4317:4318)||await free(0); // What pages remember is kept per port, so a copy run from source leaves the installed app its own.
   await startServer(port);origin='http://127.0.0.1:'+port;
+  connectPhones(server,session.defaultSession.webRequest,origin,()=>win?.webContents.id,async(message,detail,buttons)=>(await dialog.showMessageBox(win,
+    {message,detail,buttons,defaultId:0,cancelId:0,noLink:true})).response,phoneStore(dataDir,safeStorage));
   const {maximized,...size}=placed();win=new BrowserWindow({...size,minWidth:420,minHeight:500,show:false,backgroundColor:paint(),title:'BlockDevStudio',icon:path.join(root,'desktop','icon.png'),webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false}});
   asked=size;came=win.getNormalBounds();win.once('ready-to-show',()=>{if(maximized)win.maximize();win.show();if(!maximized)came=win.getNormalBounds();});win.on('close',keepPlace);win.on('focus',()=>win.flashFrame(false));
   win.on('close',e=>{

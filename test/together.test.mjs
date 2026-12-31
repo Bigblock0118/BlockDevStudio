@@ -7,6 +7,13 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {APP_SERVER} from './codex-app.mjs';
+import {checkTogether,savedTogether} from '../setup.mjs';
+
+test('agent places default to three and keep saved choices up to twelve',()=>{
+  assert.equal(savedTogether(undefined),3);
+  for(const n of [1,4,6,7,12])assert.equal(savedTogether(checkTogether(n)),n);
+  for(const n of [0,13,2.5,'2',null])assert.throws(()=>checkTogether(n),{status:400});
+});
 
 test('several agents work side by side, the rest wait in line, and stopping one leaves the others',{skip:process.platform==='win32'},async()=>{
   const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-many-'))),bin=path.join(tmp,'bin'),dir=path.join(tmp,'game'),gate=path.join(tmp,'gate');let child;
@@ -20,7 +27,9 @@ ${APP_SERVER}const fs=require('fs');let p='';process.stdin.on('data',d=>p+=d).on
     const {token}=await (await fetch(url+'/api/bootstrap')).json(),call=async(route,b)=>{const r=await fetch(url+route,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return {...await r.json(),code:r.status};};
     const p=await call('/api/projects',{name:'Game',path:dir}),until=async(what,fn)=>{for(let i=0;i<80;i++){const d=await call('/api/state');if(fn(d))return d;await new Promise(r=>setTimeout(r,50));}throw Error('Timed out: '+what);},of=(d,id)=>d.state.tasks.find(t=>t.id===id);
     const make=async(n,edit)=>(await call('/api/tasks',{title:n,prompt:'JOB-'+n+(edit?' EDIT':''),provider:'codex',projectId:p.id,edit})).id,start=id=>call('/api/tasks/'+id+'/run',{confirm:true}),open=n=>writeFile(path.join(gate,n),'');
-    for(const n of [0,7,'2'])assert.equal((await call('/api/settings',{together:n})).code,400);assert.equal((await call('/api/settings',{together:2})).together,2);
+    assert.equal((await call('/api/settings')).maxTogether,12);
+    assert.equal((await call('/api/settings',{together:12})).together,12);
+    for(const n of [0,13,2.5,'2'])assert.equal((await call('/api/settings',{together:n})).code,400);assert.equal((await call('/api/settings',{together:2})).together,2);
     const [a,b,c,e]=[await make('a',true),await make('b',true),await make('c'),await make('e')];await Promise.all([a,b,c,e].map(start));
     let d=await until('two at work',d=>Object.keys(d.running).length===2);assert.equal(d.state.tasks.filter(t=>t.status==='queued'&&t.go).length,2);
     const on=Object.keys(d.running),name={[a]:'a',[b]:'b',[c]:'c',[e]:'e'};await call('/api/tasks/'+on[0]+'/cancel',{});d=await until('the next one took its place',d=>of(d,on[0]).status==='cancelled'&&Object.keys(d.running).length===2);assert.ok(d.running[on[1]],'the other one kept working');

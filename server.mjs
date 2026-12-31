@@ -1,4 +1,6 @@
 import http from 'node:http';
+import {phoneView,change} from './desktop/phone-view.mjs';
+import {phoneAction} from './desktop/phone-actions.mjs';
 import { readFile, writeFile, mkdir, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { createReadStream, readFileSync, writeFileSync } from 'node:fs';
@@ -55,12 +57,12 @@ import {plan,undo} from './rollback.mjs';
 import {BEAT,QUIET,beat,boardPlace,loose,moveBoard,newId,overlaps,readBoard,readPrs,readTeam,saveCard,teamFile} from './board.mjs';
 import {createKeeper} from './keeper.mjs';
 import {draftPr,gameFile,ghApi,makeBranch,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
-import {addApproved,addChange,dropBranch,dropCopy,EDIT_RULES,gitFor,keyFile,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryOut} from './changes.mjs';
+import {addApproved,addChange,addToVersion,destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,dropBranch,dropCopy,EDIT_RULES,gitFor,keyFile,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryCopy,cleanTrial,hasLeftovers,recoverTrials} from './changes.mjs';
 import {createDispatch} from './dispatch.mjs';
 import {createGpu,unload} from './gpu.mjs';
 import {applyChart,colleagueReply,colleagueRules,dropPosition,JOBS,onThisPc,record as trackRecord,setPosition,setRoutine,seatOf,setRules,suggestTeam,teamFacts,TITLES,traits,undoChart} from './team.mjs';
 import {agentFacts,canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
-import {canInstall,codeMap,agentStates,findProjects,LOOKS,openTerminal,setCharacter,setLabel,setRooms} from './setup.mjs';
+import {canInstall,checkTogether,MAX_TOGETHER,savedTogether,codeMap,agentStates,findProjects,LOOKS,openTerminal,setCharacter,setLabel,setRooms} from './setup.mjs';
 import {findConnectors,freeSpace,marketPlugins,pulling,startPull,stopPull} from './finds.mjs';
 import {acquireLock,releaseLock,replaceFile} from './storage.mjs';
 import { detect, findCommand, nativeExecutable, getModels, OLLAMA, ownModel, resolveCodexLaunch,findProviderExecutable,providers } from './providers.mjs';
@@ -95,6 +97,8 @@ async function initialize() {
     else{delete task.go;if(task.status==='answered')unsend(task);} // Never start work on its own after a restart.
   for(const task of state.tasks)if(moving(task)&&!(task.flow.state==='build'&&task.status==='queued'))stopFlow(task,'BlockDevStudio was closed before this was finished.');
   for(const c of state.chats||[]){if(['running','queued'].includes(c.status)){c.status='failed';c.error='BlockDevStudio was closed before this was answered.';}for(const m of c.messages)for(const x of m.cards||[])if(x.status==='busy')x.status='open';}
+  await recoverTrials(state.tasks,copyGit,append);
+  for(const play of state.testPlays||[])await cleanPlay(play);
   for(const task of state.tasks)if(task.spare)try{await dropSpare(await copyGit(),task);}catch{} // Left behind when the app was closed mid-task.
   if(Array.isArray(state.claudeLimits)&&state.claudeLimits.length)limits.claude={windows:state.claudeLimits,checkedAt:null,message:'From the last Claude task you ran here.'};
   await sweep(filesDir,JSON.stringify(state));
@@ -129,7 +133,7 @@ const running=new Map(),newRun=(id,more)=>({id,copy:null,activity:{kind:'think',
 const full=()=>[...running.values()].filter(r=>!r.paused).length>=settings().together,inUse=id=>[...running.values()].some(r=>r.copy===id);
 const later=message=>Object.assign(error(message,409),{later:true}); // Not now, but it can start when another agent is done.
 const showBusy=()=>desktop?.postMessage({type:'busy',busy:running.size>0});
-const settings=()=>({start:state.settings?.start==='home'?'home':'building',together:Number.isInteger(state.settings?.together)?Math.min(6,Math.max(1,state.settings.together)):3,theme:['light','dark'].includes(state.settings?.theme)?state.settings.theme:'system',notify:state.settings?.notify!==false,notices:noticesOn(state.settings?.notices),next:state.settings?.next!==false,outside:state.settings?.outside!==false,around:state.settings?.around!==false,approved:state.settings?.approved!==false,passOn:state.settings?.passOn===true});
+const settings=()=>({start:state.settings?.start==='home'?'home':'building',together:savedTogether(state.settings?.together),theme:['light','dark'].includes(state.settings?.theme)?state.settings.theme:'system',notify:state.settings?.notify!==false,notices:noticesOn(state.settings?.notices),next:state.settings?.next!==false,outside:state.settings?.outside!==false,around:state.settings?.around!==false,approved:state.settings?.approved!==false,passOn:state.settings?.passOn===true});
 function tell(notice){const s=settings();if(notice&&s.notify&&s.notices[notice.kind])desktop?.postMessage({type:'notice',...notice});}
 // A step in the middle of a handoff is not told: flowTell speaks when the handoff ends or needs you.
 const midway=task=>task.status==='review'&&moving(task)||task.status==='completed'&&state.tasks.some(t=>t.id===task.checkOf&&moving(t)&&t.flow.checkId===task.id);
@@ -295,10 +299,13 @@ async function getBuilds(p,fresh=false){
   read.result.catch(()=>{if(buildReads.get(p.id)===read)buildReads.delete(p.id);});buildReads.set(p.id,read);return read.result;
 }
 // ---- What an agent asked to post on GitHub. It is posted with your GitHub sign-in, never by the agent.
-const postLevel=(task,kind)=>canPost(task.provider,kind)?levelOf(state.settings?.agents,task.provider,kind):'never';
+const localTest=task=>usesTestVersion(task,state.projects.find(p=>p.id===task.projectId));
+const localPostReason='GitHub posting is unavailable for local test version tasks, including comments and issues.';
+const postLevel=(task,kind)=>!task.phone&&!localTest(task)&&canPost(task.provider,kind)?levelOf(state.settings?.agents,task.provider,kind):'never';
 const openPosts=t=>(t.posts||[]).filter(p=>p.state==='open').length;
 const sending=new Set();
 async function sendPost(task,p,person=false){
+  if(localTest(task))throw error(localPostReason,409);
   if(sending.has(task.id))throw error('Something is being posted for this task right now.',409);
   sending.add(task.id);
   try{
@@ -386,7 +393,7 @@ async function addIfApproved(task){
 }
 // Ties the coming check to this change, so that only its answer can approve it.
 function awaitCheck(task,check){
-  if(task.pull||state.projects.find(p=>p.id===task.projectId)?.autoAdd!==true)return;
+  if(task.phone||task.pull||state.projects.find(p=>p.id===task.projectId)?.autoAdd!==true)return;
   task.work.autoReview=check.id;task.work.autoReason='Waiting for a completed check of this version.';
 }
 function dropApproval(task,why){if(!task.work?.autoReview)return;delete task.work.autoReview;if(why)task.work.autoReason=why;else delete task.work.autoReason;}
@@ -436,8 +443,99 @@ function noteClaudeLimit(info){
   limits.claude={windows:[...limits.claude.windows.filter(x=>x.id!==w.id),w],checkedAt:now(),message:''};
   state.claudeLimits=limits.claude.windows; // Percentages and reset times only, so they are still known after a restart.
 }
+
+async function stopTask(task){
+  const id=task.id;
+  if(task.status==='queued'){delete task.go;delete task.wait;task.hold=true;await save();}
+  else if(['waiting','answered'].includes(task.status)){task.status='cancelled';task.finishedAt=now();await save();}
+  else{if(!running.has(id))throw error('Task is not running',409);task.status='cancelling';running.get(id).controller.abort();await save();}
+  if(mendFlows())await save();
+}
+function allowStep(id,b,phoneTask){
+  const run=running.get(id),a=run?.asks.find(a=>a.id===b.ask);if(!a)throw error('That step is no longer waiting.',409);oneOf(b.do,['once','task','no']);
+  if(phoneTask)phoneTask.phone=true;
+  if(b.do==='task'&&a.again){run.agreed.add(a.again);for(const x of run.asks.filter(x=>x!==a&&x.again===a.again))x.done({ok:true});}
+  a.done({ok:b.do!=='no',note:b.do==='no'&&typeof b.note==='string'?b.note.trim().slice(0,1000):''});
+}
+async function addTaskChange(task,b,phoneGuard){
+  const w=task.work,need=()=>{
+    if(w.state!=='review'||w.head!==b.head||['running','cancelling','answered','waiting'].includes(task.status))throw error('Look at this change again.',409);
+  };
+  if(task.pull)throw error('This repair belongs to a pull request. Send it there instead.',409);
+  need();
+  await withCopy(task,git=>inTurn(w.root,async()=>{
+    const p=state.projects.find(p=>p.id===task.projectId);
+    function guard(){
+      need();
+      if((destination(p)==='test')!==(b.testOnly===true))throw error('The destination changed. Look at the change again.',409);
+      if(phoneGuard){
+        if(!state.projects.includes(p)||path.relative(path.join(w.root,w.inside||''),p.path)||moving(task)||trials.has(task.id))throw error('Check the project and change again.',409);
+        phoneGuard();
+      }
+      return true;
+    }
+    guard();
+    if(b.testOnly)await addToVersion(git,p,task,'you',guard);
+    else await addChange(git,w,task.title,phoneGuard?guard:undefined);
+    await finishAddition(git,task);
+  }));
+  if(task.flow){dropCheck(task);if(moving(task)||task.flow.state==='ask')stopFlow(task,'You decided before it was done.','off');await save();}
+}
+
 // Only present inside the desktop app.
 const desktop=process.parentPort;
+const authorizations=new Map();
+function authorizePhone(id){
+  return new Promise(resolve=>{
+    const timer=setTimeout(()=>finish(false),5000);
+    function finish(ok){clearTimeout(timer);authorizations.delete(id);resolve(ok===true);}
+    authorizations.set(id,finish);
+    desktop.postMessage({type:'phoneAuthorize',id});
+  });
+}
+// Polling many times must not run a Git process per changed file on every read.
+// Only reuse immutable commit pairs for display. Actions always read them afresh.
+const displayedDiffs=new WeakMap();
+async function phoneDiff(t,display=false){
+  const w=t.work,{base,head}=w;
+  let read=display&&displayedDiffs.get(w);
+  if(!read||read.head!==head||read.base!==base){
+    const version={...w};
+    read={head,base,result:copyGit().then(git=>readChanges(git,version))};
+    if(display)displayedDiffs.set(w,read);
+  }
+  try{
+    const diff=await read.result;
+    return t.work===w&&w.head===head&&w.base===base?diff:null;
+  }catch(e){
+    if(displayedDiffs.get(w)===read)displayedDiffs.delete(w);
+    throw e;
+  }
+}
+async function phoneChange(taskId){
+  const t=state.tasks.find(t=>t.id===taskId);
+  if(t?.status!=='review'||t.work?.state!=='review')return [404];
+  const diff=await phoneDiff(t,true);
+  const item=state.tasks.includes(t)&&change(state,t,diff);
+  return item?[200,{change:item,checkInProgress:!!midway(t)}]:[409];
+}
+const phoneOps={save,create:makeTask,start:startOrLine,answer:answerTask,feedback:askMore,
+  stop:stopTask,allow:allowStep,add:addTaskChange,diff:phoneDiff,running};
+desktop?.on('message',async({data})=>{
+  if(!ready)return;
+  if(data==='phoneView'){
+    const view={...phoneView(state,running,midway),phoneSequences:state.phoneSequences};
+    desktop.postMessage({type:'phoneView',view});
+  }else if(data?.type==='phoneChange'){
+    const result=await phoneChange(data.taskId).catch(()=>[503]);
+    desktop.postMessage({type:'phoneResult',id:data.id,result});
+  }else if(data?.type==='phoneAuthorized')authorizations.get(data.id)?.(data.ok);
+  else if(data?.type==='phoneAction'){
+    const {id,phoneId,action}=data;
+    const result=await phoneAction(state,phoneOps,phoneId,action,()=>authorizePhone(id)).catch(()=>[503]);
+    desktop.postMessage({type:'phoneResult',id,result});
+  }
+});
 const presence=createPresence();
 // Sessions started in other windows. Looked for only while the building is open, at most every five seconds.
 let others=null;const mine=new Set();
@@ -508,6 +606,7 @@ async function checkPrompt(task){
 async function startTask(task){
   if(full())throw later('As many agents are working as your settings allow. Wait for one, or stop one.');
   const from=task.status,go=task.go;delete task.hold;delete task.wait;if(!['queued','answered','failed'].includes(from))throw error('This task cannot run now',409);
+  if(task.phone&&(!state.projects.some(p=>p.id===task.projectId)||task.direct||task.pull))throw error('Phone work requires a project copy.',409);
   const resume=!!(task.reply&&task.session&&task.ask); // Carries on the same conversation with the person's answer.
   const project=state.projects.find(p=>p.id===task.projectId),folder=project?.path;
   if(!['codex','claude','gemini','copilot','grok','ollama',...Object.keys(LOCALS)].includes(task.provider)) throw error('This provider is not enabled yet');
@@ -534,7 +633,7 @@ async function startTask(task){
     const at=modelPlace(task.model,machines()),models=at.machine?await machineModels(at.machine):await getModels().catch(()=>{throw error('Ollama is not responding at localhost:11434');});
     if(!models.some(m=>m.name===at.model))throw error(at.machine?at.machine.name+' does not have the model '+at.model+' any more.':'Choose a locally listed model.');
     // Whether it works in a copy or straight on your files follows the setting at the start, and stays so for this task.
-    const pc=everyFile(task.model);if((task.edit||task.direct)&&!openWork(task)&&!resume){delete task.edit;delete task.direct;task[pc?'direct':'edit']=true;}
+    const pc=!task.phone&&everyFile(task.model)&&!localTest(task);if((task.edit||task.direct)&&!openWork(task)&&!resume){delete task.edit;delete task.direct;task[pc?'direct':'edit']=true;}
     if(task.direct&&!pc)throw error('Local models may no longer use every file on this PC. Start a new task, or change that in Settings, Agents.',409);
     if(task.edit&&(!project||!(await gitInfo(project.path)).available))throw error('To change files, a local model needs a project that is in Git. It works in a copy of it.');
   }
@@ -639,7 +738,7 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
         if(e.type==='turn.completed'&&e.usage)task.usage=task.usageBefore; // Codex reports the whole conversation so far, not one turn.
         if(e.type==='turn.completed'&&e.usage)addUsage(task,{input:e.usage.input_tokens,cached:e.usage.cached_input_tokens,output:e.usage.output_tokens});
         if(e.type==='item.completed'&&e.item?.type==='agent_message'){
-          if(task.checkOf)task.lastMessage=typeof e.item.text==='string'&&e.item.text.length<=MAX_LOG?e.item.text:'';
+          task.lastMessage=typeof e.item.text==='string'&&e.item.text.length<=MAX_LOG?e.item.text:'';
           task.answer=(task.answer+'\n'+e.item.text).trim().slice(-MAX_LOG);append(task,'Assistant response received.\n');}
         else if(e.item?.type==='error')append(task,'Codex reported: '+(e.item.message||JSON.stringify(e.item))+'\n');
         else if(e.type==='item.started'||e.type==='item.completed'){append(task,e.type+' · '+(e.item?.type||'event')+'\n');}
@@ -689,7 +788,7 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
     });
   } else {
     const at=modelPlace(task.model,machines());if(chat&&at.machine&&!(await machineModels(at.machine)).some(m=>m.name===at.model))throw Error(at.machine.name+' does not have the model '+at.model+' any more.');
-    const pc=everyFile(task.model)&&(!chat||task.role==='chat'),direct=!chat&&!!task.direct,root=chat?files?cwd:pc?os.homedir():null:cwd||(pc?os.homedir():null),tools=!!root&&await canUseTools(at.model,at);if(at.machine&&!chat)append(task,'The model runs on '+at.machine.name+'. What it reads goes there over your network.\n');
+    const pc=!task.phone&&everyFile(task.model)&&(chat?task.role==='chat':!localTest(task)),direct=!chat&&!!task.direct,root=chat?files?cwd:pc?os.homedir():null:cwd||(pc?os.homedir():null),tools=!!root&&await canUseTools(at.model,at);if(at.machine&&!chat)append(task,'The model runs on '+at.machine.name+'. What it reads goes there over your network.\n');
     if(!tools&&(edit||direct||chat&&files))throw Error(task.model+' cannot open files, because it has no support for tools. Choose another model under Get more, Models.');
     const pics=added?.pictures.length?{images:added.pictures.map(p=>p.data)}:{},words=(edit||direct)&&able?abilityRules(able,true,'ollama',state.settings?.guard?.words)+'\n\n':'';
     if(tools&&!resume&&!chat)append(task,direct?'It may use every file on this PC, starting in '+root+'.\n':pc&&!edit?'It may read every file on this PC, starting in '+root+'.\n':'It works in the project’s folder.\n');
@@ -715,30 +814,45 @@ async function addedFiles(task,{chat,files,resume,cwd,edit}){
   if(list.length&&edit)got.text+=ADDED_RULE;return got;
 }
 async function copyFiles(dir){return fileList((await (await copyGit()).at(dir,['ls-files','-z'])).out.split('\0'));}
+async function cleanPlay(play){
+  try{
+    await dropSpare(await copyGit(),play);
+    state.testPlays=state.testPlays.filter(x=>x!==play);
+    await save();
+  }catch{console.error('Could not remove the local test game copy.');}
+}
 async function dropSpare(git,task){if(!task.spare)return;await dropCopy(git,task.spare);await dropBranch(git,task.spare);delete task.spare;}
 // The copy goes back to its last recorded state, but unfinished edits are recorded first so none are lost.
 async function resetWork(git,task){await recordWork(git,task);await resetCopy(git,task.work);}
 // The name under which Ollama holds a task's model. The other free agents use the app's own entry of it.
 const heldModel=t=>t.provider==='ollama'?t.model:isLocal(t.provider)&&t.ran?.model?ownModel(t.ran.model):null;
+async function jobCopy(git,project,task){
+  const open=()=>openJobCopy(git,project,path.join(dataDir,'work'),task.id);
+  return project.testVersion?inTurn(project.testVersion.root,open):open();
+}
 async function executeTask(task,project,exe,controller,resume){
   let ended='failed'; // Shown only once the work is fully recorded.
   try {
     const shared=allowed(task.provider,'notes')?await sharedNotes(project,task.title+' '+task.prompt,!!task.edit):null;
     if(shared&&!resume){task.notes={given:shared.given,left:shared.left.length};append(task,shared.problem?'The studio vault could not be read, so no notes were given.\n':'Studio vault: '+shared.given.length+(shared.given.length===1?' note':' notes')+' given'+(shared.left.length?', '+shared.left.length+' did not fit':'')+(shared.files?'. Library: '+shared.files+(shared.files===1?' file':' files')+' to choose from':'')+'.\n');}
     let cwd=project?.path,facts='';
+    if(localTest(task)){
+      if(task.direct)throw Error('Use a separate local task for the test version.');
+      task.localTest=true;
+    }
     if(task.edit){
       const git=await copyGit();
-      if(openWork(task))await resetWork(git,task);else if(task.pull){const got=await pullKeeper.copy(git,project,task);task.work=got.copy;facts=got.text;append(task,'Made a separate copy of pull request '+task.pull.number+': '+task.work.dir+'\n');}else{task.work=await openCopy(git,project.path,path.join(dataDir,'work'),task.id);append(task,'Made a separate copy for this task: '+task.work.dir+'\n'+(task.work.unsaved?task.work.unsaved+' unsaved changes in your project are not in it.\n':''));}
+      if(openWork(task))await resetWork(git,task);else if(task.pull){const got=await pullKeeper.copy(git,project,task);task.work=got.copy;facts=got.text;append(task,'Made a separate copy of pull request '+task.pull.number+': '+task.work.dir+'\n');}else{task.work=await jobCopy(git,project,task);append(task,'Made a separate copy for this task: '+task.work.dir+'\n'+(task.work.unsaved?task.work.unsaved+' unsaved changes in your project are not in it.\n':''));}
       await save();cwd=workDir(task);
     }
     if(task.checkOf){const of=state.tasks.find(t=>t.id===task.checkOf);if(!of?.work)throw Error('That change is gone.');cwd=workDir(of);}
     // Gemini, Grok and the free agents get a throwaway copy, so your project is safe even if they write a file. A check needs the change itself.
     if(task.pull&&!task.edit){const git=await copyGit();await dropSpare(git,task);const got=await pullKeeper.copy(git,project,task);task.spare=got.copy;facts=got.text;await save();append(task,'Reads a temporary copy of pull request '+task.pull.number+'.\n');cwd=path.join(task.spare.dir,task.spare.inside||'');}
-    else if((['gemini','grok'].includes(task.provider)||isLocal(task.provider))&&!task.edit&&!task.checkOf){
-      const git=await copyGit();await dropSpare(git,task);task.spare=await openCopy(git,project.path,path.join(dataDir,'work'),task.id);await save();
-      append(task,nameFor(task.provider)+' reads a temporary copy of your last saved version.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
+    else if((task.phone||task.localTest||['gemini','grok'].includes(task.provider)||isLocal(task.provider))&&!task.edit&&!task.checkOf){
+      const git=await copyGit();await dropSpare(git,task);task.spare=await jobCopy(git,project,task);await save();
+      append(task,nameFor(task.provider)+' reads a temporary copy of '+(task.spare.testBase?'the local test version':'your last saved version')+'.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
     }
-    const rules=project&&!task.checkOf&&!task.pull&&!resume?postRules(Object.fromEntries([[task.provider,{posts:Object.fromEntries(Object.keys(POSTS).map(k=>[k,postLevel(task,k)]))}]]),task.provider,{edit:!!task.edit}):'',online=rules&&await buildSetup(project).then(()=>true,()=>false);
+    const rules=project&&!task.phone&&!task.localTest&&!task.checkOf&&!task.pull&&!resume?postRules(Object.fromEntries([[task.provider,{posts:Object.fromEntries(Object.keys(POSTS).map(k=>[k,postLevel(task,k)]))}]]),task.provider,{edit:!!task.edit}):'',online=rules&&await buildSetup(project).then(()=>true,()=>false);
     if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:(online?rules+'\n\n':'')+(dispatch.team().auto&&!task.checkOf&&!task.pull&&!task.colleague?colleagueRules(dispatch.team(),seatOf(dispatch.team(),task)?.id)+'\n\n':'')+(shared?.text||'')+(facts?facts+'\n\n':''),dirs:shared?.dirs||[]});
     if(controller.signal.aborted)ended='cancelled';
     else{
@@ -750,7 +864,7 @@ async function executeTask(task,project,exe,controller,resume){
   }catch(e){ended=controller.signal.aborted?'cancelled':'failed';append(task,e.message+'\n');}
   finally{
     if(task.spare)try{await dropSpare(await copyGit(),task);}catch{append(task,'The temporary copy could not be removed yet. It is removed the next time BlockDevStudio starts.\n');}
-    if(task.edit&&openWork(task)&&ended!=='waiting')try{
+    if(task.edit&&openWork(task)&&!task.work.trialHead&&ended!=='waiting')try{
       const vault=hub(),shares=vault&&project?.notes&&allowed(task.provider,'notes'),mine=allFiles(task).length?path.join(filesDir,task.id):null,got=shares||mine?await bringFiles(shares?vault.path:null,shares?project.notes:null,workDir(task),mine,{onlyApproved:settings().approved}):null;
       if(got){append(task,'Files asked for: '+got.done.length+(got.done.length===1?' file':' files')+' copied in.\n'+got.refused.map(r=>'Not copied: '+r+'\n').join(''));if(got.done.length)task.answer=(task.answer+'\n\nCopied into the project’s copy:\n'+got.done.map(d=>'- '+d).join('\n')).slice(-MAX_LOG);if(got.refused.length)task.answer=(task.answer+'\n\nNot copied in:\n'+got.refused.map(r=>'- '+r).join('\n')).slice(-MAX_LOG);}
       const git=await copyGit();await recordWork(git,task);
@@ -843,7 +957,7 @@ async function flowTest(task){
 }
 function runTrial(task,kind,executable){
   const stop=new AbortController(),w=task.work,head=w.head,f=task.flow,mine=!!f&&['ask','test'].includes(f.state);if(mine){f.state='test';delete f.why;}trials.set(task.id,stop);let result=null;
-  void withCopy(task,async git=>{const r=await tryOut(kind,executable,workDir(task),{signal:stop.signal});if(mine&&task.status==='review')await resetCopy(git,w).catch(()=>{});if(w.head===head){w.check={...r,kind,at:now()};result=r;if(!mine)await considerAddition(git,task).catch(e=>append(task,e.message+'\n'));}}).catch(e=>{w.check={ok:false,kind,at:now(),why:'It could not run.',text:e.message};}).finally(async()=>{
+  void withCopy(task,async git=>{const r=await tryCopy(git,w,kind,executable,{signal:stop.signal,save});if(w.head===head){w.check={...r,kind,at:now()};result=r;if(!mine)await considerAddition(git,task).catch(e=>append(task,e.message+'\n'));}}).catch(e=>{w.check={ok:false,kind,at:now(),why:'It could not run.',text:e.message};}).finally(async()=>{
     trials.delete(task.id);
     try{if(mine&&goesOn(task)&&f.state==='test'){
       if(!result||stop.signal.aborted||result.why==='It could not start.'){stopFlow(task,stop.signal.aborted?'You stopped the tests.':'The tests could not run.');flowTell(task);}
@@ -854,7 +968,7 @@ function runTrial(task,kind,executable){
 }
 async function newCheck(task,provider){
   const wait=barred(provider,'check',task.projectId)||await holdBack(provider);if(wait)throw error(wait,409);
-  return {id:randomUUID(),title:('Check: '+task.title).slice(0,120),prompt:await checkPrompt(task),projectId:task.projectId,provider,model:null,status:'queued',createdAt:now(),log:'',answer:'',checkOf:task.id,checked:task.work.head};
+  return {...(task.phone?{phone:true}:{}),id:randomUUID(),title:('Check: '+task.title).slice(0,120),prompt:await checkPrompt(task),projectId:task.projectId,provider,model:null,status:'queued',createdAt:now(),log:'',answer:'',checkOf:task.id,checked:task.work.head};
 }
 // Fills free places: chats first, then your answers, then tasks in line. Each keeps its turn.
 let filling=false,again=false;
@@ -942,12 +1056,13 @@ async function agentList(tasks){
   const [own,others]=await Promise.all([getModels().catch(()=>[]),seeMachines()]),models=[...own.map(m=>({name:m.name,label:m.name+' (on this PC)'})),...others.flatMap(o=>(o.models||[]).map(m=>({name:m.name+'@'+o.id,label:m.name+' (on '+o.name+')',machine:o.name})))],offered=await choices(),handy=new Map(await Promise.all(models.map(async m=>{const at=modelPlace(m.name,machines());return [m.name,await canUseTools(at.model,at)];}))),onOther=new Map(models.map(m=>[m.name,m.machine]));return [...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot','grok'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(tasks&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.label})),...Object.keys(LOCALS).filter(id=>offered[id].models.length&&findLocal(id)).map(id=>({provider:id,model:null,name:LOCALS[id]+' (on this PC)',free:true,web:abilityOf(state.settings?.agents,id,'web')!=='never'}))].filter(a=>tasks?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,...(a.provider==='ollama'?{tools:handy.get(a.model),reach:everyFile(a.model)?'pc':'project',...(onOther.get(a.model)?{machine:onOther.get(a.model)}:{})}:{}),edit:allowed(a.provider,'edit')&&(a.provider!=='ollama'||handy.get(a.model)),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:{...useFor(control(a.provider)),...(a.free?{model:chosenModel(a.provider,offered[a.provider].models,useFor(control(a.provider)).model,state.tasks)}:{})}});
 }
 // Makes a task from what the person filled in, or from a prompt the secretary passes on. It does not start it.
-async function makeTask(b){
+async function makeTask(b,phone=false){
   if(!['codex','claude','gemini','copilot','grok','ollama',...Object.keys(LOCALS)].includes(b.provider))throw error('Provider is not enabled.');
   if(b.provider!=='ollama'&&!state.projects.some(p=>p.id===b.projectId))throw error('Select a project.');
   const task={id:randomUUID(),title:textField(b.title,120),prompt:textField(b.prompt,24000),projectId:b.projectId||null,provider:b.provider,model:b.provider==='ollama'?textField(b.model,200):null,status:'queued',createdAt:now(),log:'',answer:'',...(b.edit===true?{edit:true}:{})};
+  if(phone)task.phone=true;
   if(b.use&&b.provider!=='ollama'){const {model='',effort=''}=b.use,own=pickUse((await choices())[b.provider],{model:model||control(b.provider).model,effort});if(!model)delete own.model;if(own.model||own.effort)task.use=own;}
-  if(task.edit&&!PERMISSIONS.edit.includes(task.provider))throw error('That agent cannot change files.');if(task.edit&&task.provider==='ollama'){if(everyFile(task.model)){delete task.edit;task.direct=true;}else if(!task.projectId)throw error('Select a project.');}
+  if(task.edit&&!PERMISSIONS.edit.includes(task.provider))throw error('That agent cannot change files.');if(task.edit&&task.provider==='ollama'){if(!task.phone&&everyFile(task.model)&&!localTest(task)){delete task.edit;task.direct=true;}else if(!task.projectId)throw error('Select a project.');}
   if(b.flow){if(!task.edit)throw error('Only a task that may change files in a copy can be handed on.');task.flow=readFlow(b.flow);const no=barred(task.flow.check,'check',task.projectId);if(no)throw error(no,403);}
   if(b.card!==undefined){const p=boardProject(b.projectId);if(!(await readBoard(boardOf(p),state.me?.id,boardCopy(p))).cards.some(c=>c.id===b.card))throw error('That card is no longer on the board.',404);task.card=b.card;}
   const bar=taskBar(task);if(bar)throw error(bar,403);const files=await claim(filesDir,b.files,task.id);if(files.length)task.files=files;state.tasks.unshift(task);await save();dispatch.kick(8500);return task;
@@ -962,9 +1077,10 @@ async function sayTo(task,b){
   if(task.work?.state==='review')return askMore(task,b);return follow(task,b);
 }
 // A change that waits for a look goes back to its agent with the person's words.
-async function askMore(task,b){
+async function askMore(task,b,phoneGuard){
   const w=task.work,text=textField(b.text,8000);if(!isSession(task.session))throw error('This conversation cannot be continued.',409);if(holding.has(task.id)||inUse(task.id))throw error('Another step on this change is still running.',409);if(!ENDED.includes(task.status))throw error('The agent is not done yet.',409);
   const files=await claim(filesDir,b.files,task.id,allFiles(task));if(w.state!=='review'||holding.has(task.id)||!ENDED.includes(task.status))throw error('That change is no longer waiting.',409);
+  if(phoneGuard){phoneGuard();task.phone=true;}
   dropApproval(task,'You asked for something different. Ask another agent to check the new version.');const was=task.status,f=task.flow,flowWas=f&&{...f};task.replyFiles=files;task.ask={question:'The person looked at your change and wants something different.',options:[],context:String(task.answer||'').slice(0,20000),at:now(),done:task.finishedAt,more:true};task.reply=text;task.answeredAt=now();task.status='answered';
   if(f&&f.state!=='off'){f.state='fix';f.round=0;delete f.why;delete f.sentHead;note(f,'You','Asked for something different');}
   await sendOn(task,()=>{task.status=was;delete task.ask;delete task.reply;if(flowWas)task.flow=flowWas;});
@@ -984,9 +1100,9 @@ async function follow(task,b){
   await sendOn(task,()=>{for(const [k,v] of Object.entries(was))if(v===undefined)delete task[k];else task[k]=v;});
 }
 // Gives a waiting agent its answer, and lets it go on.
-async function answerTask(task,b){
+async function answerTask(task,b,phoneGuard){
   const text=textField(b.text,8000),need=()=>{if(task.status!=='waiting'||!task.ask)throw error('This agent is not waiting for an answer',409);};need();
-  const files=await claim(filesDir,b.files,task.id,allFiles(task));need();delete task.ask.helper;delete task.ask.who;task.reply=text;task.replyFiles=files;task.answeredAt=now();task.status='answered';
+  const files=await claim(filesDir,b.files,task.id,allFiles(task));need();if(phoneGuard){phoneGuard();task.phone=true;}delete task.ask.helper;delete task.ask.who;task.reply=text;task.replyFiles=files;task.answeredAt=now();task.status='answered';
   await sendOn(task,()=>{task.status='waiting';});
 }
 // ---- Conversations: the secretary, the janitor and plain chats.
@@ -1060,7 +1176,7 @@ async function doStep(chat,card){
 // Agents keep a conversation per folder, so chats about this project carry on from the saved words instead.
 function moveFolder(p,dir){
   for(const c of state.chats||[])if(c.place?.project===p.id){c.session=null;for(const k of c.messages.flatMap(m=>m.cards||[])){if(k.status==='open'&&['move_files','bin_files'].includes(k.do))k.status='skipped';if(k.undo?.moves)k.undo.at||=p.path;}}
-  delete p.autoAdd;p.path=dir;buildReads.delete(p.id);godot.forget(p.id);
+  delete p.autoAdd;delete p.testOnly;p.path=dir;buildReads.delete(p.id);godot.forget(p.id);
 }
 async function undoStep(chat,card){
   if(card.undo?.tasks){const back=(state.cleared||[]).filter(t=>card.undo.tasks.includes(t.id));state.cleared=state.cleared.filter(t=>!back.includes(t));state.tasks=[...state.tasks,...back].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt));}
@@ -1123,9 +1239,9 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='GET'&&route==='/api/search/note'){const [,kind,id]=String(url.searchParams.get('from')).match(/^(project|vault)\/([\w-]+)$/)||[],at=(kind==='project'?state.projects:kind==='vault'?state.vaults:null)?.find(v=>v.id===id),found=at&&await vaultFile(at.path,url.searchParams.get('path'));if(found?.kind!=='note')throw error('Note not found',404);return json(res,200,{text:await readNote(found)});}
     if(req.method==='POST'&&route==='/api/settings/try-notice'){if(!desktop)throw error('Only the desktop app can send notifications.',409);desktop.postMessage({type:'notice',kind:'try',title:'Notifications work',question:'This is what one looks like. Press it to open the app.',to:'/settings#general',seen:[]});return json(res,200,{ok:true});}
-    if(req.method==='GET'&&route==='/api/settings'){const found=findCommand(['godot','godot4']);return json(res,200,{...settings(),me:state.me||null,godot:state.godot||'',godotFound:!!(state.godot||found),dataDir,version,desktop:!!desktop});}
+    if(req.method==='GET'&&route==='/api/settings'){const found=findCommand(['godot','godot4']);return json(res,200,{...settings(),maxTogether:MAX_TOGETHER,me:state.me||null,godot:state.godot||'',godotFound:!!(state.godot||found),dataDir,version,desktop:!!desktop});}
     if(req.method==='POST'&&route==='/api/settings'){
-      const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);if(b.start!==undefined)next.start=oneOf(b.start,['building','home']);for(const k of ['notify','next','outside','around','approved','passOn'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}if(b.notices!==undefined){const list=Object.entries(b.notices||{});if(!list.every(([k,v])=>NOTICES.includes(k)&&typeof v==='boolean'))throw error('Choose on or off.');next.notices={...next.notices,...Object.fromEntries(list)};}if(b.together!==undefined){if(!Number.isInteger(b.together)||b.together<1||b.together>6)throw error('Choose 1 to 6 agents.');next.together=b.together;}
+      const b=await body(req),next={...state.settings};if(b.theme!==undefined)next.theme=oneOf(b.theme,['system','light','dark']);if(b.start!==undefined)next.start=oneOf(b.start,['building','home']);for(const k of ['notify','next','outside','around','approved','passOn'])if(b[k]!==undefined){if(typeof b[k]!=='boolean')throw error('Choose on or off.');next[k]=b[k];}if(b.notices!==undefined){const list=Object.entries(b.notices||{});if(!list.every(([k,v])=>NOTICES.includes(k)&&typeof v==='boolean'))throw error('Choose on or off.');next.notices={...next.notices,...Object.fromEntries(list)};}if(b.together!==undefined)next.together=checkTogether(b.together);
       if(b.myName!==undefined){const name=textField(b.myName,60);state.me={...state.me,id:state.me?.id||newId(),name};}
       state.settings=next;await save();if(b.myName!==undefined||b.around!==undefined)void sayAround();desktop?.postMessage({type:'theme',theme:settings().theme});void startWaiting();return json(res,200,settings());
     }
@@ -1330,14 +1446,66 @@ const server=http.createServer(async(req,res)=>{
       }
       return json(res,200,{ok:true});
     }
+    // A person acts on the local test version they saw on Home.
+    const versionAction=req.method==='POST'&&route.match(/^\/api\/projects\/([\w-]+)\/test-version\/(remove|promote|play|sync)$/);
+    if(versionAction){
+      const b=await body(req),p=state.projects.find(p=>p.id===versionAction[1]),action=versionAction[2],old=p?.testVersion;
+      if(!old)throw error('There are no local test changes.',409);
+      if(req.headers.origin!==origin||req.headers['sec-fetch-site']!=='same-origin'||b.confirm!==true||b.path!==p.path)throw error('Confirm in Projects on Home.',403);
+      const git=await copyGit();
+      return await inTurn(old.root,async()=>{
+        if(old!==p.testVersion||b.head!==old.head)throw error('The test version changed. Look at it again.',409);
+        if(action==='remove'){
+          const task=state.tasks.find(t=>t.id===b.task&&t.projectId===p.id),w=task?.work;
+          if(!w?.inTest||!old.entries.some(e=>e.task===task.id))throw error('This change is no longer in the test version.',409);
+          // Reopen the original change for review before releasing its place in the test version.
+          if((await git.at(w.root,['rev-parse',w.branch])).out.trim()!==w.head)throw error('The saved task branch changed. Nothing was removed.',409);
+          await git.at(w.root,['worktree','add',w.dir,w.branch],{timeout:600000});
+          try{
+            w.gitDir=(await git.at(w.dir,['rev-parse','--absolute-git-dir'])).out.trim();
+            await removeFromVersion(git,p,task.id);
+          }catch(e){await dropCopy(git,w);throw e;}
+          delete w.inTest;delete w.after;w.state='review';task.status='review';
+        }else{
+          const v=await syncVersion(git,p);
+          if(v!==old){
+            await save();
+            if(action!=='sync')throw error('New project commits are now in the test version. Check it again first.',409);
+          }
+          if(action==='promote'){
+            const result=await promoteVersion(git,p,b.head);
+            for(const e of v.entries){
+              const w=state.tasks.find(t=>t.id===e.task)?.work;
+              if(w){delete w.inTest;w.promoted=true;w.into=result.into;}
+            }
+          }
+          if(action==='play'){
+            const exe=await godotProgram();if(!nativeExecutable(exe))throw error('Choose Godot in Settings first.',409);
+            const copy=await openCopy(git,p.path,path.join(dataDir,'work'),randomUUID(),v.head);
+            const play={spare:copy},cleanup=()=>cleanPlay(play);
+            (state.testPlays||=[]).push(play);
+            try{
+              await save();
+              const dir=path.join(copy.dir,copy.inside),gap=await godotGap(dir,exe);
+              if(gap&&b.agreed!==true){await cleanup();return json(res,200,{gap});}
+              await godot.start({...p,path:dir},exe,{what:'play'},{branch:'Local test version',commit:v.head.slice(0,10)},cleanup);
+            }catch(e){await cleanup();throw e;}
+          }
+        }
+        await save();return json(res,200,{ok:true});
+      });
+    }
     // Settings only. Project updates, agent steps and task payloads cannot grant this permission.
     const automatic=req.method==='POST'&&route.match(/^\/api\/projects\/([\w-]+)\/auto-add$/);
     if(automatic){
       const b=await body(req),p=state.projects.find(p=>p.id===automatic[1]);
       if(!p)throw error('Project not found',404);
-      if(req.headers.origin!==origin||req.headers['sec-fetch-site']!=='same-origin'||b.confirm!==true||typeof b.enabled!=='boolean'||b.path!==p.path)throw error('Confirm this change in project settings.',403);
-      if(p.autoAdd===b.enabled)return json(res,200,{ok:true});
-      p.autoAdd=b.enabled;
+      if(req.headers.origin!==origin||req.headers['sec-fetch-site']!=='same-origin'||b.confirm!==true||typeof b.enabled!=='boolean'||b.testOnly!==undefined&&typeof b.testOnly!=='boolean'||b.path!==p.path)throw error('Confirm this change in project settings.',403);
+      const testOnly=b.enabled&&b.testOnly===true;
+      if(p.autoAdd===b.enabled&&!!p.testOnly===testOnly)return json(res,200,{ok:true});
+      if(state.tasks.some(t=>t.projectId===p.id&&(t.direct&&running.has(t.id)||t.work&&merging.has(t.work.root))))throw error('Wait for the current project change to finish.',409);
+      if(p.testVersion&&b.enabled&&!testOnly)throw error('Move or remove the local test changes before adding directly to the project.',409);
+      p.autoAdd=b.enabled;p.testOnly=testOnly;
       for(const t of state.tasks)if(t.projectId===p.id&&t.work){delete t.work.autoReview;delete t.work.autoReason;}
       try{await save();}catch(e){p.autoAdd=false;throw e;}
       return json(res,200,{ok:true});
@@ -1346,6 +1514,7 @@ const server=http.createServer(async(req,res)=>{
     if(change){
       const b=await body(req),i=state.projects.findIndex(p=>p.id===change[1]),p=state.projects[i];let moved=null;if(!p)throw error('Project not found',404);
       if(change[2]==='update'&&b.path!==undefined){
+        if(p.testVersion)throw error('Move or remove the local test changes first.',409);
         const raw=textField(b.path,2000);if(!path.isAbsolute(raw))throw error('Use a full folder path.');let dir;try{dir=await realpath(raw);if(!(await stat(dir)).isDirectory())throw Error();}catch{throw error('That folder was not found on this computer.');}
         if(state.projects.some(x=>x!==p&&x.path===dir))throw error('Another project already uses that folder.',409);
         if(state.tasks.some(t=>t.projectId===p.id&&(openWork(t)||['running','cancelling','waiting','answered'].includes(t.status)||t.status==='queued'&&t.go))||(state.chats||[]).some(c=>c.place?.project===p.id&&['running','queued'].includes(c.status)))throw error('An agent’s work on this project is still open. Finish it first, then change the folder.',409);
@@ -1357,6 +1526,7 @@ const server=http.createServer(async(req,res)=>{
       if(change[2]==='move'&&b.swap!==undefined){const k=state.projects.findIndex(x=>x.id===b.swap);if(k<0)throw error('Project not found',404);[state.projects[i],state.projects[k]]=[state.projects[k],p];}
       else if(change[2]==='move'){const to=i+(b.by===-1?-1:1);if(to>=0&&to<state.projects.length){state.projects.splice(i,1);state.projects.splice(to,0,p);}}
       if(change[2]==='remove'){
+        if(p.testVersion)throw error('Move or remove the local test changes first.',409);
         if(state.tasks.some(t=>t.projectId===p.id&&openWork(t)))throw error('This project still has an agent’s change that you have not added or thrown away.',409);
         if(state.tasks.some(t=>t.projectId===p.id&&['queued','running','cancelling','waiting','answered'].includes(t.status)))throw error('This project still has open tasks. Finish or delete them first.',409);
         for(const c of state.chats||[])if(c.place?.project===p.id&&running.has(c.id))throw error('An agent is talking about this project now. Stop it first.',409);
@@ -1442,7 +1612,7 @@ const server=http.createServer(async(req,res)=>{
       else throw error('Unknown choice');await save();dispatch.kick(50);return json(res,200,await teamView());
     }
     if(req.method==='POST'&&route==='/api/tasks')return json(res,201,await makeTask(await body(req)));
-    const changed=route.match(/^\/api\/tasks\/([\w-]+)\/changes(?:\/(add|undo|discard|more|check|try|stop|flow))?$/);
+    const changed=route.match(/^\/api\/tasks\/([\w-]+)\/changes(?:\/(add|undo|discard|more|check|try|stop|flow|replay|clean))?$/);
     if(changed){
       const task=state.tasks.find(t=>t.id===changed[1]),what=changed[2];if(!task?.work)throw error('That task has no changes.',404);const w=task.work,need=(...s)=>{if(!s.includes(w.state))throw error('That change is no longer waiting.',409);};
       if(req.method==='GET'&&!what){
@@ -1450,7 +1620,8 @@ const server=http.createServer(async(req,res)=>{
         if(w.state==='open'){if(['running','cancelling','answered','waiting'].includes(task.status))throw error('The agent is not done yet.',409);await settle(task);if(w.state==='none')return json(res,200,{files:[],more:0,state:w.state});}
         const tool=w.state==='review'?await trialTool(workDir(task)):{},git=await copyGit();
         const near=w.state==='review'?await touching(git,w,state.tasks.filter(t=>t.id!==task.id&&t.work?.state==='review').map(t=>({id:t.id,title:t.title,work:t.work}))).catch(()=>({mine:[],others:[]})):{mine:[],others:[]};
-        return json(res,200,{...await readChanges(git,w),near,state:w.state,head:w.head,trial:tool.kind||null,trialReady:!!tool.executable,trying:trials.has(task.id)});
+        const leftovers=w.state==='review'&&!holding.has(task.id)&&await hasLeftovers(git,w).catch(()=>false);
+        return json(res,200,{...await readChanges(git,w),near,leftovers,state:w.state,head:w.head,trial:tool.kind||null,trialReady:!!tool.executable,trying:trials.has(task.id)});
       }
       if(req.method==='POST'&&what){
         const b=await body(req);if(what==='stop'){trials.get(task.id)?.abort();return json(res,200,{ok:true});}
@@ -1467,11 +1638,25 @@ const server=http.createServer(async(req,res)=>{
           task.flow={...set,state:'build',round:0,steps:task.flow?.steps||[]};delete task.flow.why;delete task.flow.checkId;await advance(task,{type:'built'});return json(res,200,{ok:true});
         }
         if(b.confirm!==true)throw error('Confirm first.');if(['running','cancelling','answered','waiting'].includes(task.status))throw error('The agent is not done yet.',409);
-        if(what==='add'&&task.pull)throw error('This repair belongs to a pull request. Send it there instead.',409);
-        if(what==='add'){need('review');if(b.head!==w.head)throw error('The change is different from the one you looked at. Look at it again first.',409);await withCopy(task,git=>inTurn(w.root,async()=>{need('review');await addChange(git,w,task.title);await finishAddition(git,task);}));}
-        if(what==='undo'){need('added');const p=state.projects.find(p=>p.id===task.projectId);if(!p||path.relative(path.join(w.root,w.inside||''),p.path))throw error('This project uses another folder now, and this change is in '+w.root+'. Change the folder back first, then take it out.',409);await withCopy(task,git=>inTurn(w.root,async()=>{need('added');await takeBack(git,w);await git.at(w.root,['worktree','add',w.dir,w.branch],{timeout:600000});w.gitDir=(await git.at(w.dir,['rev-parse','--absolute-git-dir'])).out.trim();task.status='review';await save();}));}
+        if(what==='clean'){
+          need('review');
+          if(!b.head||moving(task)||trials.has(task.id))throw error('Wait for the current step and review the change again.',409);
+          await withCopy(task,git=>cleanTrial(git,w,b.head));await save();
+          return json(res,200,{ok:true});
+        }
+        if(what==='replay'){
+          await withCopy(task,git=>inTurn(w.root,async()=>{
+            need('review');
+            if(task.pull||moving(task)||task.status!=='review'||b.head!==w.head)throw error('Review the current change once its work has finished.',409);
+            await replayChange(git,state.projects.find(p=>p.id===task.projectId),task);
+            await save();
+          }));
+          return json(res,200,{ok:true});
+        }
+        if(what==='add')await addTaskChange(task,b);
+        if(what==='undo'){need('added');const p=state.projects.find(p=>p.id===task.projectId);if(!p||path.relative(path.join(w.root,w.inside||''),p.path))throw error('This project uses another folder now, and this change is in '+w.root+'. Change the folder back first, then take it out.',409);await withCopy(task,git=>inTurn(w.root,async()=>{need('added');if(w.inTest||w.promoted)throw error('This change belongs to a test version. See Projects on Home.',409);await takeBack(git,w);await git.at(w.root,['worktree','add',w.dir,w.branch],{timeout:600000});w.gitDir=(await git.at(w.dir,['rev-parse','--absolute-git-dir'])).out.trim();task.status='review';await save();}));}
         if(what==='discard'){need('open','review');await withCopy(task,async git=>{await closeWork(git,task,'discarded');task.status='cancelled';task.finishedAt=now();for(const p of task.posts||[])if(task.pull&&p.state==='open')p.state='skipped';await save();});}
-        if(['add','discard'].includes(what)&&task.flow){dropCheck(task);if(moving(task)||task.flow.state==='ask')stopFlow(task,'You decided before it was done.','off');await save();}
+        if(what==='discard'&&task.flow){dropCheck(task);if(moving(task)||task.flow.state==='ask')stopFlow(task,'You decided before it was done.','off');await save();}
         if(what==='check'){
           need('review');if(moving(task))throw error('This change is already being handed on. Stop that first.',409);const t=await newCheck(task,oneOf(b.provider,PERMISSIONS.check));need('review');
           if(t.checked!==w.head||moving(task)||holding.has(task.id)||running.has(task.id))throw error('Another step on this change is still running.',409);
@@ -1499,9 +1684,7 @@ const server=http.createServer(async(req,res)=>{
     }
     const allowing=req.method==='POST'&&route.match(/^\/api\/tasks\/([\w-]+)\/allow$/);
     if(allowing){
-      const b=await body(req),run=running.get(allowing[1]),a=run?.asks.find(a=>a.id===b.ask);if(!a)throw error('That step is no longer waiting.',409);oneOf(b.do,['once','task','no']);
-      if(b.do==='task'&&a.again){run.agreed.add(a.again);for(const x of run.asks.filter(x=>x!==a&&x.again===a.again))x.done({ok:true});}
-      a.done({ok:b.do!=='no',note:b.do==='no'&&typeof b.note==='string'?b.note.trim().slice(0,1000):''});return json(res,200,{ok:true});
+      allowStep(allowing[1],await body(req));return json(res,200,{ok:true});
     }
     const back=req.method==='POST'&&route.match(/^\/api\/tasks\/([\w-]+)\/putback$/);
     if(back){
@@ -1513,6 +1696,7 @@ const server=http.createServer(async(req,res)=>{
       const task=state.tasks.find(t=>t.id===posting[1]),p=task?.posts?.find(p=>p.id===posting[2]),b=await body(req);if(!p)throw error('That request was not found.',404);if(p.state!=='open')throw error('That was answered already.',409);
       if(b.do==='skip'){p.state='skipped';await save();return json(res,200,p);}
       if(b.do!=='post'||b.confirm!==true)throw error('Confirm first.');if(['running','cancelling','answered','waiting'].includes(task.status))throw error('The agent is not done yet.',409);
+      if(localTest(task))throw error(localPostReason,409);
       if(postLevel(task,p.kind)==='never')throw error('You switched this off for '+nameFor(task.provider)+'. Change it under Settings, Roles and permissions.',403);
       if(p.kind==='merge'&&b.head!==p.head)throw error('The pull request is different from the one that was looked over.',409);
       if(needsFiles(p.kind)&&b.head!==task.work?.head)throw error('The change is different from the one you looked at. Look at it again first.',409);
@@ -1566,12 +1750,9 @@ const server=http.createServer(async(req,res)=>{
       if(action==='retry'){const b=await body(req);if(b.confirm!==true)throw error('Confirm execution first.');if(task.status!=='failed')throw error('Only failed tasks can be tried again',409);delete task.auto;await startTask(task);}
       if(action==='dismiss'){if(task.status!=='failed')throw error('Only failed tasks can be dismissed',409);task.dismissed=true;await save();}
       if(action==='cancel'){
-        if(task.status==='queued'){delete task.go;delete task.wait;task.hold=true;await save();}
-        else if(['waiting','answered'].includes(task.status)){task.status='cancelled';task.finishedAt=now();await save();}
-        else{if(!running.has(id))throw error('Task is not running',409);task.status='cancelling';running.get(id).controller.abort();await save();}
-        if(mendFlows())await save();
+        await stopTask(task);
       }
-      if(action==='delete'){if(running.has(id))throw error('Cancel the active task first.',409);if(task.work?.state==='open')await settle(task);if(openWork(task))throw error('Add this change to your project or throw it away first.',409);if(task.work?.state==='added')await dropBranch(await copyGit(),task.work);state.tasks=state.tasks.filter(t=>t.id!==id);mendFlows();await save();await forget(filesDir,id);if(task.provider==='ollama'){await dropTalk(talksDir,task.session);await rm(path.join(undoDir,id),{recursive:true,force:true}).catch(()=>{});}}
+      if(action==='delete'){if(task.work?.inTest)throw error('Move or remove this test change first.',409);if(running.has(id))throw error('Cancel the active task first.',409);if(task.work?.state==='open')await settle(task);if(openWork(task))throw error('Add this change to your project or throw it away first.',409);if(task.work?.state==='added')await dropBranch(await copyGit(),task.work);state.tasks=state.tasks.filter(t=>t.id!==id);mendFlows();await save();await forget(filesDir,id);if(task.provider==='ollama'){await dropTalk(talksDir,task.session);await rm(path.join(undoDir,id),{recursive:true,force:true}).catch(()=>{});}}
       return json(res,200,{ok:true});
     }
     throw error('Not found',404);

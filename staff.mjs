@@ -71,4 +71,4 @@ export function parseSteps(role,reply,state,place,chart=null){
   for(const s of list.slice(0,6)){const c=check(s);if(c)cards.push({...c,id:String(cards.length+1),status:'open'});}
   return {text:reply.slice(0,m.index).trim(),cards,dropped:Math.max(1,list.length)-cards.length};
 }
-export const canClear=t=>FINISHED.includes(t.status)&&!['open','review'].includes(t.work?.state); // An agent's change is never put away unseen.
+export const canClear=t=>!t.work?.inTest&&FINISHED.includes(t.status)&&!['open','review'].includes(t.work?.state); // An agent's change is never put away unseen.

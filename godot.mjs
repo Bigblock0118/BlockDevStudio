@@ -152,7 +152,7 @@ export function createGodot({exports,start=spawn,kill=killTree,limit=LIMIT,env=p
     view:(id,after)=>view(runs.get(id),after),run:id=>runs.get(id),running:id=>live(runs.get(id)),busy:()=>[...runs.values()].some(live),forget:id=>{if(!live(runs.get(id)))runs.delete(id);},
     stop(id){const r=runs.get(id);if(!live(r))throw fail('Nothing is running for this project.');r.stopping=true;kill(r.child);},
     stopAll(){for(const r of runs.values())if(live(r)){r.stopping=true;kill(r.child);}},
-    async start(project,exe,b,facts={}){
+    async start(project,exe,b,facts={},cleanup){
       const taken=()=>{if(live(runs.get(project.id)))throw fail('Something is already running for this project. Stop it first.');};taken();
       const game=await readGame(project.path);if(!game)throw fail('This is not a Godot project: there is no project.godot in its folder.');
       const prepare={name:'Getting the project ready',kind:'prepare',args:['--import']},run={id:String(++ids),what:b.what,dir:project.path,state:'running',stopping:false,startedAt:new Date().toISOString(),finishedAt:null,lines:[],count:0,errors:[],steps:[],now:'',facts,child:null};let steps;
@@ -163,7 +163,7 @@ export function createGodot({exports,start=spawn,kill=killTree,limit=LIMIT,env=p
         const day=new Date().toISOString().replace('T',' ').replaceAll(/:|\..*$/g,''),dir=path.join(exports,safe(project.name),safe(p.name),day);run.label=p.name;run.file=path.join(dir,exportName(p,game.name||project.name));
         steps=[{name:'Exporting '+p.name,kind:'export',args:[b.debug===true?'--export-debug':'--export-release',p.name,run.file]}];
       }else throw fail('Choose what to run.',400);
-      taken();run.total=steps.filter(s=>s.kind!=='prepare').length;runs.set(project.id,run);if(run.file)await mkdir(path.dirname(run.file),{recursive:true});void go(run,exe,steps);return view(run);
+      taken();run.total=steps.filter(s=>s.kind!=='prepare').length;runs.set(project.id,run);if(run.file)await mkdir(path.dirname(run.file),{recursive:true});void go(run,exe,steps).finally(cleanup);return view(run);
     }
   };
 }

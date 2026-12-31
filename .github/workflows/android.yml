@@ -34,9 +34,9 @@ jobs:
       - name: Select Android SDK packages
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;34.0.0'
-      - name: Lint and build
+      - name: Lint, test and build
         working-directory: ${{ steps.project.outputs.directory }}
-        run: gradle --no-daemon :app:lintDebug :app:assembleDebug
+        run: gradle --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: blockdevstudio-android-debug
