@@ -105,6 +105,8 @@ export function phoneAccess(snapshot,now=Date.now,grants=[],save=()=>{},lastId=0
       if(!await check())return [503];
       // A downgrade or removal during body upload or the network probe invalidates this grant.
       if(phones.get(hash)!==phone)return [403];
+      // The desktop can spend 30 seconds applying an authenticated request.
+      req.socket?.setTimeout(35000);
       if(act){
         const result=await snapshot(action,phone.id,()=>phones.get(hash)===phone);
         return phones.get(hash)===phone?result:[403];
@@ -156,9 +158,10 @@ export async function listenPhone(network,probe,snapshot,saved={},save){
     }catch{if(!res.headersSent)res.writeHead(503,{Connection:'close'});res.end();}
   });
   server.maxConnections=12;
+  server.setTimeout(10000,socket=>socket.destroy());
   server.on('connection',s=>{
     if(stopped||!network.allows(s.remoteAddress))return s.destroy();
-    sockets.add(s);s.once('close',()=>sockets.delete(s));s.setTimeout(10000,()=>s.destroy());
+    sockets.add(s);s.once('close',()=>sockets.delete(s));
   });
   function stop(message=''){
     if(stopped)return;

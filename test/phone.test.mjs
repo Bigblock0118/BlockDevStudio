@@ -236,7 +236,7 @@ test('exact allowlist including stored first-line titles',()=>{
     assert.equal(row.title,title);
   }
   assert.equal(phoneView({projects:[{name:'Game: Part 2'}],tasks:[]}).projects[0].name,'Game: Part 2');
-  const base={id:null,projectId:null,createdAt,startedAt:null,finishedAt:null,question:null,steps:[],answer:null,change:null};
+  const base={id:null,projectId:null,createdAt,startedAt:null,finishedAt:null,question:null,steps:[],answer:null,change:null,checkInProgress:false};
   assert.deepEqual(view([task]),{projects:[{id:null,name:'Game'}],tasks:[{...base,project:'Game',title:'Review',status:'running'}]});
   for(const title of ['private','private…','Check: private','Question from someone','UI/UX pass']){
     const row=view([{...task,title,prompt:title+'\nsecret details',checkOf:'other'}]).tasks[0];
@@ -285,6 +285,19 @@ async function pinned(address,pin,request,body=''){
     return data;
   }finally{s.destroy();}
 }
+test('authenticated response can outlast the ten second idle timeout',{timeout:20000},async t=>{
+  const local={address:'127.0.0.1',identity:'home',allows:ip=>ip==='127.0.0.1'};
+  const {access,address,pin,stop}=await listenPhone(local,async()=>local,async()=>{
+    await new Promise(resolve=>setTimeout(resolve,11000));
+    return [200,{change:{checked:true}}];
+  });
+  t.after(stop);
+  const pair=await pinned(address,pin,'POST /v1/pair HTTP/1.1\r\nAuthorization: Bearer '+access.issue().code);
+  const {key}=JSON.parse(pair.split('\r\n\r\n')[1]);
+  const reply=await pinned(address,pin,'GET /v1/change/job HTTP/1.1\r\nAuthorization: Bearer '+key);
+  assert.match(reply,/^HTTP\/1.1 200/);
+  assert.ok(JSON.parse(reply.split('\r\n\r\n')[1]).change.checked);
+});
 test('isolated TLS listener, pinned first and later connections, network change and stop',async t=>{
   const local={address:'127.0.0.1',identity:'home',allows:ip=>ip==='127.0.0.1'};
   let current=local,checks=0,fail=false;

@@ -56,7 +56,7 @@ async function perform(state,ops,a,authorize,entry){
       const pending=ops.running.get(t.id)?.asks.find(x=>x.id===a.stepId);
       requireCurrent(t.status==='running'&&pending);
       const shown=step(t,pending);
-      requireCurrent(shown.fingerprint===a.fingerprint);
+      requireCurrent(shown.command!==null&&shown.fingerprint===a.fingerprint);
       if(a.action!=='deny')requireCurrent(shown.canAllow&&(t.work||t.spare)&&
         (a.action!=='task'||shown.wholeTask));
       ops.allow(t.id,{ask:a.stepId,do:a.action==='deny'?'no':a.action,note:a.reason},t);

@@ -77,6 +77,8 @@
     <string name="check_good">Another agent’s check: looks good</string>
     <string name="check_fix">Another agent’s check: needs work</string>
     <string name="check_none">Not checked by another agent</string>
+    <string name="check_running">Automatic check in progress</string>
+    <string name="look_closely">%1$s — Look closely: this file can run things or steer agents.</string>
     <string name="test_passed">Tests: passed</string>
     <string name="test_failed">Tests: failed</string>
     <string name="test_none">Tests: no result</string>

@@ -94,12 +94,19 @@ test('Android companion pins TLS 1.3 before pairing or reading tasks',async()=>{
   assert.match(activity,/\/v1\/change\//);
   assert.match(activity,/start.put\("reviewer", check\)/);
   assert.match(activity,/isDeviceSecure\(\)/);
-  assert.match(activity,/"once".*"task".*"add"[\s\S]*?authenticate\(action, done\)/);
+  assert.match(activity,/PhoneDecisions.needsUnlock\(name\)[\s\S]*?authenticate\(action, done\)/);
+  assert.match(activity,/optBoolean\("acts"\)[\s\S]*?R.string.look_closely/);
+  assert.match(activity,/selectable\(value\(step, "target"\)\)/);
+  assert.match(activity,/if \(checking\) return;[\s\S]*?R.string.change_unchecked/);
   assert.match(activity,/setDeviceCredentialAllowed\(true\)[\s\S]*?onAuthenticationSucceeded[\s\S]*?secure\(\)\) submit/);
   assert.match(manifest,/POST_NOTIFICATIONS/);
   assert.match(notifications,/VISIBILITY_SECRET/);
   assert.match(notifications,/setPeriodic/);
-  assert.match(notifications,/question.*review/);
+  assert.match(manifest,/RECEIVE_BOOT_COMPLETED/);
+  assert.match(notifications,/setPersisted\(true\)/);
+  assert.match(notifications,/setAutoCancel\(true\)/);
+  assert.match(notifications,/items.needsAlert\(announced\)/);
+  assert.match(notifications,/putStringSet\("announced"/);
   assert.doesNotMatch(notifications,/setContentText|"project"|"title"/);
 });
 

@@ -88,6 +88,29 @@ test('only displayed work and safe labels cross the boundary',()=>{
   a.what='use a connector';a.text='private';assert.equal(step(t,a).command,null);
 });
 
+test('non-command targets are visible with credentials masked and stay on the PC',async()=>{
+  const {t,a,body,send,calls}=fixture();
+  t.status='running';
+  a.what='read a file outside the project';
+  a.text='/home/game/config.json token=private12345';
+  const shown=step(t,a);
+  assert.equal(shown.target,'/home/game/config.json token=...');
+  assert.equal(shown.command,null);
+  assert.equal(shown.canAllow,false);
+  for(const action of ['once','task','deny'])assert.deepEqual(await send(body(action)),[409]);
+  assert.deepEqual(calls,[]);
+});
+
+test('feed carries desktop check state and file warnings bind the approval',async()=>{
+  const {state,t,diff,body,send}=fixture();
+  t.status='review';
+  assert.deepEqual(phoneView(state,new Map(),job=>job===t).tasks.map(row=>row.checkInProgress),[true,false]);
+  const before=body('add');
+  diff.files[0].acts=true;
+  assert.equal(change(state,t,diff).files[0].acts,true);
+  assert.deepEqual(await send(before),[409]);
+});
+
 test('paths and commands stay verbatim while masked or clipped content blocks approval',()=>{
   const {state,t,a,diff}=fixture();
   t.status='review';

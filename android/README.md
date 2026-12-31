@@ -2,7 +2,7 @@
 
 The Android companion pairs with BlockDevStudio on a PC in the same home network and shows the studio's tasks. If the PC set the phone to **Can act**, it also starts tasks, answers questions, allows or refuses steps, sends changes back and approves checked changes. The PC decides what each phone may see and do. An unpaired phone sees nothing and can do nothing. The rules and messages are in `docs/Phone pairing.md` of the desktop repository.
 
-It needs Android 10 or newer, because pairing requires TLS 1.3. It connects to the paired PC, uses Android device authentication for approvals and can send generic notifications. Background checks use Android scheduling and may be delayed. Pairing details are encrypted with a key in Android Keystore.
+It needs Android 10 or newer, because pairing requires TLS 1.3. It connects to the paired PC, uses Android device authentication for approvals and can send generic notifications. Background checks use Android scheduling, survive restarts and may be delayed. With notifications enabled, dismiss an alert and refresh. The same pending items should stay quiet. A new step or question should alert again, and a review should alert only after its automatic check ends. Pairing details are encrypted with a key in Android Keystore.
 
 ## Build and check
 

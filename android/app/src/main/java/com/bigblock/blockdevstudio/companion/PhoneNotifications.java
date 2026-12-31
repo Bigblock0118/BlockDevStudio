@@ -11,6 +11,11 @@ import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -22,27 +27,42 @@ public final class PhoneNotifications extends JobService {
 
     static void schedule(Context context) {
         JobScheduler jobs = context.getSystemService(JobScheduler.class);
-        if (jobs.getPendingJob(ID) == null) {
+        JobInfo previous = jobs.getPendingJob(ID);
+        if (previous == null || !previous.isPersisted()) {
             jobs.schedule(new JobInfo.Builder(ID, new ComponentName(context, PhoneNotifications.class))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(15 * 60 * 1000L).build());
+                .setPersisted(true).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPeriodic(15 * 60 * 1000L).build());
         }
     }
 
     static void stop(Context context) {
         context.getSystemService(JobScheduler.class).cancel(ID);
         context.getSystemService(NotificationManager.class).cancel(ID);
+        context.getSharedPreferences(CHANNEL, MODE_PRIVATE).edit().clear().apply();
     }
 
-    static void update(Context context, JSONObject feed) {
+    static synchronized void update(Context context, JSONObject feed) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (!manager.areNotificationsEnabled()) return;
         JSONArray tasks = feed.optJSONArray("tasks");
+        PhoneDecisions items = new PhoneDecisions();
         for (int i = 0; tasks != null && i < tasks.length(); i++) {
             JSONObject task = tasks.optJSONObject(i);
             if (task == null) continue;
             JSONArray steps = task.optJSONArray("steps");
-            if (task.optJSONObject("question") == null && !"review".equals(task.optString("status"))
-                    && (steps == null || steps.length() == 0)) continue;
+            List<String> ids = new ArrayList<>();
+            for (int j = 0; steps != null && j < steps.length(); j++) {
+                JSONObject step = steps.optJSONObject(j);
+                if (step != null) ids.add(step.optString("id"));
+            }
+            JSONObject question = task.optJSONObject("question");
+            items.collect(task.optString("id"), task.optString("status"), task.optBoolean("checkInProgress"),
+                task.optString("finishedAt"), question == null ? "" : question.optString("fingerprint"), ids);
+        }
+        SharedPreferences saved = context.getSharedPreferences(CHANNEL, MODE_PRIVATE);
+        Set<String> announced = saved.getStringSet("announced", Collections.emptySet());
+        if (items.pending.isEmpty()) manager.cancel(ID);
+        if (items.needsAlert(announced)) {
             String title = context.getString(R.string.attention);
             manager.createNotificationChannel(new NotificationChannel(CHANNEL, title, NotificationManager.IMPORTANCE_DEFAULT));
             PendingIntent open = PendingIntent.getActivity(context, 0, new Intent(context, TaskListActivity.class),
@@ -51,11 +71,10 @@ public final class PhoneNotifications extends JobService {
                     != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
             manager.notify(ID, new Notification.Builder(context, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title)
-                .setVisibility(Notification.VISIBILITY_SECRET).setOnlyAlertOnce(true)
+                .setVisibility(Notification.VISIBILITY_SECRET).setAutoCancel(true)
                 .setContentIntent(open).build());
-            return;
         }
-        manager.cancel(ID);
+        if (!items.pending.equals(announced)) saved.edit().putStringSet("announced", items.pending).apply();
     }
 
     @Override public boolean onStartJob(JobParameters params) {

@@ -316,7 +316,7 @@ public final class TaskListActivity extends Activity {
             return;
         }
         String name = action.optString("action");
-        if ("once".equals(name) || "task".equals(name) || "add".equals(name)) {
+        if (PhoneDecisions.needsUnlock(name)) {
             authenticate(action, done);
         } else {
             submit(action, done);
@@ -435,6 +435,7 @@ public final class TaskListActivity extends Activity {
         if (!task.isNull("question") || !list(task, "steps").isEmpty()) {
             return getString(R.string.status_waiting);
         }
+        if (task.optBoolean("checkInProgress")) return getString(R.string.check_running);
         switch (value(task, "status")) {
             case "queued": return getString(R.string.status_queued);
             case "running": return getString(R.string.status_running);
@@ -571,6 +572,7 @@ public final class TaskListActivity extends Activity {
             command.setTypeface(Typeface.MONOSPACE);
             card.addView(command);
         }
+        if (!value(step, "target").isEmpty()) card.addView(selectable(value(step, "target")));
         for (String part : new String[] {"reason", "risk"}) {
             if (!value(step, part).isEmpty()) {
                 card.addView(label(value(step, part), 15, part.equals("risk") ? TEXT : MUTED));
@@ -580,9 +582,7 @@ public final class TaskListActivity extends Activity {
         if (!allowable) {
             card.addView(label(getString(R.string.step_on_pc), 15, MUTED));
         }
-        if (!canAct) {
-            return;
-        }
+        if (!canAct || step.isNull("command")) return;
         String stepId = value(step, "id");
         String mark = value(step, "fingerprint");
         if (allowable) {
@@ -606,11 +606,12 @@ public final class TaskListActivity extends Activity {
                 DesktopConnection.Reply reply = DesktopConnection.send(from.address, from.port, from.pin,
                     "GET", "/v1/change/" + id, from.key, null);
                 if (reply.status != 200) throw new IOException();
-                JSONObject change = new JSONObject(reply.body).getJSONObject("change");
+                JSONObject response = new JSONObject(reply.body);
+                JSONObject change = response.getJSONObject("change");
                 onScreen(() -> {
                     if (from != pc || !page.isShowing()) return;
                     card.removeAllViews();
-                    showChange(page, card, id, change, canAct);
+                    showChange(page, card, id, change, canAct, response.optBoolean("checkInProgress"));
                 });
             } catch (IOException | GeneralSecurityException | JSONException e) {
                 onScreen(() -> {
@@ -649,10 +650,10 @@ public final class TaskListActivity extends Activity {
                 });
     }
 
-    private void showChange(Dialog page, LinearLayout card, String id, JSONObject change, boolean canAct) {
+    private void showChange(Dialog page, LinearLayout card, String id, JSONObject change, boolean canAct, boolean checking) {
         section(card, R.string.change);
         String verdict = value(change, "verdict");
-        card.addView(label(getString(verdict.equals("good") ? R.string.check_good
+        card.addView(label(getString(checking ? R.string.check_running : verdict.equals("good") ? R.string.check_good
             : verdict.equals("fix") ? R.string.check_fix : R.string.check_none), 15, TEXT));
         String test = value(change, "test");
         card.addView(label(getString(test.equals("passed") ? R.string.test_passed
@@ -664,6 +665,11 @@ public final class TaskListActivity extends Activity {
             diff.setTextSize(13);
             diff.setVisibility(View.GONE);
             String path = or(file, "path", R.string.untitled);
+            if (file.optBoolean("acts")) {
+                TextView warning = label(getString(R.string.look_closely, path), 15, TEXT);
+                warning.setTypeface(null, Typeface.BOLD);
+                card.addView(warning);
+            }
             button(card, file.optBoolean("incomplete") ? getString(R.string.file_incomplete, path) : path,
                 () -> diff.setVisibility(diff.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
             card.addView(diff);
@@ -671,6 +677,7 @@ public final class TaskListActivity extends Activity {
         if (change.optInt("more") > 0) {
             card.addView(label(getString(R.string.files_more, change.optInt("more")), 15, TEXT));
         }
+        if (checking) return;
         boolean checked = change.optBoolean("checked");
         if (!checked) {
             card.addView(label(getString(R.string.change_unchecked), 15, MUTED));

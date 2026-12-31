@@ -333,9 +333,9 @@ In **Settings > General > Android pairing**, enable access on a trusted Private 
 
 On Android, open **New task**, choose a project and agent, and enter the request. For edits, choose a different reviewer. Work runs in a copy. The PC requests the check automatically. If the reviewer cannot run, finish the check on the PC.
 
-Open a task to answer questions, inspect a command or load its change. Tap filenames to read patches. Paths and commands are visible. A shortened or credential-masked patch prevents approval. A complete change needs a good independent check of this revision and no failed test. Approval adds it locally. GitHub, publishing, merges and settings stay on the PC.
+Open a task to answer questions, inspect a command or load its change. While an automatic check runs, the phone shows its progress and waits to offer approval. Tap filenames to read patches. **Look closely** flags files that can run things or steer agents. Non-command steps show what they touch and must be decided on the PC. Paths and commands are visible. A shortened or credential-masked patch prevents approval. A complete change needs a good independent check of this revision and no failed test. Approval adds it locally. GitHub, publishing, merges and settings stay on the PC.
 
-Android requires fingerprint, face or screen lock confirmation to allow commands or add changes. Without a screen lock use the PC. Allow notifications for a generic alert when a question, step or review needs attention. The list refreshes every 15 seconds while open. Android schedules background checks about every 15 minutes and can delay them. The app follows the system light or dark theme.
+Android requires fingerprint, face or screen lock confirmation to allow commands or add changes. Without a screen lock use the PC. Allow notifications for a generic alert when a question, step or review needs attention. Reviews alert after the automatic check ends. Dismissing an alert keeps those items quiet. A new question, step or revision can alert again. The list refreshes every 15 seconds while open. Android schedules background checks about every 15 minutes, including after a restart, and can delay them. The app follows the system light or dark theme.
 
 ## Developer
 

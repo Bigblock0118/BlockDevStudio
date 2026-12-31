@@ -495,14 +495,14 @@ async function phoneChange(taskId){
   if(t?.status!=='review'||t.work?.state!=='review')return [404];
   const diff=await phoneDiff(t,true);
   const item=state.tasks.includes(t)&&change(state,t,diff);
-  return item?[200,{change:item}]:[409];
+  return item?[200,{change:item,checkInProgress:!!midway(t)}]:[409];
 }
 const phoneOps={save,create:makeTask,start:startOrLine,answer:answerTask,feedback:askMore,
   stop:stopTask,allow:allowStep,add:addTaskChange,diff:phoneDiff,running};
 desktop?.on('message',async({data})=>{
   if(!ready)return;
   if(data==='phoneView'){
-    const view={...phoneView(state,running),phoneSequences:state.phoneSequences};
+    const view={...phoneView(state,running,midway),phoneSequences:state.phoneSequences};
     desktop.postMessage({type:'phoneView',view});
   }else if(data?.type==='phoneChange'){
     const result=await phoneChange(data.taskId).catch(()=>[503]);

@@ -27,6 +27,7 @@ export function question(t){
 export function step(t,a){
   const command=/^run a command( outside its sandbox)?$/.test(a.what);
   const item={id:id(a.id),at:time(a.at),what:clean(a.what),command:command?clean(a.text):null,
+    target:command?null:clean(a.text),
     reason:clean(a.note),risk:a.always&&command?'Look closely: this can reach outside its copy or is hard to undo.':null,
     wholeTask:!!a.again};
   // Never approve a clipped command, hidden arguments, a connector payload or a saved permission list.
@@ -48,18 +49,19 @@ export function change(state,t,diff){
   const files=diff.files.map(f=>{
     const path=clean(f.path),hidden=path!==f.path;
     const patch=clean(f.diff);
-    return {path,diff:patch,incomplete:hidden||!!f.cut||f.added===null||patch!==f.diff};
+    return {path,diff:patch,acts:!!f.acts,incomplete:hidden||!!f.cut||f.added===null||patch!==f.diff};
   });
   const item={verdict:report?verdict(report):null,test:w.check?w.check.ok===true?'passed':'failed':null,files,more:diff.more};
   item.checked=!!check&&check.provider!==t.provider&&item.verdict==='good'&&item.test!=='failed'&&
     !!files.length&&!item.more&&!files.some(f=>f.incomplete);
   return {...item,fingerprint:binding(t,w,w.head,w.base,check?.id,report,w.check?.at,finalAnswer(t),item)};
 }
-export function phoneView({projects,tasks},running=new Map(),changes=new Map()){
+export function phoneView({projects,tasks},running=new Map(),midway=()=>false){
   const names=new Map(projects.map(p=>[p.id,label(p.name)]));
   return {projects:projects.map(p=>({id:id(p.id),name:names.get(p.id)})),tasks:tasks.map(t=>({
     id:id(t.id),projectId:id(t.projectId),project:names.get(t.projectId)??null,title:label(t.title),status:statuses.has(t.status)?t.status:null,
     createdAt:time(t.createdAt),startedAt:time(t.startedAt),finishedAt:time(t.finishedAt),
-    question:question(t),steps:(running.get(t.id)?.asks||[]).map(a=>step(t,a)),answer:finalAnswer(t),change:changes.get(t.id)??null
+    question:question(t),steps:(running.get(t.id)?.asks||[]).map(a=>step(t,a)),answer:finalAnswer(t),change:null,
+    checkInProgress:!!midway(t)
   }))};
 }
