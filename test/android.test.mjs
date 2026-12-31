@@ -110,6 +110,27 @@ test('Android companion pins TLS 1.3 before pairing or reading tasks',async()=>{
   assert.doesNotMatch(notifications,/setContentText|"project"|"title"/);
 });
 
+test('every text the app names exists once, and its places are filled',async()=>{
+  const xml=await read('res/values/strings.xml'),dir='java/com/bigblock/blockdevstudio/companion/';
+  const code=(await Promise.all(['TaskListActivity','PhoneNotifications'].map(f=>read(dir+f+'.java')))).join('\n');
+  const texts=new Map([...xml.matchAll(/<string name="(\w+)"[^>]*>([\s\S]*?)<\/string>/g)].map(m=>[m[1],m[2]]));
+  const names=[...xml.matchAll(/<string(?:-array)? name="(\w+)"/g)].map(m=>m[1]);
+  assert.equal(new Set(names).size,names.length);
+  const used=new Set([...code.matchAll(/R\.(?:string|array)\.(\w+)/g)].map(m=>m[1]).concat('app_name'));
+  assert.deepEqual([...used].filter(n=>!names.includes(n)),[]);
+  assert.deepEqual(names.filter(n=>!used.has(n)),[]);
+  for(const [name,text] of texts)assert.ok(!/(^|[^\\])'/.test(text),name+' has a bare apostrophe');
+});
+
+test('the board and agents are read from their own route, and a card keeps its project',async()=>{
+  const activity=await read('java/com/bigblock/blockdevstudio/companion/TaskListActivity.java');
+  assert.match(activity,/if \(more\)[\s\S]*?"\/v1\/studio"/);
+  assert.match(activity,/404 \? R\.string\.studio_old_pc/);
+  assert.match(activity,/place\.setEnabled\(cardId\.isEmpty\(\)\)/);
+  assert.match(activity,/start\.put\("card", cardId\)/);
+  assert.match(activity,/limit\.isNull\("left"\) \? getString\(R\.string\.limit_unknown/);
+});
+
 test('PairingLink.java accepts the desktop URI and rejects unsafe values',async t=>{
   const javac=spawnSync('javac',['-version'],{encoding:'utf8'});
   const java=spawnSync('java',['-version'],{encoding:'utf8'});

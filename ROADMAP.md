@@ -128,3 +128,5 @@
 - [ ] Verify Electron encrypted storage and network selection on Windows, and pairing, starting and approving from a real phone.
 - [ ] Let the Android app find the PC again from its address broadcast.
 - [x] Automatically request an independent check for edits started on Android.
+- [x] Tabs on Android for Home, Board, Agents and the PC, with one project at a time. Not yet compiled or tried on a phone.
+- [ ] Go on with finished work and change board cards from Android.

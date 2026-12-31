@@ -63,7 +63,7 @@ The window starts its own local server. Closing it stops the server and any runn
 
 ## Android companion
 
-Desktop pairing starts off. In **Settings > General > Android pairing**, choose a trusted Private home network and confirm access. Choose **Look only** or **Can act** for each phone. Both see questions, commands, final answers and review diffs. Titles may include the first line of a prompt. Pairings are encrypted locally. Automatic restart on that network is optional. Never forward the port. See the [pairing protocol](docs/Phone%20pairing.md) or run `node --test test/phone.test.mjs test/phone-actions.test.mjs test/phone-server.test.mjs test/phone-walk.test.mjs` with loopback access.
+Desktop pairing starts off. In **Settings > General > Android pairing**, choose a trusted Private home network and confirm access. Choose **Look only** or **Can act** for each phone. Both see questions, commands, final answers, review diffs, board cards, and the agents with the usage left. Titles may include the first line of a prompt. Pairings are encrypted locally. Automatic restart on that network is optional. Never forward the port. See the [pairing protocol](docs/Phone%20pairing.md) or run `node --test test/phone.test.mjs test/phone-actions.test.mjs test/phone-server.test.mjs test/phone-walk.test.mjs` with loopback access.
 
 The [Android app](android/README.md) pairs with the desktop and shows its tasks. A **Can act** phone also starts tasks, answers questions, allows or refuses steps and approves checked changes. It needs Android 10 or newer. The roadmap still lists building it and trying it on a real phone as open.
 

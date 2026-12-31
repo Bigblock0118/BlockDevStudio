@@ -331,6 +331,8 @@ For a script-policy-friendly detection check, run `node check-providers.mjs` fro
 
 In **Settings > General > Android pairing**, enable access on a trusted Private home network. Access starts off. Choose **Pair phone** and compare the address and fingerprint on both screens. Existing pairings start as **Look only**. Switch a trusted phone to **Can act** on the PC to allow work. Removing it cuts off new requests immediately.
 
+The app has four tabs. **Home** puts what needs you first, then work that is running, not started and finished. **Board** shows the cards of each project; open one and press **Give to an agent** to start its work with the card's text, which you can change first. **Agents** shows who is free, what each may do and how much usage is left, or that there is no reading. **PC** holds the connection. The project picked on Home also applies to the board. Cards, agents and their limits are changed on the PC.
+
 On Android, open **New task**, choose a project and agent, and enter the request. For edits, choose a different reviewer. Work runs in a copy. The PC requests the check automatically. If the reviewer cannot run, finish the check on the PC.
 
 Open a task to answer questions, inspect a command or load its change. While an automatic check runs, the phone shows its progress and waits to offer approval. Tap filenames to read patches. **Look closely** flags files that can run things or steer agents. Non-command steps show what they touch and must be decided on the PC. Paths and commands are visible. A shortened or credential-masked patch prevents approval. A complete change needs a good independent check of this revision and no failed test. Approval adds it locally. GitHub, publishing, merges and settings stay on the PC.

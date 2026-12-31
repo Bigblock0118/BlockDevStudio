@@ -19,6 +19,19 @@ final class PhoneDecisions {
         return !announced.containsAll(pending);
     }
 
+    // The parts of Home, in the order they are shown.
+    static final int NEEDS_YOU = 0;
+    static final int WORKING = 1;
+    static final int QUEUED = 2;
+    static final int FINISHED = 3;
+    static final int GROUPS = 4;
+
+    static int group(String status, boolean asks, boolean checking) {
+        if (asks || "review".equals(status) && !checking) return NEEDS_YOU;
+        if (checking || List.of("running", "cancelling", "answered", "waiting").contains(status)) return WORKING;
+        return "queued".equals(status) ? QUEUED : FINISHED;
+    }
+
     static boolean needsUnlock(String action) {
         return "once".equals(action) || "task".equals(action) || "add".equals(action);
     }

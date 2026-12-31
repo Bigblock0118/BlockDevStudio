@@ -170,7 +170,7 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
       }else if(action==='off'){
         session?.stop();session=null;save({resume:null});error='';
       }else if(action==='pair'&&session?.active()){
-        const choice=await choose('What can this phone do?','Can act includes starting tasks, approving commands and adding checked changes.',['Cancel','Look only','Can act']);
+        const choice=await choose('What can this phone do?','Both see tasks, changes, board cards, and agents with their usage. Can act includes starting tasks, approving commands and adding checked changes.',['Cancel','Look only','Can act']);
         if(cancelled||closed||!session.active()||![1,2].includes(choice))return status();
         const role=choice===2?'act':'look';
         const {code,id}=session.access.issue(role),{pin,address}=session;
@@ -195,13 +195,13 @@ export function connectPhones(child,webRequest,origin,getId,choose,store,create=
     if(m.type==='phoneAuthorize')child.postMessage({type:'phoneAuthorized',id:m.id,ok:job.authorized()});
     if(m.type==='phoneResult')job.finish(m.result);
   });
-  function phoneSnapshot(action,phoneId,authorized,taskId){
-    if(action||taskId)return new Promise(resolve=>{
+  function phoneSnapshot(action,phoneId,authorized,taskId,studio){
+    if(action||taskId||studio)return new Promise(resolve=>{
       const id=++nextId;
       const timer=setTimeout(()=>finish([503]),30000);
       function finish(result){clearTimeout(timer);pending.delete(id);resolve(result);}
       pending.set(id,{authorized,finish});
-      child.postMessage(taskId?{type:'phoneChange',id,taskId}:{type:'phoneAction',id,action,phoneId});
+      child.postMessage(studio?{type:'phoneStudio',id}:taskId?{type:'phoneChange',id,taskId}:{type:'phoneAction',id,action,phoneId});
     });
     if(reading)return reading;
     reading=new Promise((resolve,reject)=>{
