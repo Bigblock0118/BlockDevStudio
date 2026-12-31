@@ -30,6 +30,11 @@ final class PinnedClient {
         return request(address, port, pin, "GET", "/v1/tasks", key, 200);
     }
 
+    static void submit(PhoneStore.Session session, TaskFeed.Control control) throws Exception {
+        request(session.address, session.port, session.pin, "POST",
+            "/v1/" + control.action + "/" + control.token, session.key, 200);
+    }
+
     private static String request(String address, int port, String pin, String method, String path,
             String token, int expect) throws Exception {
         SSLContext context;
@@ -62,6 +67,7 @@ final class PinnedClient {
             String host = address + ":" + port;
             String headers = method + " " + path + " HTTP/1.1\r\nHost: " + host
                 + "\r\nAuthorization: Bearer " + token
+                + ("GET".equals(method) ? "\r\nX-Phone-Controls: 1" : "")
                 + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
             OutputStream out = socket.getOutputStream();
             out.write(headers.getBytes(StandardCharsets.US_ASCII));

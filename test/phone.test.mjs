@@ -7,7 +7,7 @@ import path from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
 import tls from 'node:tls';
-import {bindPhone,homeNetwork,identity,listenPhone,phoneAccess,phoneView} from '../desktop/phone.mjs';
+import {bindPhone,homeNetwork,identity,listenPhone,phoneAccess,phoneView,phoneWork} from '../desktop/phone.mjs';
 import {phoneSettings,connectPhones,phoneStore} from '../desktop/phone-settings.mjs';
 
 const info={category:'Private',physical:true,id:'home',adapter:'wifi',name:'Home',address:'192.168.1.34',prefix:25};
@@ -147,7 +147,8 @@ test('encrypted restart, network selection, QR fallback, off and durable revocat
   assert.throws(()=>locked.save({}),/encryption/);assert.throws(()=>locked.load(),/encryption/);
   const origin='http://127.0.0.1:4317',other={...home,identity:'other'};
   let networks=[other,home],session,starts=0;
-  const create=()=>phoneSettings(async()=>2,()=>({tasks:[]}),store,async()=>networks,async(n,probe,snapshot,saved,save)=>{
+  let consent=0;
+  const create=()=>phoneSettings(async message=>message.startsWith('Allow phone')?consent:2,()=>({tasks:[]}),store,async()=>networks,async(n,probe,snapshot,saved,save)=>{
     assert.equal(n,home);starts++;
     let active=true;
     session={address:'192.168.1.34:9876',pin:saved.identity.pin,active:()=>active,stop(){active=false;},
@@ -164,11 +165,17 @@ test('encrypted restart, network selection, QR fallback, off and durable revocat
   const uri='blockdevstudio://pair?address=192.168.1.34&port=9876&sha256='+pair.pin.replaceAll(':','')+'&code='+pair.code;
   assert.equal(decodePairing(pair.grid),uri);
   const [,grant]=await send(pair.code,true);
+  assert.deepEqual((await action('allow-1')).controls,[]);
+  consent=1;
+  assert.deepEqual((await action('allow-1')).controls,[1]);
+  assert.deepEqual((await action('restrict-1')).controls,[]);
+  await action('allow-1');
   assert.ok(!records.at(-1).includes(grant.key));assert.ok(!records.at(-1).includes(pair.code));
   assert.equal((await readFile(path.join(dir,'phones.bin'),'utf8')),String(records.length));
   const first=store.load();assert.equal(first.port,9876);assert.equal(first.grants.length,1);
   app.stop();networks=[other];app=create();await app.restore();assert.equal(starts,1);
   networks=[home];app=create();await app.restore();assert.equal(starts,2);
+  assert.deepEqual((await action('status')).controls,[]);
   assert.deepEqual(store.load().identity,first.identity);
   assert.equal((await send(grant.key))[0],200);
   const pending=(await action('pair')).pair;
@@ -239,6 +246,56 @@ async function pinned(address,pin,request){
     return data;
   }finally{s.destroy();}
 }
+test('pinned phone starts saved work and approves only the displayed revision with session permission',async t=>{
+  const local={address:'127.0.0.1',identity:'home',allows:ip=>ip==='127.0.0.1'};
+  const task={id:'private-id',projectId:'p',title:'Build',provider:'codex',status:'queued',prompt:'private text'};
+  const project={id:'p',name:'Game',path:'private path'};
+  const state={projects:[project],tasks:[task]},calls=[];
+  const work=phoneWork(state,async job=>{calls.push(job.id);job.status='running';},
+    async(job,options)=>{calls.push(options);job.status='completed';},p=>p.testOnly===true);
+  const {access,address,pin,stop}=await listenPhone(local,async()=>local,
+    command=>command?work(command.action==='list'?null:command):phoneView(state));
+  t.after(stop);
+  const send=(path,key,extra='')=>pinned(address,pin,(path==='tasks'?'GET':'POST')+' /v1/'+path+' HTTP/1.1\r\nAuthorization: Bearer '+key+extra);
+  const json=reply=>JSON.parse(reply.split('\r\n\r\n')[1]);
+  const {id,code}=access.issue(),{key}=json(await send('pair',code));
+  const read=async()=>json(await send('tasks',key,'\r\nX-Phone-Controls: 1')).tasks[0].control;
+  assert.equal(await read(),undefined);
+  access.allow(id,true);
+  assert.doesNotMatch(await send('tasks',key),/control|private/);
+  const start=await read();
+  assert.equal(start.action,'start');
+  assert.doesNotMatch(JSON.stringify(start),/private/);
+  const run='start/'+start.token;
+  assert.match(await send(run,'unpaired'),/^HTTP\/1.1 403/);
+  assert.match(await send('approve/'+start.token,key),/^HTTP\/1.1 409/);
+  access.allow(id,false);
+  assert.match(await send(run,key),/^HTTP\/1.1 403/);
+  assert.deepEqual(calls,[]);
+  access.allow(id,true);
+  assert.match(await send(run,key),/^HTTP\/1.1 200/);
+  assert.match(await send(run,key),/^HTTP\/1.1 409/);
+  assert.equal(await read(),undefined);
+  task.status='review';task.work={state:'review',head:'abc'};
+  const old=await read();
+  task.work.head='def';
+  assert.match(await send('approve/'+old.token,key),/^HTTP\/1.1 409/);
+  const before=await read();
+  project.testOnly=true;
+  assert.match(await send('approve/'+before.token,key),/^HTTP\/1.1 409/);
+  const approve=await read();
+  assert.equal(approve.action,'approve');
+  assert.match(approve.detail,/Test version.*def/);
+  const add='approve/'+approve.token;
+  assert.match(await send(add,code),/^HTTP\/1.1 403/);
+  assert.match(await send(add,key,'\r\nOrigin: null'),/^HTTP\/1.1 403/);
+  assert.deepEqual(calls,[task.id]);
+  assert.match(await send(add,key),/^HTTP\/1.1 200/);
+  assert.deepEqual(calls,[task.id,{head:'def',testOnly:true}]);
+  access.revoke(id);
+  assert.match(await send(add,key),/^HTTP\/1.1 403/);
+});
+
 test('isolated TLS listener, pinned first and later connections, network change and stop',async t=>{
   const local={address:'127.0.0.1',identity:'home',allows:ip=>ip==='127.0.0.1'};
   let current=local,checks=0,fail=false;
@@ -312,7 +369,7 @@ test('session expires after 23 hours',async t=>{
   t.mock.timers.tick(24*3600000);assert.equal(resumed.active(),true);
 });
 
-test('desktop intercept cancels navigation, requests only phoneView and stops on exit',async()=>{
+test('desktop intercept keeps read and work replies separate and stops on exit',async()=>{
   const child=new EventEmitter(),origin='http://127.0.0.1:4317';
   let intercept,opened,read,stopped=false;
   const web={onBeforeRequest(filter,fn){assert.deepEqual(filter.urls,['http://127.0.0.1/phone-settings*']);intercept=fn;}};
@@ -329,6 +386,15 @@ test('desktop intercept cancels navigation, requests only phoneView and stops on
     child.emit('message',{type,view:{projects:[],tasks:[]}});
   };
   assert.deepEqual(await read(),{projects:[],tasks:[]});
+  const messages=[];
+  child.postMessage=m=>messages.push(m);
+  const list=read({action:'list'}),start=read({action:'start',token:'test'});
+  assert.equal(messages[1].type,'phoneWork');
+  assert.equal(messages[1].command.action,'start');
+  child.emit('message',{...messages[1],result:{ok:true}});
+  child.emit('message',{...messages[0],result:{tasks:[]}});
+  assert.deepEqual(await list,{tasks:[]});
+  assert.deepEqual(await start,{ok:true});
   child.emit('exit');assert.ok(stopped);
 });
 

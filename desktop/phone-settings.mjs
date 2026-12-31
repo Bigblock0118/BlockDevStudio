@@ -106,7 +106,7 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
   function status(){
     const on=!!session?.active();
     if(!on||!session.access.pending())pair=null;
-    return {on,address:on?session.address:null,resume:!!saved?.resume,ids:saved?.grants.map(([,id])=>id)||[],
+    return {on,controls:on?session.access.controls():[],address:on?session.address:null,resume:!!saved?.resume,ids:saved?.grants.map(([,id])=>id)||[],
       error:error||session?.reason?.()||'',pair,recover,retry:!saved&&!!error,stopping:!!busy&&cancelled,starting:!!busy&&!cancelled&&!on};
   }
   async function open(request,origin,id){
@@ -159,6 +159,14 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
         const [host,port]=address.split(':');
         const uri='blockdevstudio://pair?address='+host+'&port='+port+'&sha256='+pin.replaceAll(':','')+'&code='+code;
         pair={code,id,pin,grid:pairingQR(uri)};
+      }else if(session?.active()&&/^(allow|restrict)-\d+$/.test(action)){
+        const n=Number(action.split('-')[1]);
+        if(action.startsWith('restrict'))session.access.allow(n,false);
+        else if(session.access.list().includes(n)){
+          const yes=await choose('Allow phone '+n+' to start and approve work?',
+            'Until access stops, this phone can run saved jobs with desktop permissions, send context to providers and add reviewed changes locally without another desktop confirmation.',['Cancel','Allow']);
+          if(yes===1&&session.active()&&!closed&&!cancelled)session.access.allow(n,true);
+        }
       }else if(/^remove-\d+$/.test(action)){
         const n=Number(action.slice(7));
         if(session?.active())session.access.revoke(n);
@@ -171,9 +179,23 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
 }
 
 export function connectPhones(child,webRequest,origin,getId,choose,store,create=phoneSettings){
-  // Only the filtered snapshot crosses the utility process channel. No management HTTP route.
+  // Correlate concurrent work requests separately from the shared read-only snapshot.
+  let sequence=0;
+  function work(command){
+    const id=++sequence;
+    return new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>finish(),9000);
+      function finish(result){
+        clearTimeout(timer);child.off('message',receive);
+        if(result)resolve(result);else reject(Error('No work reply'));
+      }
+      function receive(m){if(m?.type==='phoneWork'&&m.id===id)finish(m.result);}
+      child.on('message',receive);child.postMessage({type:'phoneWork',id,command});
+    });
+  }
   let reading=null;
-  function phoneSnapshot(){
+  function phoneSnapshot(command){
+    if(command)return work(command);
     if(reading)return reading;
     reading=new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>finish(),5000);

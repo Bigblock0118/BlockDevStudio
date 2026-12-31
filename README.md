@@ -63,6 +63,8 @@ The window starts its own local server. Closing it stops the server and any runn
 
 ## Android companion
 
+To enable controls for an already paired phone, select **Allow start and approve for phone N** in Android pairing and confirm. Refresh on the phone to start a saved project job or approve a reviewed local change. Permission lasts until disabled or the listener stops.
+
 Desktop pairing starts off. In **Settings > General > Android pairing**, choose a trusted Private home network and confirm access. Pairings are encrypted locally. Automatic restart on that network is optional. Stored task titles may contain the first line of a prompt. Never forward the port. See the [pairing protocol](docs/Phone%20pairing.md) or run `node --test test/phone.test.mjs` with loopback access.
 
 The [Android companion](android/README.md) shows four bundled sample tasks until a phone is paired. After pairing it reads the desktop task list over the pinned TLS connection. Unpaired use still works offline. Pairing needs the `INTERNET` permission, a path to the desktop on the home network, and Android 10 or newer. The roadmap still lists building and verifying the debug APK as open.

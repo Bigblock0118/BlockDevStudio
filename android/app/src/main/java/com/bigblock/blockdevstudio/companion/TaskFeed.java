@@ -29,12 +29,13 @@ final class TaskFeed {
         List<Row> tasks = new ArrayList<Row>();
         for (int i = 0; i < rows.length(); i++) {
             JSONObject task = rows.getJSONObject(i);
-            if (task.length() != 6 || !task.has("project") || !task.has("title") || !task.has("status")
+            Control control = task.has("control") ? new Control(task.getJSONObject("control")) : null;
+            if (task.length() != (control == null ? 6 : 7) || !task.has("project") || !task.has("title") || !task.has("status")
                 || !task.has("createdAt") || !task.has("startedAt") || !task.has("finishedAt")) {
                 throw new Exception("The desktop task list was not in the expected form.");
             }
             tasks.add(new Row(text(task, "title"), text(task, "project"), text(task, "status"),
-                time(task, "createdAt"), time(task, "startedAt"), time(task, "finishedAt")));
+                time(task, "createdAt"), time(task, "startedAt"), time(task, "finishedAt"), control));
         }
         return new TaskFeed(tasks);
     }
@@ -58,7 +59,22 @@ final class TaskFeed {
         return text;
     }
 
+    static final class Control {
+        final String action, token, detail;
+
+        Control(JSONObject value) throws Exception {
+            action = text(value, "action");
+            token = text(value, "token");
+            detail = text(value, "detail");
+            if (value.length() != 3 || !("start".equals(action) || "approve".equals(action))
+                || token == null || !token.matches("[a-f0-9]{48}") || detail == null) {
+                throw new Exception("Invalid desktop action.");
+            }
+        }
+    }
+
     static final class Row {
+        final Control control;
         final String title;
         final String project;
         final String status;
@@ -66,7 +82,8 @@ final class TaskFeed {
         final String startedAt;
         final String finishedAt;
 
-        Row(String title, String project, String status, String createdAt, String startedAt, String finishedAt) {
+        Row(String title, String project, String status, String createdAt, String startedAt, String finishedAt, Control control) {
+            this.control = control;
             this.title = title;
             this.project = project;
             this.status = status;

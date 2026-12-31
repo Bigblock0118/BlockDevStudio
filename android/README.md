@@ -2,6 +2,10 @@
 
 The Android companion opens to a read-only task list. Until a phone is paired it shows four bundled examples and works offline, including in airplane mode. After pairing it reads project names, task titles, statuses and times from the desktop listener. Pairing needs Android 10 or newer for TLS 1.3. The app asks for the `INTERNET` permission so it can reach the desktop on the home network. It does not use the camera: paste the pairing link, open that link, or enter the address, port, fingerprint and code from Settings.
 
+## Start and approve
+
+Save a project job for later on the desktop. Under **Settings > General > Android pairing**, allow start and approve for the paired phone number and confirm. Refresh the phone and confirm **Start job**. Check that the desktop starts or queues it. For a change awaiting review, inspect the diff and tests on the desktop, match the revision and destination on the phone, then confirm **Approve change**. Check the project or test version. Remove the phone in Settings and verify that an old button cannot act. Forgetting the desktop on Android returns to offline samples.
+
 ## Build and check
 
 Use JDK 17, Gradle 8.9, and the Android SDK with platform 35 and Build Tools 34.0.0. Set `ANDROID_HOME` to your SDK directory before building.

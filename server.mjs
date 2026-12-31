@@ -1,5 +1,5 @@
 import http from 'node:http';
-import {phoneView} from './desktop/phone.mjs';
+import {phoneView,phoneWork} from './desktop/phone.mjs';
 import { readFile, writeFile, mkdir, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { createReadStream, readFileSync, writeFileSync } from 'node:fs';
@@ -420,10 +420,43 @@ function noteClaudeLimit(info){
   limits.claude={windows:[...limits.claude.windows.filter(x=>x.id!==w.id),w],checkedAt:now(),message:''};
   state.claudeLimits=limits.claude.windows; // Percentages and reset times only, so they are still known after a restart.
 }
+async function runSaved(task){
+  if(task.status!=='queued')throw error('Only queued tasks can run',409);
+  delete task.auto;
+  await startOrLine(task);
+}
+async function addReviewed(task,{head,testOnly}){
+  const w=task.work;
+  if(task.pull)throw error('This repair belongs to a pull request. Send it there instead.',409);
+  await withCopy(task,git=>inTurn(w.root,async()=>{
+    if(task.work!==w||w.state!=='review'||!state.tasks.includes(task))throw error('That change is no longer waiting.',409);
+    if(!head||head!==w.head)throw error('The change is different from the one you looked at. Look at it again first.',409);
+    const p=state.projects.find(p=>p.id===task.projectId);
+    if(!p||path.relative(path.join(w.root,w.inside||''),p.path)||(destination(p)==='test')!==(testOnly===true))
+      throw error('The destination changed. Look at the change again.',409);
+    if(testOnly===true)await addToVersion(git,p,task,'you',()=>true);
+    else await addChange(git,w,task.title);
+    await finishAddition(git,task);
+  }));
+  await endReview(task);
+}
+async function endReview(task){
+  if(!task.flow)return;
+  dropCheck(task);
+  if(moving(task)||task.flow.state==='ask')stopFlow(task,'You decided before it was done.','off');
+  await save();
+}
 // Only present inside the desktop app.
 const desktop=process.parentPort;
-desktop?.on('message',e=>{
+let workFromPhone;
+desktop?.on('message',async e=>{
   if(e.data==='phoneView'&&ready)desktop.postMessage({type:'phoneView',view:phoneView(state)});
+  if(e.data?.type==='phoneWork'&&ready){
+    const {id,command}=e.data;
+    workFromPhone??=phoneWork(state,runSaved,addReviewed,p=>destination(p)==='test');
+    const result=await workFromPhone(command.action==='list'?null:command).catch(()=>({ok:false}));
+    desktop.postMessage({type:'phoneWork',id,result});
+  }
 });
 const presence=createPresence();
 // Sessions started in other windows. Looked for only while the building is open, at most every five seconds.
@@ -1506,16 +1539,10 @@ const server=http.createServer(async(req,res)=>{
           }));
           return json(res,200,{ok:true});
         }
-        if(what==='add'&&task.pull)throw error('This repair belongs to a pull request. Send it there instead.',409);
-        if(what==='add'){need('review');if(b.head!==w.head)throw error('The change is different from the one you looked at. Look at it again first.',409);await withCopy(task,git=>inTurn(w.root,async()=>{need('review');
-          const p=state.projects.find(p=>p.id===task.projectId);
-          if((destination(p)==='test')!==(b.testOnly===true))throw error('The destination changed. Look at the change again.',409);
-          if(b.testOnly)await addToVersion(git,p,task,'you',()=>true);
-          else await addChange(git,w,task.title);
-          await finishAddition(git,task);}));}
+        if(what==='add'){need('review');await addReviewed(task,b);}
         if(what==='undo'){need('added');const p=state.projects.find(p=>p.id===task.projectId);if(!p||path.relative(path.join(w.root,w.inside||''),p.path))throw error('This project uses another folder now, and this change is in '+w.root+'. Change the folder back first, then take it out.',409);await withCopy(task,git=>inTurn(w.root,async()=>{need('added');if(w.inTest||w.promoted)throw error('This change belongs to a test version. See Projects on Home.',409);await takeBack(git,w);await git.at(w.root,['worktree','add',w.dir,w.branch],{timeout:600000});w.gitDir=(await git.at(w.dir,['rev-parse','--absolute-git-dir'])).out.trim();task.status='review';await save();}));}
         if(what==='discard'){need('open','review');await withCopy(task,async git=>{await closeWork(git,task,'discarded');task.status='cancelled';task.finishedAt=now();for(const p of task.posts||[])if(task.pull&&p.state==='open')p.state='skipped';await save();});}
-        if(['add','discard'].includes(what)&&task.flow){dropCheck(task);if(moving(task)||task.flow.state==='ask')stopFlow(task,'You decided before it was done.','off');await save();}
+        if(what==='discard')await endReview(task);
         if(what==='check'){
           need('review');if(moving(task))throw error('This change is already being handed on. Stop that first.',409);const t=await newCheck(task,oneOf(b.provider,PERMISSIONS.check));need('review');
           if(t.checked!==w.head||moving(task)||holding.has(task.id)||running.has(task.id))throw error('Another step on this change is still running.',409);
@@ -1599,7 +1626,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='POST'&&/^\/api\/tasks\/[^/]+\/(run|cancel|delete|answer|say|retry|dismiss|keep)$/.test(route)){
       const [, , , id, action]=route.split('/'),task=state.tasks.find(t=>t.id===id);if(!task)throw error('Task not found',404);
-      if(action==='run'){const b=await body(req);if(b.confirm!==true)throw error('Confirm execution first.');if(task.status!=='queued')throw error('Only queued tasks can run',409);delete task.auto;await startOrLine(task);}
+      if(action==='run'){const b=await body(req);if(b.confirm!==true)throw error('Confirm execution first.');await runSaved(task);}
       if(action==='keep'){
         const {everyone}=await body(req),v=hub(),p=state.projects.find(p=>p.id===task.projectId);if(!v)throw error('Make the studio vault first.',409);if(task.status!=='completed'||!task.answer)throw error('Only a finished answer can be kept.',409);if(everyone!==true&&!p?.notes)throw error('This project does not share notes.',409);
         task.kept=await keepNote(v.path,everyone===true?null:p.notes,task.title,'# '+task.title+'\n\n'+(p?p.name+', ':'')+task.provider+', '+(task.finishedAt||now()).slice(0,10)+'\n\n'+task.answer+'\n');await save();return json(res,200,{ok:true,path:task.kept});

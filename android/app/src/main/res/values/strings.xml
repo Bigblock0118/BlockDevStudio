@@ -3,7 +3,13 @@
     <string name="app_name">BlockDevStudio</string>
     <string name="tasks_title">Studio tasks</string>
     <string name="sample_notice">Sample tasks · Offline preview</string>
-    <string name="live_notice">Read-only tasks from the paired desktop</string>
+    <string name="live_notice">Desktop tasks · Enable start and approve for this phone in desktop Settings.</string>
+    <string name="start_job">Start job</string>
+    <string name="approve_change">Approve change</string>
+    <string name="confirm_job">%1$s\n%2$s\n%3$s\n\nStart or queue this saved job with desktop permissions? It may send project context to the provider.</string>
+    <string name="confirm_change">%1$s\n%2$s\n%3$s\n\nAdd this revision now? Check the diff and test results on the desktop first.</string>
+    <string name="work_accepted">Desktop accepted the request.</string>
+    <string name="work_unknown">Could not confirm the result. Refresh and check the desktop before trying again.</string>
     <string name="pair_help">Paste the pairing link from Settings, or enter the address, port, fingerprint and code. Pairing needs Android 10 or newer.</string>
     <string name="pair_link">Pairing link</string>
     <string name="pair_address">Desktop IPv4 address</string>

@@ -19,7 +19,13 @@ addEventListener('phone-state',({detail})=>{
   if(!on&&!starting)add('Turn on','on');
   if(on||resume||starting)add(on?'Turn off':resume?'Disable resume':'Cancel start','off');
   if(on)add('Pair phone','pair');
-  for(const id of ids)add('Remove phone '+id,'remove-'+id);
+  for(const id of ids){
+    if(on){
+      const enabled=detail.controls.includes(id);
+      add((enabled?'Disable':'Allow')+' start and approve for phone '+id,(enabled?'restrict-':'allow-')+id);
+    }
+    add('Remove phone '+id,'remove-'+id);
+  }
   if(!pair)return;
   const canvas=el('canvas'),ctx=canvas.getContext('2d');
   canvas.width=canvas.height=57*6;

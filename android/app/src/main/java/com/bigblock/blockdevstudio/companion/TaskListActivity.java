@@ -186,20 +186,27 @@ public final class TaskListActivity extends Activity {
     }
 
     private void refresh() {
+        refresh(null);
+    }
+
+    private void refresh(TaskFeed.Control control) {
         if (busy || !PhoneStore.paired(this)) return;
         busy = true;
         final int ticket = ++work;
+        if (control != null) showHome();
         notice.setText(getString(R.string.loading));
         new Thread(() -> {
             try {
                 PhoneStore.Session session = PhoneStore.load(this);
                 if (session == null) throw new Exception(getString(R.string.pair_again));
+                if (control != null) PinnedClient.submit(session, control);
                 TaskFeed feed = TaskFeed.parse(PinnedClient.tasks(
                     session.address, session.port, session.pin, session.key));
                 runOnUiThread(() -> {
                     if (!alive(ticket)) return;
                     busy = false;
                     showLive(feed);
+                    if (control != null) notice.setText(R.string.work_accepted);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -210,7 +217,7 @@ public final class TaskListActivity extends Activity {
                         notice.setText(message(e));
                         return;
                     }
-                    notice.setText(message(e));
+                    notice.setText(control == null ? message(e) : getString(R.string.work_unknown));
                 });
             }
         }).start();
@@ -228,10 +235,29 @@ public final class TaskListActivity extends Activity {
             return;
         }
         for (TaskFeed.Row task : feed.tasks) {
-            addCard(task.title == null ? getString(R.string.untitled) : task.title,
+            LinearLayout card = addCard(task.title == null ? getString(R.string.untitled) : task.title,
                 task.project == null ? getString(R.string.no_project) : task.project,
                 statusLabel(task.status),
                 getString(R.string.task_times, shown(task.createdAt), shown(task.startedAt), shown(task.finishedAt)));
+            if (task.control != null) {
+                boolean start = "start".equals(task.control.action);
+                String action = getString(start ? R.string.start_job : R.string.approve_change);
+                card.addView(label(task.control.detail, 15, TEXT));
+                card.addView(button(action, () -> {
+                    if (busy || confirming) return;
+                    confirming = true;
+                    final int ticket = work;
+                    new AlertDialog.Builder(this)
+                        .setTitle(action)
+                        .setMessage(getString(start ? R.string.confirm_job : R.string.confirm_change,
+                            task.project, task.title, task.control.detail))
+                        .setNegativeButton(R.string.cancel, null)
+                        .setOnDismissListener(dialog -> confirming = false)
+                        .setPositiveButton(action, (dialog, which) -> {
+                            if (alive(ticket)) refresh(task.control);
+                        }).show();
+                }));
+            }
         }
     }
 
@@ -252,7 +278,7 @@ public final class TaskListActivity extends Activity {
         return value == null ? getString(R.string.time_none) : value;
     }
 
-    private void addCard(String title, String project, String status, String times) {
+    private LinearLayout addCard(String title, String project, String status, String times) {
         LinearLayout card = column();
         card.setBackgroundColor(CARD);
         card.setPadding(dp(16), dp(12), dp(16), dp(12));
@@ -265,6 +291,7 @@ public final class TaskListActivity extends Activity {
         card.addView(name);
         card.addView(label(getString(R.string.task_details, project, status), 15, MUTED));
         if (times != null) card.addView(label(times, 14, MUTED));
+        return card;
     }
 
     private String statusLabel(String status) {

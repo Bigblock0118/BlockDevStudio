@@ -121,6 +121,9 @@
 
 ## Android companion
 
+- [x] Add opt-in start and approval for paired phones with per-session desktop consent.
+- [ ] Verify start, local and test-version approval, and revocation on a real phone.
+
 - [ ] Set up a private `BlockDevStudio-Android` repository for the companion.
 - [ ] Build and verify the [Android companion](android/README.md) as an installable debug APK. Unpaired, the first screen shows a read-only sample list. After pairing it shows the desktop task list.
 - [x] Document the [threat model](docs/Phone%20pairing.md) and implement optional read-only desktop pairing separately from the loopback app on the 0.10.1 baseline.
