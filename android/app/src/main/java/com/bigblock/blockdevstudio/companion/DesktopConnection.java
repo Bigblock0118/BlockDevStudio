@@ -69,18 +69,12 @@ final class DesktopConnection {
         return routed && (away ? vpn && !path.equals("/v1/pair") : !vpn && lan);
     }
 
-    // Bind each socket, including background checks. Losing the selected network must never
-    // send a request over a new default network. The PC verifies the WireGuard adapter.
-    private static void connect(Context app, Socket socket, boolean away, String address, int port, String path)
-            throws IOException {
-        if (!PairingLink.isEndpoint(address, String.valueOf(port))) throw new IOException("Invalid PC address");
-        InetAddress target = InetAddress.getByName(address);
-        ConnectivityManager manager = app.getSystemService(ConnectivityManager.class);
-        Network network = manager.getActiveNetwork();
-        if (network == null) throw new IOException("No active network");
+    private static LinkProperties matchingLink(ConnectivityManager manager, Network network,
+            InetAddress target, boolean away, String path) {
+        if (network == null) return null;
         NetworkCapabilities caps = manager.getNetworkCapabilities(network);
         LinkProperties link = manager.getLinkProperties(network);
-        if (caps == null || link == null) throw new IOException("Network unavailable");
+        if (caps == null || link == null) return null;
         boolean vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
         boolean lan = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
             || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
@@ -91,7 +85,29 @@ final class DesktopConnection {
         }
         boolean routed = best != null && (Build.VERSION.SDK_INT < 33 || best.getType() == RouteInfo.RTN_UNICAST)
             && (away || (!best.hasGateway() && !best.isDefaultRoute()));
-        if (!allowed(away, vpn, lan, routed, path)) throw new IOException("Wrong network");
+        if (!allowed(away, vpn, lan, routed, path)) return null;
+        return link;
+    }
+
+    // A split tunnel can carry the PC route while mobile data remains the default.
+    // Take a fresh snapshot per request and bind once. Never retry on another network.
+    @SuppressWarnings("deprecation")
+    private static void connect(Context app, Socket socket, boolean away, String address, int port, String path)
+            throws IOException {
+        if (!PairingLink.isEndpoint(address, String.valueOf(port))) throw new IOException("Invalid PC address");
+        InetAddress target = InetAddress.getByName(address);
+        ConnectivityManager manager = app.getSystemService(ConnectivityManager.class);
+        Network[] candidates = away ? manager.getAllNetworks() : new Network[]{manager.getActiveNetwork()};
+        Network network = null;
+        LinkProperties link = null;
+        for (Network candidate : candidates) {
+            LinkProperties match = matchingLink(manager, candidate, target, away, path);
+            if (match == null) continue;
+            if (network != null) throw new IOException("Multiple matching VPNs");
+            network = candidate;
+            link = match;
+        }
+        if (network == null || link == null) throw new IOException("Wrong network");
         network.bindSocket(socket);
         socket.connect(new InetSocketAddress(target, port), 5000);
         InetAddress source = socket.getLocalAddress();

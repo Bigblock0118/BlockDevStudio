@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {spawn,execFileSync} from 'node:child_process';
 import {once,EventEmitter} from 'node:events';
 import {mkdir,mkdtemp,rm,rmdir,readFile} from 'node:fs/promises';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import net from 'node:net';
 import tls from 'node:tls';
 import {announcePhone,bindPhone,homeNetwork,identity,listenPhone,phoneAccess,phoneView,wireGuardNetwork} from '../desktop/phone.mjs';
 import {phoneAction} from '../desktop/phone-actions.mjs';
-import {phoneSettings,connectPhones,phoneStore} from '../desktop/phone-settings.mjs';
+import {phoneSettings,connectPhones,phoneStore,vpnPolicy} from '../desktop/phone-settings.mjs';
 
 const info={category:'Private',physical:true,id:'home',adapter:'wifi',name:'Home',address:'192.168.1.34',prefix:25};
 const home=homeNetwork(info);
@@ -299,6 +299,48 @@ async function pinned(address,pin,request,body=''){
 }
 const tunnel={adapter:'guid',name:'Studio',service:'WireGuardTunnel$Studio',description:'WireGuard Tunnel',
   address:'10.7.0.1',routes:['10.7.0.2/32','10.7.0.1/32','10.7.0.0/24','0.0.0.0/0','8.8.8.8/32']};
+test('Windows discovery keeps one WireGuard peer and rejects weak hosts and unrelated adapters',
+  {skip:process.platform!=='win32'},()=>{
+  // Exercise the actual Windows PowerShell serializer without querying this PC.
+  const script=String.raw`
+function Get-Service {
+  param($Name)
+  if ($Name -ne 'WireGuardTunnel$*') {throw 'service filter'}
+  '{"Name":"WireGuardTunnel$Studio","Status":"Running"}' | ConvertFrom-Json
+}
+function Get-NetIPAddress { '{"InterfaceIndex":3,"IPAddress":"10.7.0.1"}' | ConvertFrom-Json }
+function Get-NetIPInterface { $ip }
+function Get-NetAdapter { $adapter }
+function Get-NetRoute {
+  param($InterfaceIndex,$AddressFamily,$NextHop,$Protocol)
+  if ($InterfaceIndex -ne 3 -or $AddressFamily -ne 'IPv4' -or $NextHop -ne '0.0.0.0' -or $Protocol -ne 'NetMgmt') {throw 'route filter'}
+  '{"DestinationPrefix":"10.7.0.2/32"}' | ConvertFrom-Json
+}
+function Inspect-Tunnel {
+${vpnPolicy}
+}
+$ip='{"InterfaceIndex":3,"WeakHostReceive":"Disabled","WeakHostSend":"Disabled"}' | ConvertFrom-Json
+$adapter='{"Name":"Studio","Status":"Up","HardwareInterface":false,"ifIndex":3,"InterfaceDescription":"WireGuard Tunnel","InterfaceGuid":"guid"}' | ConvertFrom-Json
+Inspect-Tunnel
+$ip.WeakHostReceive='Enabled'
+if (Inspect-Tunnel) {throw 'weak receive'}
+$ip.WeakHostReceive='Disabled'
+$ip.WeakHostSend='Enabled'
+if (Inspect-Tunnel) {throw 'weak send'}
+$ip.WeakHostSend='Disabled'
+$adapter.HardwareInterface=$true
+if (Inspect-Tunnel) {throw 'physical'}
+$adapter.HardwareInterface=$false
+$adapter.Name='Other'
+if (Inspect-Tunnel) {throw 'unrelated'}
+`;
+  const output=execFileSync(path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe'),
+    ['-NoProfile','-NonInteractive','-Command',script],{encoding:'utf8',windowsHide:true,timeout:10000});
+  const info=JSON.parse(output);
+  assert.deepEqual(info,{...tunnel,routes:['10.7.0.2/32']});
+  assert.ok(wireGuardNetwork(info).allows('10.7.0.2'));
+});
+
 test('away requires the WireGuard driver, matching service and private individual peer routes',()=>{
   for(const change of [{adapter:''},{service:'WireGuardTunnel$Other'},{description:'Tailscale Tunnel'},
     {description:'Wi-Fi'},{address:'100.64.1.2'},{address:'8.8.8.8'},{address:'::1'},{routes:tunnel.routes.slice(1)}])

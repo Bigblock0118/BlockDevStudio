@@ -17,7 +17,7 @@ foreach ($p in Get-NetConnectionProfile) {
     [ordered]@{physical=$true;category=[string]$p.NetworkCategory;name=$p.Name;id=$p.InstanceID;adapter=[string]$adapter.InterfaceGuid;address=$a.IPAddress;prefix=$a.PrefixLength} | ConvertTo-Json -Compress
   }
 }`;
-const vpnPolicy=String.raw`
+export const vpnPolicy=String.raw`
 $ErrorActionPreference='Stop'
 $services=Get-Service -Name 'WireGuardTunnel$*' -ErrorAction SilentlyContinue | Where-Object Status -eq 'Running'
 if (!$services) {return}

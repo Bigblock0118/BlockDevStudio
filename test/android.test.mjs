@@ -59,6 +59,8 @@ test('Android binds foreground and background requests to the selected network b
   assert.match(await read('AndroidManifest.xml'),/android.permission.ACCESS_NETWORK_STATE/);
   assert.match(client,/request\(app, false, link.address, link.port, link.pin, "POST", "\/v1\/pair"/);
   assert.match(client,/request\(app, pc.vpn, pc.address, pc.port, pc.pin/);
+  assert.match(client,/away \? manager.getAllNetworks\(\) : new Network\[\]\{manager.getActiveNetwork\(\)\}/);
+  assert.match(client,/for \(Network candidate : candidates\)[\s\S]*matchingLink\(manager, candidate, target, away, path\)[\s\S]*if \(match == null\) continue;[\s\S]*network = candidate;/);
   assert.match(client,/TRANSPORT_VPN[\s\S]*route.matches\(target\)[\s\S]*!allowed\([\s\S]*network.bindSocket\(socket\)[\s\S]*socket.connect\(/);
   assert.match(client,/connect\(app, plain, away[\s\S]*socket.startHandshake\(\)/);
   assert.match(await read(java+'PhoneNotifications.java'),/DesktopConnection.send\(this, pc,/);
