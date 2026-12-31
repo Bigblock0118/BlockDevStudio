@@ -346,7 +346,9 @@ For a script-policy-friendly detection check, run `node check-providers.mjs` fro
 
 ## Android companion
 
-Pair at home with the phone VPN off. For an existing direct WireGuard connection, **Settings > General > Android pairing > Turn on away access** is separate from home access. It starts off and expires after 23 hours or at shutdown. In **PC > Change PC address** on Android, enter the **Away (WireGuard)** address and port, check **Use WireGuard only** and save. Connect WireGuard to use it. Restore the home address and clear the checkbox to switch back. The same roles and approval checks apply. See [Phone pairing](Phone%20pairing.md) for required peer routes. Never forward ports or use a relay.
+Pair at home with the phone VPN off. Connect your existing VPN and open **Settings > General > Android pairing**. Choose **Turn on WireGuard** for a direct tunnel or **Turn on Tailscale** and select your phone by its Tailscale address. Confirm on the PC. Only one away connection runs at a time. It starts off and expires after 23 hours or at shutdown. In **PC > Change PC address** on Android, enter the **Away** address and port, check **Use VPN only** and save. Restore the home address and clear the checkbox to switch back.
+
+Tailscale's own relays can forward encrypted traffic but cannot decrypt it. Pinned TLS runs inside the VPN. The app leaves Tailscale settings alone. Never forward ports or use public tunnels, Funnel, Serve, exit nodes or subnet routes. See [Phone pairing](Phone%20pairing.md) for checks and limits.
 
 In **Settings > General > Android pairing**, enable access on a trusted Private home network. Access starts off. Choose **Pair phone** and compare the address and fingerprint on both screens. Existing pairings start as **Look only**. Switch a trusted phone to **Can act** on the PC to allow work. Removing it cuts off new requests immediately.
 

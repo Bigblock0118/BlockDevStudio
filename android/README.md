@@ -25,11 +25,18 @@ Then check on a phone in the same network as the PC:
 
 A phone that was paired before roles existed is **Look only**. Switch it to **Can act** on the PC. It does not have to pair again. If the PC's address changes, use **Change PC address** with the address shown in Settings.
 
-For home use and pairing, use the same local Wi-Fi or Ethernet network with VPN off. For away use, first pair at home. Enable WireGuard access on the PC and connect your existing direct WireGuard VPN on Android. In **PC > Change PC address**, enter the PC's private VPN IPv4 address and port from Settings and check **Use WireGuard only**. Save and refresh. Disconnect the VPN and verify that refresh fails even on home Wi-Fi. To return to home access, uncheck the box and restore the home address and port. Both modes use the same certificate pin and phone key. Never forward a port or use a relay.
+### Away access
+
+1. Pair at home on the same local Wi-Fi or Ethernet network with VPN off. Keep the home address and port for later.
+2. Connect the VPN you already set up on the PC and phone. In PC Settings choose **Turn on WireGuard** for a direct tunnel or **Turn on Tailscale** and select your phone by its Tailscale address. Confirm on the PC. Only one away mode can be active at once.
+3. In **PC > Change PC address** on Android, enter the PC VPN IPv4 address and port from Settings and check **Use VPN only**. Save and refresh. Disconnect the VPN and verify that refresh fails even on home Wi-Fi.
+4. To return to home access, disconnect the VPN, uncheck the box and restore the home address and port. Both modes use the same certificate pin and phone key.
+
+Android checks for a VPN route and matching phone and PC addresses. WireGuard uses private IPv4 addresses. Tailscale requires both addresses in `100.64.0.0/10` and a direct route for the PC (`/32`) or that Tailscale range (`/10`). Windows checks the adapter and peer. Tailscale may use its own relays, which pass encrypted traffic and cannot decrypt it. Pinned TLS runs inside the VPN. Never forward a port or use a public tunnel, Serve, Funnel, exit node or subnet router. The app leaves your network settings alone.
 
 ### Check actual Android routes
 
-With the matching debug app installed on a test phone, run these commands from the Android folder. Replace the example addresses and ports with the PC endpoints in Settings and the phone's own Wi-Fi and WireGuard IPv4 addresses. The test opens TCP sockets and sends no application data.
+With the matching debug app installed on a test phone, run these commands from the Android folder. Replace the example addresses and ports with the PC endpoints in Settings and the phone's own Wi-Fi and VPN IPv4 addresses. The test opens TCP sockets and sends no application data.
 
 ```text
 gradle :app:assembleDebugAndroidTest
@@ -37,9 +44,11 @@ adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w -e mode home -e pc 192.168.1.34:9876 -e source 192.168.1.52 com.bigblock.blockdevstudio.companion.test/com.bigblock.blockdevstudio.companion.ConnectionTest
 adb shell am instrument -w -e mode away -e pc 10.7.0.1:9876 -e source 10.7.0.2 com.bigblock.blockdevstudio.companion.test/com.bigblock.blockdevstudio.companion.ConnectionTest
 adb shell am instrument -w -e mode blocked -e pc 10.7.0.1:9876 com.bigblock.blockdevstudio.companion.test/com.bigblock.blockdevstudio.companion.ConnectionTest
+adb shell am instrument -w -e mode away -e pc 100.80.0.1:9876 -e source 100.90.0.2 com.bigblock.blockdevstudio.companion.test/com.bigblock.blockdevstudio.companion.ConnectionTest
+adb shell am instrument -w -e mode blocked -e pc 100.80.0.1:9876 com.bigblock.blockdevstudio.companion.test/com.bigblock.blockdevstudio.companion.ConnectionTest
 ```
 
-Run **home** on home Wi-Fi with VPN off and home access on. For **away**, turn off home access, enable away access and use the existing split tunnel over mobile data with only the PC route through WireGuard. Disconnect the VPN before **blocked**, leaving the desktop listener on. Look for PASS each time. The first two check the actual socket source address. The last requires refusal before connecting. All three check that away mode refuses pairing.
+Run **home** on home Wi-Fi with VPN off and home access on. For **away**, turn off home access and test each VPN over mobile data, one at a time. Try WireGuard with just the PC route through the split tunnel. For Tailscale, use each device's own Tailscale address. Disconnect each VPN before **blocked**, leaving the desktop listener on. Look for PASS each time. Home and away check the actual socket source address. Blocked requires refusal before connecting. Every run checks that away mode refuses pairing.
 
 ## Private GitHub repository
 

@@ -241,13 +241,13 @@ public final class TaskListActivity extends Activity {
         String current = "https://" + pc.address + ":" + pc.port;
         address.setText(current);
         CheckBox vpn = new CheckBox(this);
-        vpn.setText(R.string.wireguard_only);
+        vpn.setText(R.string.vpn_only);
         vpn.setChecked(pc.vpn);
         form.addView(vpn);
         new AlertDialog.Builder(this).setTitle(R.string.change_address).setView(form)
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.save, (dialog, which) -> {
-                String[] place = PairingLink.endpoint(text(address));
+                String[] place = PairingLink.endpoint(text(address), vpn.isChecked());
                 if (place == null) {
                     toast(R.string.link_invalid);
                     return;

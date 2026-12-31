@@ -80,6 +80,37 @@ public final class PairingTest {
     }
 
     @Test
+    public void tailscaleRequiresAwayAndNeverPairs() {
+        for (String address : new String[]{"100.64.0.1", "100.99.0.1", "100.100.0.1", "100.127.255.254"}) {
+            assertNotNull(PairingLink.endpoint(address + ":443", true));
+            assertNull(PairingLink.endpoint(address + ":443"));
+            assertNull(PairingLink.typed(address + ":443", PIN, CODE));
+            assertNull(PairingLink.read(link(address, "443", PIN, CODE)));
+        }
+        for (String bad : new String[]{"100.63.255.255", "100.128.0.1", "100.064.0.1", "100.64.256.1", "8.8.8.8"}) {
+            assertNull(PairingLink.endpoint(bad + ":443", true));
+        }
+        assertNull(PairingLink.endpoint("100.64.0.1:65536", true));
+        assertNotNull(PairingLink.endpoint("10.7.0.1:443", true));
+    }
+
+    @Test
+    public void vpnRangeAndRouteMustMatch() {
+        String pc = "100.64.0.1";
+        assertTrue(PairingLink.validSource("100.127.0.3", pc));
+        assertFalse(PairingLink.validSource(pc, pc));
+        assertFalse(PairingLink.validSource("10.7.0.2", pc));
+        assertFalse(PairingLink.validSource("100.128.0.2", pc));
+        assertFalse(PairingLink.validSource(pc, "10.7.0.1"));
+        assertTrue(PairingLink.validSource("10.7.0.2", "10.7.0.1"));
+        for (int prefix = 0; prefix <= 32; prefix++) {
+            assertEquals(prefix == 10 || prefix == 32, DesktopConnection.routeAllowed(pc, true, prefix, false));
+            assertFalse(DesktopConnection.routeAllowed(pc, true, prefix, true));
+            assertFalse(DesktopConnection.routeAllowed(pc, false, prefix, false));
+        }
+    }
+
+    @Test
     public void refusesAMissingCertificate() {
         assertThrows(CertificateException.class,
             () -> new DesktopConnection.PinnedDesktop(PIN).checkServerTrusted(new X509Certificate[0], "ECDHE_ECDSA"));

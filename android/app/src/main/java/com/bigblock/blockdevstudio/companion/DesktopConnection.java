@@ -69,6 +69,11 @@ final class DesktopConnection {
         return routed && (away ? vpn && !path.equals("/v1/pair") : !vpn && lan);
     }
 
+    static boolean routeAllowed(String target, boolean away, int prefix, boolean gateway) {
+        if (PairingLink.tailscale(target)) return away && !gateway && (prefix == 10 || prefix == 32);
+        return away || (!gateway && prefix > 0);
+    }
+
     private static LinkProperties matchingLink(ConnectivityManager manager, Network network,
             InetAddress target, boolean away, String path) {
         if (network == null) return null;
@@ -83,9 +88,12 @@ final class DesktopConnection {
             if (route.matches(target) && (best == null ||
                     route.getDestination().getPrefixLength() > best.getDestination().getPrefixLength())) best = route;
         }
+        String host = target.getHostAddress();
         boolean routed = best != null && (Build.VERSION.SDK_INT < 33 || best.getType() == RouteInfo.RTN_UNICAST)
-            && (away || (!best.hasGateway() && !best.isDefaultRoute()));
+            && routeAllowed(host, away, best.getDestination().getPrefixLength(), best.hasGateway());
         if (!allowed(away, vpn, lan, routed, path)) return null;
+        if (link.getLinkAddresses().stream().noneMatch(a ->
+                PairingLink.validSource(a.getAddress().getHostAddress(), host))) return null;
         return link;
     }
 
@@ -94,7 +102,7 @@ final class DesktopConnection {
     @SuppressWarnings("deprecation")
     static void connect(Context app, Socket socket, boolean away, String address, int port, String path)
             throws IOException {
-        if (!PairingLink.isEndpoint(address, String.valueOf(port))) throw new IOException("Invalid PC address");
+        if (!PairingLink.isEndpoint(address, String.valueOf(port), away)) throw new IOException("Invalid PC address");
         InetAddress target = InetAddress.getByName(address);
         ConnectivityManager manager = app.getSystemService(ConnectivityManager.class);
         Network[] candidates = away ? manager.getAllNetworks() : new Network[]{manager.getActiveNetwork()};
@@ -111,7 +119,8 @@ final class DesktopConnection {
         network.bindSocket(socket);
         socket.connect(new InetSocketAddress(target, port), 5000);
         InetAddress source = socket.getLocalAddress();
-        if (!source.isSiteLocalAddress() || link.getLinkAddresses().stream().noneMatch(a -> source.equals(a.getAddress()))) {
+        if (!PairingLink.validSource(source.getHostAddress(), address)
+                || link.getLinkAddresses().stream().noneMatch(a -> source.equals(a.getAddress()))) {
             throw new IOException("Wrong source address");
         }
     }

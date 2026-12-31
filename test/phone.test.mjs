@@ -375,9 +375,10 @@ test('away is independent, off at startup, cancellable and requires a grant and 
   app.stop();
 });
 
-test('home and WireGuard share TLS identity, roles, revocation and replay state, never pairing',async t=>{
+for(const mode of ['away-on','tailscale-on'])
+test('home and '+mode+' share TLS identity, roles, revocation and replay state, never pairing',async t=>{
   const lan={address:'127.0.0.1',identity:'lan',allows:ip=>ip==='127.0.0.1'};
-  let vpn={...lan,vpn:true,identity:'wg'},saved={grants:[]},stops=0;
+  let vpn={...lan,vpn:true,tailscale:mode==='tailscale-on',identity:mode},saved={grants:[]},stops=0;
   const state={tasks:[{id:'job'}]},ops={save(){},stop(){stops++;}};
   const snapshot=(action,id,guard)=>action?phoneAction(state,ops,id,action,guard):state;
   const app=phoneSettings(async()=>1,snapshot,{load:()=>saved,save:s=>{saved=s;}},async away=>away?[vpn]:[lan]);
@@ -387,7 +388,7 @@ test('home and WireGuard share TLS identity, roles, revocation and replay state,
   const {pair:{pin,code}}=await click('pair');
   const pairRequest=c=>'POST /v1/pair HTTP/1.1\r\nAuthorization: Bearer '+c;
   const {key}=JSON.parse((await pinned(address,pin,pairRequest(code))).split('\r\n\r\n')[1]);
-  const {away}=await click('away-on');
+  const {away}=await click(mode);
   assert.ok(away);
   const second=(await click('pair')).pair.code;
   assert.match(await pinned(away,pin,pairRequest(second)),/^HTTP\/1.1 403/);
@@ -413,7 +414,7 @@ test('home and WireGuard share TLS identity, roles, revocation and replay state,
   assert.equal((await click('away-off')).on,true);
   assert.match(await pinned(address,pin,get+key),/"nextSequence":2/);
   await click('off');
-  const remote=(await click('away-on')).away;
+  const remote=(await click(mode)).away;
   assert.equal((await click('pair')).pair,null);
   assert.match(await pinned(remote,pin,get+key),/"role":"act"/);
   await click('look-1');
@@ -421,7 +422,7 @@ test('home and WireGuard share TLS identity, roles, revocation and replay state,
   vpn={...vpn,identity:'different'};
   assert.equal(await pinned(remote,pin,get+key).catch(()=>''),'');
   assert.equal((await click('status')).away,null);
-  assert.ok((await click('away-on')).away);
+  assert.ok((await click(mode)).away);
   assert.equal((await click('remove-1')).away,null);
   assert.deepEqual(saved.grants,[]);
 });

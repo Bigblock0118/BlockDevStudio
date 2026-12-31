@@ -28,7 +28,8 @@ final class PhoneStore {
         String address = saved.getString("address", "");
         int port = saved.getInt("port", 0);
         String pin = saved.getString("pin", "");
-        if (!PairingLink.isEndpoint(address, String.valueOf(port)) || !pin.matches("[0-9A-F]{64}")) {
+        boolean vpn = saved.getBoolean("vpn", false);
+        if (!PairingLink.isEndpoint(address, String.valueOf(port), vpn) || !pin.matches("[0-9A-F]{64}")) {
             clear(context);
             throw new Exception("Saved pairing is incomplete. Pair this phone again.");
         }
@@ -39,7 +40,7 @@ final class PhoneStore {
             cipher.init(Cipher.DECRYPT_MODE, secret(), new GCMParameterSpec(128, iv));
             String key = new String(cipher.doFinal(wrapped), StandardCharsets.US_ASCII);
             if (!key.matches("[A-Za-z0-9_-]{43}")) throw new BrokenPairing();
-            return new Session(address, port, pin, key, saved.getBoolean("vpn", false));
+            return new Session(address, port, pin, key, vpn);
         } catch (Exception e) {
             if (!broken(e)) throw e;
             clear(context);

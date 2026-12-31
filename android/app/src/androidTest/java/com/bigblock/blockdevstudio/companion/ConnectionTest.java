@@ -20,13 +20,16 @@ public final class ConnectionTest extends Instrumentation {
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
-            String[] endpoint = PairingLink.endpoint(args.getString("pc", ""));
-            if (endpoint == null) throw new IOException("Expected private PC IPv4:port");
             String mode = args.getString("mode", "");
             boolean home = mode.equals("home");
             boolean blocked = mode.equals("blocked");
             if (!home && !blocked && !mode.equals("away")) throw new IOException("Unknown mode");
+            String[] endpoint = PairingLink.endpoint(args.getString("pc", ""), !home);
+            if (endpoint == null) throw new IOException("Expected PC IPv4:port for this network");
             String host = endpoint[0];
+            if (PairingLink.tailscale(host) && PairingLink.endpoint(args.getString("pc")) != null) {
+                throw new IOException("Tailscale address accepted in home mode");
+            }
             int port = Integer.parseInt(endpoint[1]);
             check(host, port, true, "/v1/pair", false);
             check(host, port, !home, home ? "/v1/pair" : "/v1/tasks", !blocked);

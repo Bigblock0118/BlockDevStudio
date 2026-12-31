@@ -189,7 +189,7 @@ export async function listenPhone(network,probe,snapshot,saved={},save,shared){
     server.close();for(const s of sockets)s.destroy();
   }
   function missed(){
-    if(network.vpn){stop('WireGuard connection lost. Turn away access on again.');return false;}
+    if(network.vpn){stop((network.tailscale?'Tailscale':'WireGuard')+' connection lost. Turn away access on again.');return false;}
     if(++failures>=3)stop('Could not verify the home network three times. Reconnect and turn access on again.');
     return false;
   }

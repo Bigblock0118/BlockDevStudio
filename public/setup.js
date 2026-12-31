@@ -12,7 +12,7 @@ addEventListener('phone-state',({detail})=>{
   const {on,address,resume,phones,error,pair,recover,retry,starting,stopping,away,awayError,startingAway}=detail;
   const home=on?'Home · https://'+address:starting&&!startingAway?'Checking home network…':'Home off';
   $('phone-status').textContent=stopping?'Stopping...':home+(resume?' · Resume at next startup on saved home network':'')+(error?' · '+error:'');
-  if(phones.length)$('phone-status').textContent+=' · Away (WireGuard) '+(away?'https://'+away:startingAway?'checking…':awayError||'off');
+  if(phones.length)$('phone-status').textContent+=' · Away '+(away?'('+detail.awayProvider+') https://'+away:startingAway?'checking…':awayError||'off');
   const actions=$('phone-actions'),code=$('phone-code');
   actions.replaceChildren();code.replaceChildren();
   const add=(name,action)=>actions.append(button(name,()=>phoneAction(action)));
@@ -22,7 +22,7 @@ addEventListener('phone-state',({detail})=>{
   if(on||resume||starting&&!startingAway)add(on?'Turn off home access':resume?'Disable resume':'Cancel start','off');
   if(on)add('Pair phone','pair');
   if(away||startingAway)add(away?'Turn off away access':'Cancel away access','away-off');
-  else if(phones.length&&!starting)add('Turn on away access','away-on');
+  else if(phones.length&&!starting){add('Turn on WireGuard','away-on');add('Turn on Tailscale','tailscale-on');}
   const roleName=role=>role==='act'?'Can act':'Look only';
   for(const {id,role} of phones){
     actions.append(el('span','','Phone '+id+' · '+roleName(role)));

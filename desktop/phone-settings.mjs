@@ -6,6 +6,7 @@ import {identity,homeNetwork,wireGuardNetwork,phoneAccess,listenPhone} from './p
 import {readFileSync,writeFileSync,renameSync} from 'node:fs';
 import {join} from 'node:path';
 import {pairingQR} from './pairing-qr.mjs';
+import {tailscalePhones} from './tailscale.mjs';
 
 const policy=String.raw`
 $ErrorActionPreference='Stop'
@@ -39,6 +40,7 @@ class Problem extends Error {}
 class Unreadable extends Problem {}
 async function probe(vpn=false){
   if(process.platform!=='win32')throw new Problem('Android pairing requires Windows.');
+  if(vpn==='tailscale')return tailscalePhones();
   const {stdout}=await promisify(execFile)(process.env.SystemRoot+'\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
     ['-NoProfile','-NonInteractive','-Command',vpn?vpnPolicy:policy],{windowsHide:true,timeout:8000});
   return stdout.trim().split(/\r?\n/).filter(Boolean).map(line=>(vpn?wireGuardNetwork:homeNetwork)(JSON.parse(line))).filter(Boolean);
@@ -100,7 +102,7 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
   async function enable(network,resume){
     const vpn=!!network.vpn;
     const verify=async()=>{
-      const matches=(await inspect(vpn)).filter(n=>!!n.vpn===vpn&&n.identity===network.identity);
+      const matches=(await inspect(network.tailscale?'tailscale':vpn)).filter(n=>!!n.vpn===vpn&&n.identity===network.identity);
       return matches.find(n=>n.address===network.address)??matches[0];
     };
     const current=await verify();
@@ -115,7 +117,7 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
     const access=other?.active()?other.access:phoneAccess(snapshot,Date.now,saved.grants,persist,saved.lastId);
     const listener=await start(network,verify,snapshot,{...saved,resume:resume?network.identity:null},persist,access);
     if(closed||cancelled){listener.stop();return;}
-    if(vpn){away=listener;error='';return;}
+    if(vpn){away=listener;away.provider=network.tailscale?'Tailscale':'WireGuard';error='';return;}
     session=listener;
     save({port:Number(session.address.split(':')[1]),resume:resume?network.identity:null});
     error='';
@@ -137,7 +139,7 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
   function status(){
     const on=!!session?.active();
     if(!on||!session.access.pending())pair=null;
-    return {on,address:on?session.address:null,away:away?.active()?away.address:null,awayError:away?.reason?.()||'',startingAway,
+    return {on,address:on?session.address:null,away:away?.active()?away.address:null,awayProvider:away?.provider,awayError:away?.reason?.()||'',startingAway,
       resume:!!saved?.resume,phones:saved?.grants.map(([,id,role='look'])=>({id,role}))||[],
       error:error||session?.reason?.()||'',pair,recover,retry:!saved&&!!error,stopping:!!busy&&cancelled,starting:!!busy&&!cancelled&&!on};
   }
@@ -185,9 +187,22 @@ export function phoneSettings(choose,snapshot,store,inspect=probe,start=listenPh
         return {...status(),starting:false};
       }
       saved??=store.load();
-      if(action==='away-on'&&!away?.active()&&saved.grants.length){
+      if(action==='tailscale-on'&&!away?.active()&&saved.grants.length){
         startingAway=true;
-        const networks=(await inspect(true)).filter(n=>n.vpn===true);
+        const phones=(await inspect('tailscale')).filter(n=>n.vpn&&n.tailscale);
+        if(cancelled||closed)return {...status(),startingAway:false};
+        if(!phones.length)throw new Problem('Check that Tailscale is running on this PC and the Android phone, with no exit node selected.');
+        const choice=await choose('Choose your paired Android phone','Compare the Tailscale address with the one on your phone. Only the selected address will be accepted.',['Cancel',...phones.map(n=>n.name)]);
+        const phone=phones[choice-1];
+        if(phone&&!cancelled&&!closed){
+          const yes=await choose('Allow '+phone.name+' through Tailscale?',
+            'For up to 23 hours the phone keeps its paired role. Tailscale may relay encrypted traffic. Its relays cannot decrypt it. The app also uses pinned TLS inside Tailscale. No public tunnel, Serve, Funnel, exit node or subnet route is used. Tailscale settings stay unchanged.',
+            ['Cancel','Enable away access']);
+          if(yes===1&&!closed&&!cancelled)await enable(phone,false);
+        }
+      }else if(action==='away-on'&&!away?.active()&&saved.grants.length){
+        startingAway=true;
+        const networks=(await inspect(true)).filter(n=>n.vpn===true&&!n.tailscale);
         if(cancelled||closed)return {...status(),startingAway:false};
         if(!networks.length)throw new Problem('Start a direct WireGuard tunnel with a private IPv4 /32 route for the phone.');
         const index=networks.length===1?0:await choose('Choose WireGuard connection','Use a direct tunnel only.',['Cancel',...networks.map(n=>n.name+' ('+n.address+')')])-1;

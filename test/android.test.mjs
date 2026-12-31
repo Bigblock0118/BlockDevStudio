@@ -42,6 +42,7 @@ test('pairing link rules accept the desktop URI and reject unsafe values',()=>{
   assert.deepEqual(fields('10.0.0.8','443',pin.match(/../g).join(':'),code),{address:'10.0.0.8',port:443,pin,code});
   for(const bad of [
     uri.replace('192.168.1.34','8.8.8.8'),
+    uri.replace('192.168.1.34','100.64.0.1'),
     uri.replace('192.168.1.34','127.0.0.1'),
     uri.replace('port=9876','port=09876'),
     uri.replace(code,code.toUpperCase()),
