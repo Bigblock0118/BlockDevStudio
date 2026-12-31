@@ -78,7 +78,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Not tested yet
 
-- Away access with a real Windows WireGuard adapter and Android phone, including split tunnels over mobile data, VPN loss, background refresh and screen lock approvals. Desktop tests run Windows discovery with simulated adapters and a single peer route, and exercise TLS on loopback.
+- Away access with a real Windows WireGuard adapter and Android phone, including split tunnels over mobile data, VPN loss, background refresh and screen lock approvals. The [Android device checks](../android/README.md#check-actual-android-routes) for home, away and VPN loss have not been run. Desktop tests run Windows discovery with simulated adapters and a single peer route, and exercise TLS on loopback.
 
 - Most Android screens. GitHub builds the app with lint and its unit tests. On December 30, 2026 a real phone paired with version 0.13.0 and started a task. Notifications, fingerprint approvals and the four tabs have not been tried on a phone.
 - Installing a newer Android build over an older one. GitHub signs each debug APK with a new key, so the old app has to be uninstalled and the phone paired again.

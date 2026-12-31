@@ -92,7 +92,7 @@ final class DesktopConnection {
     // A split tunnel can carry the PC route while mobile data remains the default.
     // Take a fresh snapshot per request and bind once. Never retry on another network.
     @SuppressWarnings("deprecation")
-    private static void connect(Context app, Socket socket, boolean away, String address, int port, String path)
+    static void connect(Context app, Socket socket, boolean away, String address, int port, String path)
             throws IOException {
         if (!PairingLink.isEndpoint(address, String.valueOf(port))) throw new IOException("Invalid PC address");
         InetAddress target = InetAddress.getByName(address);
