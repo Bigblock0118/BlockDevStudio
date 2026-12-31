@@ -3,10 +3,10 @@ package com.bigblock.blockdevstudio.companion;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;
-import java.security.InvalidKeyException;
 import java.security.KeyStore;
 import javax.crypto.BadPaddingException;
 import javax.crypto.Cipher;
@@ -49,7 +49,7 @@ final class PhoneStore {
 
     /** Whether the saved pairing itself is unusable. Any other fault may pass, so the pairing is kept for the next try. */
     static boolean broken(Exception e) {
-        return e instanceof BadPaddingException || e instanceof InvalidKeyException
+        return e instanceof BadPaddingException || e instanceof KeyPermanentlyInvalidatedException
             || e instanceof IllegalArgumentException || e instanceof BrokenPairing;
     }
 

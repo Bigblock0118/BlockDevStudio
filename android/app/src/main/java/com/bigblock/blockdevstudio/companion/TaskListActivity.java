@@ -306,7 +306,7 @@ public final class TaskListActivity extends Activity {
         }
         loading = true;
         PhoneStore.Session from = pc;
-        boolean more = needsStudio() || starters == null;
+        boolean more = needsStudio() || starters == null && feed != null; // The tasks are never kept waiting for it.
         network.execute(() -> {
             JSONObject found = null;
             JSONObject extra = null;
@@ -319,13 +319,20 @@ public final class TaskListActivity extends Activity {
                     body = reply.body;
                     found = new JSONObject(body);
                     if (more) {
-                        DesktopConnection.Reply second = DesktopConnection.send(
-                            from.address, from.port, from.pin, "GET", "/v1/studio", from.key, null);
-                        if (second.status == 200) {
-                            extra = new JSONObject(second.body);
-                            body += second.body;
-                        } else {
-                            extraProblem = second.status == 404 ? R.string.studio_old_pc : R.string.studio_unread;
+                        // The tasks that arrived are shown, whatever becomes of this second question.
+                        try {
+                            DesktopConnection.Reply second = DesktopConnection.send(
+                                from.address, from.port, from.pin, "GET", "/v1/studio", from.key, null);
+                            if (second.status == 200) {
+                                extra = new JSONObject(second.body);
+                                body += second.body;
+                            } else {
+                                extraProblem = second.status == 404 ? R.string.studio_old_pc : R.string.studio_unread;
+                            }
+                        } catch (DesktopConnection.WrongDesktop e) {
+                            throw e;
+                        } catch (IOException | JSONException e) {
+                            extraProblem = R.string.studio_unread;
                         }
                     }
                 } else {
@@ -364,8 +371,8 @@ public final class TaskListActivity extends Activity {
                     studioProblem = boardProblem;
                     draw();
                 }
-                if (needsStudio() && !more) {
-                    refresh(); // The tab was opened while this was under way.
+                if (!more && (needsStudio() || result != null && starters == null)) {
+                    refresh(); // A tab was opened meanwhile, or the agents for new tasks are not known yet.
                 } else if (visible) {
                     handler.postDelayed(refreshLater, REFRESH_MS);
                 }
