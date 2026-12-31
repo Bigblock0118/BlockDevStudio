@@ -50,7 +50,7 @@ final class PairingLink {
         return place.length == 2 && isEndpoint(place[0], place[1]) ? place : null;
     }
 
-    private static boolean isEndpoint(String address, String port) {
+    static boolean isEndpoint(String address, String port) {
         return HOME_ADDRESS.matcher(address).matches() && port.matches("[1-9][0-9]{0,4}")
             && Integer.parseInt(port) <= 65535;
     }

@@ -26,6 +26,8 @@
     <string name="field_fingerprint">SHA-256 fingerprint</string>
     <string name="field_code">Single-use code</string>
     <string name="change_address">Change PC address</string>
+    <string name="wireguard_only">Use WireGuard only (enter the PC VPN address and port)</string>
+    <string name="vpn_address">WireGuard only · %1$s</string>
     <string name="save_failed">The address could not be saved.</string>
     <string name="forget">Forget this PC</string>
     <string name="forget_question">Forget this PC?</string>
@@ -91,7 +93,7 @@
     <string name="look_only">This phone can look, but not act.</string>
     <string name="not_paired_any_more">The PC does not accept this phone any more. Pair it again from Settings on the PC.</string>
     <string name="wrong_pc">Another computer answered at this address, so nothing was sent. Check the address in Settings on the PC.</string>
-    <string name="pc_unreachable">The PC cannot be reached. Check that BlockDevStudio is open with phone access on, that you are on the same network, and that the address is still right.</string>
+    <string name="pc_unreachable">Check phone access and the address in PC Settings. For home access, use the same Wi-Fi with VPN off. For away access, connect WireGuard and choose its address in the PC tab.</string>
     <string name="pc_paused">The PC paused phone access for a moment. Look at Settings on the PC if this stays.</string>
 
     <string name="sending">Sending…</string>

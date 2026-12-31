@@ -1,11 +1,19 @@
 package com.bigblock.blockdevstudio.companion;
 
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.RouteInfo;
+import android.os.Build;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.Socket;
@@ -48,12 +56,57 @@ final class DesktopConnection {
 
     private DesktopConnection() {}
 
-    static Reply send(String address, int port, String pin, String method, String path, String secret, String json)
+    static Reply pair(Context app, PairingLink link) throws IOException, GeneralSecurityException {
+        return request(app, false, link.address, link.port, link.pin, "POST", "/v1/pair", link.code, null);
+    }
+
+    static Reply send(Context app, PhoneStore.Session pc, String method, String path, String json)
+            throws IOException, GeneralSecurityException {
+        return request(app, pc.vpn, pc.address, pc.port, pc.pin, method, path, pc.key, json);
+    }
+
+    static boolean allowed(boolean away, boolean vpn, boolean lan, boolean routed, String path) {
+        return routed && (away ? vpn && !path.equals("/v1/pair") : !vpn && lan);
+    }
+
+    // Bind each socket, including background checks. Losing the selected network must never
+    // send a request over a new default network. The PC verifies the WireGuard adapter.
+    private static void connect(Context app, Socket socket, boolean away, String address, int port, String path)
+            throws IOException {
+        if (!PairingLink.isEndpoint(address, String.valueOf(port))) throw new IOException("Invalid PC address");
+        InetAddress target = InetAddress.getByName(address);
+        ConnectivityManager manager = app.getSystemService(ConnectivityManager.class);
+        Network network = manager.getActiveNetwork();
+        if (network == null) throw new IOException("No active network");
+        NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+        LinkProperties link = manager.getLinkProperties(network);
+        if (caps == null || link == null) throw new IOException("Network unavailable");
+        boolean vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+        boolean lan = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+            || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+        RouteInfo best = null;
+        for (RouteInfo route : link.getRoutes()) {
+            if (route.matches(target) && (best == null ||
+                    route.getDestination().getPrefixLength() > best.getDestination().getPrefixLength())) best = route;
+        }
+        boolean routed = best != null && (Build.VERSION.SDK_INT < 33 || best.getType() == RouteInfo.RTN_UNICAST)
+            && (away || (!best.hasGateway() && !best.isDefaultRoute()));
+        if (!allowed(away, vpn, lan, routed, path)) throw new IOException("Wrong network");
+        network.bindSocket(socket);
+        socket.connect(new InetSocketAddress(target, port), 5000);
+        InetAddress source = socket.getLocalAddress();
+        if (!source.isSiteLocalAddress() || link.getLinkAddresses().stream().noneMatch(a -> source.equals(a.getAddress()))) {
+            throw new IOException("Wrong source address");
+        }
+    }
+
+    private static Reply request(Context app, boolean away, String address, int port, String pin,
+            String method, String path, String secret, String json)
             throws IOException, GeneralSecurityException {
         SSLContext context = SSLContext.getInstance("TLS");
         context.init(null, new TrustManager[] {new PinnedDesktop(pin)}, null);
         try (Socket plain = new Socket(Proxy.NO_PROXY)) {
-            plain.connect(new InetSocketAddress(address, port), 5000);
+            connect(app, plain, away, address, port, path);
             plain.setSoTimeout(35000);
             try (SSLSocket socket = (SSLSocket) context.getSocketFactory().createSocket(plain, address, port, true)) {
                 socket.setEnabledProtocols(new String[] {"TLSv1.3"});

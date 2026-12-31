@@ -25,6 +25,8 @@ Then check on a phone in the same network as the PC:
 
 A phone that was paired before roles existed is **Look only**. Switch it to **Can act** on the PC. It does not have to pair again. If the PC's address changes, use **Change PC address** with the address shown in Settings.
 
+For home use and pairing, use the same local Wi-Fi or Ethernet network with VPN off. For away use, first pair at home. Enable WireGuard access on the PC and connect your existing direct WireGuard VPN on Android. In **PC > Change PC address**, enter the PC's private VPN IPv4 address and port from Settings and check **Use WireGuard only**. Save and refresh. Disconnect the VPN and verify that refresh fails even on home Wi-Fi. To return to home access, uncheck the box and restore the home address and port. Both modes use the same certificate pin and phone key. Never forward a port or use a relay.
+
 ## Private GitHub repository
 
 The **Android debug APK** workflow in `.github/workflows/android.yml` runs lint and the unit tests, assembles the APK, and attaches it to the run as `blockdevstudio-android-debug`. It runs for pull requests and pushes to `main` and can be run manually. It needs no project secrets or release signing keys.

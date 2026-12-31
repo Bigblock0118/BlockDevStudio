@@ -52,6 +52,20 @@ test('pairing link rules accept the desktop URI and reject unsafe values',()=>{
   ])assert.throws(()=>parsePairing(bad));
 });
 
+test('Android binds foreground and background requests to the selected network before TLS',async()=>{
+  const java='java/com/bigblock/blockdevstudio/companion/';
+  const client=await read(java+'DesktopConnection.java');
+  const activity=await read(java+'TaskListActivity.java');
+  assert.match(await read('AndroidManifest.xml'),/android.permission.ACCESS_NETWORK_STATE/);
+  assert.match(client,/request\(app, false, link.address, link.port, link.pin, "POST", "\/v1\/pair"/);
+  assert.match(client,/request\(app, pc.vpn, pc.address, pc.port, pc.pin/);
+  assert.match(client,/TRANSPORT_VPN[\s\S]*route.matches\(target\)[\s\S]*!allowed\([\s\S]*network.bindSocket\(socket\)[\s\S]*socket.connect\(/);
+  assert.match(client,/connect\(app, plain, away[\s\S]*socket.startHandshake\(\)/);
+  assert.match(await read(java+'PhoneNotifications.java'),/DesktopConnection.send\(this, pc,/);
+  assert.match(await read(java+'PhoneStore.java'),/getBoolean\("vpn", false\)/);
+  assert.match(activity,/pc.pin, pc.key, vpn.isChecked\(\)/);
+});
+
 test('Android companion pins TLS 1.3 before pairing or reading tasks',async()=>{
   const manifest=await read('AndroidManifest.xml');
   const client=await read('java/com/bigblock/blockdevstudio/companion/DesktopConnection.java');

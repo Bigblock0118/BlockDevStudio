@@ -346,6 +346,8 @@ For a script-policy-friendly detection check, run `node check-providers.mjs` fro
 
 ## Android companion
 
+Pair at home with the phone VPN off. For an existing direct WireGuard connection, **Settings > General > Android pairing > Turn on away access** is separate from home access. It starts off and expires after 23 hours or at shutdown. In **PC > Change PC address** on Android, enter the **Away (WireGuard)** address and port, check **Use WireGuard only** and save. Connect WireGuard to use it. Restore the home address and clear the checkbox to switch back. The same roles and approval checks apply. See [Phone pairing](Phone%20pairing.md) for required peer routes. Never forward ports or use a relay.
+
 In **Settings > General > Android pairing**, enable access on a trusted Private home network. Access starts off. Choose **Pair phone** and compare the address and fingerprint on both screens. Existing pairings start as **Look only**. Switch a trusted phone to **Can act** on the PC to allow work. Removing it cuts off new requests immediately.
 
 The app has four tabs. **Home** puts what needs you first, then work that is running, not started and finished. **Board** shows the cards of each project; open one and press **Give to an agent** to start its work with the card's text, which you can change first. **Agents** shows who is free, what each may do and how much usage is left, or that there is no reading. **PC** holds the connection. The project picked on Home also applies to the board. Cards, agents and their limits are changed on the PC.
