@@ -28,6 +28,17 @@ function post(p){
   for(const t of busy){b.append(el('span','busy','Works on “'+t.title+'”'));for(const h of t.crew)b.append(el('span','helper','Subagent: '+h.name+(h.state==='reporting'?' (done)':'')));}
   if(wait&&!busy.length)b.append(el('span','now',clock(wait)));return b;
 }
+// Who may direct the work, one press each.
+let swapping=false;
+function leads(){
+  const t=data.team,seat=at(t.supervisor),standIn=at(data.acting?.id);
+  $('leads').replaceChildren(...data.leads.map(l=>{
+    const on=!!seat&&seat.agent===l.agent&&(l.agent!=='ollama'||seat.model===l.model),b=button('',async()=>{
+      if(on||swapping)return;swapping=true;b.setAttribute('aria-busy','true');const ok=await change('/api/team',{do:'lead',agent:l.agent,model:l.model});swapping=false;if(ok){bossWas='';await load();}
+    },'lead-pick'),c=el('canvas'),w=el('span');
+    b.dataset.key='lead'+l.agent+l.model;b.setAttribute('aria-pressed',String(on));Office.portrait(c,l.agent,{off:false});c.setAttribute('aria-hidden','true');
+    w.append(el('b','',l.name),el('small',l.why?'out':'',on?standIn?clock(l.why||data.acting.why)+' '+standIn.title+' stands in.':'Directs the work now.'+(l.why?' '+clock(l.why):''):l.why?clock(l.why):'Ready to take over'));b.append(c,w);return b;}));
+}
 // You at the top, and below each one the agents that report to it.
 function tree(){
   const below=boss=>{const list=data.team.positions.filter(p=>(at(p.boss)?p.boss:'')===boss);if(!list.length)return null;list.sort((a,b)=>(b.id===data.team.supervisor)-(a.id===data.team.supervisor));const u=el('ul');u.append(...list.map(p=>{const li=el('li');li.append(post(p));const more=below(p.id);if(more)li.append(more);return li;}));return u;};
@@ -126,6 +137,7 @@ function render(){
   if(!data)return;const t=data.team,boss=at(data.acting?.id)||at(t.supervisor),l=t.local;$('status').hidden=true;$('team').hidden=false;
   $('auto').checked=t.auto;$('auto-says').textContent=t.auto?'Agents pick up posted tasks and plans when they are free, within your limits.'+(data.posted?' '+count(data.posted,'task')+(data.posted===1?' is':' are')+' waiting.':''):'Off. Tasks and plans wait until you press start.'+(data.posted?' '+count(data.posted,'saved task')+'.':'');
   if(!dragged)part('tree',[t.positions,data.busy,data.usual,t.supervisor,data.now,data.me,agents.map(a=>[a.provider,a.model]),now.projects.map(p=>[p.id,p.name])],tree);$('again').hidden=!t.positions.length;$('setup').hidden=!boss;part('log',data.log,log);$('repeat').hidden=!t.positions.length;part('r-list',[data.routines,data.plans.filter(p=>p.routine).map(p=>[p.id,p.jobs[0].taskId]),t.positions,now.projects.map(p=>p.name)],routines);$('r-says').textContent=!data.routines.length?'Work that comes back, such as a check every night. You or the supervisor can add it.':t.auto?'':'These run once “Work starts by itself” is on.';$('r-says').hidden=!$('r-says').textContent;
+  $('lead').hidden=!data.leads.length||!t.positions.length;part('leads',[data.leads,t.supervisor,at(t.supervisor),data.acting],leads);
   $('acting').hidden=!data.acting;$('acting').textContent=data.acting?at(data.acting.id).title+' stands in for the supervisor. '+data.acting.why:'';
   $('boss').hidden=!boss;const plans=data.plans.filter(p=>!p.routine||!p.closed);$('planned').hidden=!plans.length;$('desk').className=boss&&plans.length?'':'one';
   const key=boss?boss.agent+'/'+(boss.agent==='ollama'?boss.model:''):'';now.agents=boss?[{provider:boss.agent,model:boss.agent==='ollama'?boss.model:null,name:filled(boss),roles:['supervisor']}]:[];

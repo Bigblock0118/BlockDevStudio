@@ -73,6 +73,18 @@ export function setPosition(team,b,{projects=[],agents=[]}={}){
   const supervisor=b.supervisor===true?p.id:b.supervisor===false&&team.supervisor===p.id?'':team.supervisor;
   return {...team,supervisor,positions:old?team.positions.map(x=>x===old?p:x):[...team.positions,p]};
 }
+// ---- Another agent takes the supervisor's seat. Who reports to it, and everyone else on the chart, stays as it is.
+// What the seat was set to for each agent is kept, so swapping back brings its model and effort back.
+const seatKey=(agent,model)=>agent+(agent==='ollama'?'/'+model:'');
+export function swapLead(team,{agent,model=''},newId,known){
+  model=agent==='ollama'?flat(model,200):'';const old=team.positions.find(p=>p.id===team.supervisor);
+  if(!old){const p=team.positions.find(p=>p.title==='Supervisor');return setPosition(team,{...(p?{id:p.id}:{newId:newId(),title:'Supervisor'}),agent,model,supervisor:true},known);}
+  if(seatKey(old.agent,old.model)===seatKey(agent,model))return team;
+  const keep=({model,effort,strong,weak,backup})=>({model,effort,strong,weak,backup}),led={...team.led,[seatKey(old.agent,old.model)]:keep(old)},was=led[seatKey(agent,model)]||{},others=team.positions.filter(p=>p!==old),on=id=>others.find(p=>p.id===id);
+  // A stand-in of the same agent would be out of usage at the same moment, so the agent that led until now stands in.
+  const same=p=>!p||p.agent===agent&&(agent!=='ollama'||p.model===model),backup=[on(was.backup),on(old.backup),others.find(p=>p.agent===old.agent&&p.model===old.model),others.find(p=>p.agent===old.agent),others.find(p=>!isLocal(p.agent)&&p.agent!==agent)].find(p=>!same(p))?.id||'';
+  return {...setPosition(team,{id:old.id,effort:'',strong:'',weak:'',...was,agent,model:model||was.model||'',backup},known),led};
+}
 // Whoever reported to the removed position reports to the one above it.
 export function dropPosition(team,id){
   const gone=team.positions.find(p=>p.id===id);if(!gone)throw Object.assign(Error('That position is no longer on the chart.'),{status:404});

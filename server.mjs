@@ -61,7 +61,7 @@ import {cloneGithub,githubCloneUrl,draftPr,gameFile,ghApi,githubRepo,makeBranch,
 import {addApproved,addChange,addToVersion,destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,dropBranch,dropCopy,EDIT_RULES,gitFor,keyFile,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryCopy,cleanTrial,hasLeftovers,recoverTrials} from './changes.mjs';
 import {createDispatch} from './dispatch.mjs';
 import {createGpu,unload} from './gpu.mjs';
-import {applyChart,colleagueReply,colleagueRules,dropPosition,JOBS,onThisPc,record as trackRecord,setPosition,setRoutine,seatOf,setRules,suggestTeam,teamFacts,TITLES,traits,undoChart} from './team.mjs';
+import {applyChart,colleagueReply,colleagueRules,dropPosition,JOBS,onThisPc,record as trackRecord,setPosition,setRoutine,seatOf,setRules,suggestTeam,swapLead,teamFacts,TITLES,traits,undoChart} from './team.mjs';
 import {agentFacts,canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
 import {canInstall,checkTogether,MAX_TOGETHER,savedTogether,codeMap,agentStates,findProjects,LOOKS,cloudSession,openCloudSession,openTerminal,setCharacter,setLabel,setRooms} from './setup.mjs';
 import {findConnectors,freeSpace,marketPlugins,pulling,startPull,stopPull} from './finds.mjs';
@@ -1167,6 +1167,19 @@ function supervisorChat(boss,title){
   if(!chat){chat={id:randomUUID(),role:'supervisor',title,provider:boss.agent,model:boss.agent==='ollama'?boss.model:null,place:null,session:null,status:'idle',error:'',createdAt:now(),messages:[]};(state.chats||=[]).unshift(chat);}
   chat.ran=boss.agent==='ollama'?{}:{model:boss.model,effort:boss.effort};return chat;
 }
+// The person gives the supervisor's seat to another agent. The conversation goes with it, and a message that got no answer is asked again.
+async function giveLead(b){
+  const agent=oneOf(b.agent,PERMISSIONS.supervisor),model=agent==='ollama'?textField(b.model,200):'',no=barred(agent,'supervisor');if(no)throw error(no,403);
+  const team=dispatch.team();await mustBeHere(team,{id:team.supervisor,agent,model});
+  const talks=(state.chats||[]).filter(c=>c.role==='supervisor');if(talks.some(c=>['running','queued'].includes(c.status)))throw error('The supervisor is answering now. Wait for that, or stop its reply first.',409);
+  state.team=swapLead(dispatch.team(),{agent,model},randomUUID,{projects:state.projects.map(p=>p.id),agents:PERMISSIONS.task});
+  const seat=dispatch.position(state.team.supervisor),chat=talks.sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt))[0];if(!chat||chat.provider===agent&&(chat.model||'')===model)return;
+  chat.provider=agent;chat.model=model||null;chat.ran=agent==='ollama'?{}:{model:seat.model,effort:seat.effort};chat.session=null;delete chat.usage;delete chat.usageBefore;
+  state.chats=[chat,...state.chats.filter(c=>c!==chat)];say(chat,'note',(model||nameFor(agent))+' is the supervisor from here on. It knows the conversation so far.');
+  if(chat.status!=='failed')return;
+  chat.error='';if(state.halt||!isLocal(agent)&&await dispatch.wait({agent,what:'supervisor'},dispatch.seen())){chat.status='idle';say(chat,'note','The last message was not answered yet.');return;}
+  await sendChat(chat);
+}
 async function chartFacts(){
   const team=dispatch.team(),seen=await dispatch.look(),why={};for(const p of team.positions)why[p.id]=await dispatch.waitAt(p,{},seen);
   return teamFacts({team,projects:state.projects,plans:state.plans||[],tasks:state.tasks,routines:state.routines||[],here:await agentList(true),why,cards:team.cards?await dispatch.cards().catch(()=>[]):[],offered:await choices()});
@@ -1194,8 +1207,9 @@ async function teamView(){
   // What each position does now, with its subagents, and how its agent did in the last 30 days.
   const busy={},own=trackRecord(state.tasks,state.projects),results={};for(const [id,r] of running){const t=state.tasks.find(t=>t.id===id),p=t&&seatOf(team,t);if(p)(busy[p.id]||=[]).push({id,title:t.title,crew:[...r.crew.values()].map(c=>({name:c.name,state:c.state}))});}
   for(const p of team.positions)results[p.id]=own.filter(r=>r.agent===p.agent&&(p.agent!=='ollama'||r.model===p.model)).map(({key,agent,...r})=>r);
-  const lead=await dispatch.acting(),usual=Object.fromEntries(team.positions.map(p=>[p.id,traits(p.agent,p.model)]));
-  return {team,made:!!state.team,jobs:JOBS,titles:TITLES,usual,busy,results,acting:lead.standIn?{id:lead.position.id,why:lead.why}:null,log:(state.teamLog||[]).map(({touched,...l})=>l),routines:state.routines||[],now:now_,local:{away:seen.away,gpu:seen.gpu,here:team.positions.some(p=>onThisPc(p.agent,p.model))},posted:state.tasks.filter(t=>t.status==='queued'&&!t.go&&!t.hold&&!t.checkOf).length,me:state.me?.name||'',
+  const lead=await dispatch.acting(),leads=await Promise.all((await agentList(false)).filter(a=>allowed(a.provider,'supervisor')).map(async a=>({agent:a.provider,model:a.model||'',name:a.name.replace(/ \(reads only\)$/,''),why:isLocal(a.provider)?'':await dispatch.wait({agent:a.provider,what:'supervisor'},seen)})));
+  const usual=Object.fromEntries(team.positions.map(p=>[p.id,traits(p.agent,p.model)]));
+  return {team,leads,made:!!state.team,jobs:JOBS,titles:TITLES,usual,busy,results,acting:lead.standIn?{id:lead.position.id,why:lead.why}:null,log:(state.teamLog||[]).map(({touched,...l})=>l),routines:state.routines||[],now:now_,local:{away:seen.away,gpu:seen.gpu,here:team.positions.some(p=>onThisPc(p.agent,p.model))},posted:state.tasks.filter(t=>t.status==='queued'&&!t.go&&!t.hold&&!t.checkOf).length,me:state.me?.name||'',
     plans:(state.plans||[]).slice(0,20).map(({report,...p})=>({...p,reporting:!!report,jobs:p.jobs.map(({said,prompt,...j})=>({...j,prompt,hasReport:!!said}))})),
     talk:state.tasks.filter(t=>t.colleague).slice(0,20).map(h=>({id:h.id,to:team.positions.find(p=>p.id===h.position)?.title||nameFor(h.provider),from:state.tasks.find(t=>t.id===h.colleague)?.title||'a removed task',question:h.title.replace(/^Question from [^:]*: /,''),status:h.status,answer:String(h.answer||'').slice(0,600),at:h.createdAt}))};
 }
@@ -2008,6 +2022,7 @@ const server=http.createServer(async(req,res)=>{
         await mustBeHere(team,b.position||{});
         state.team=setPosition(team,{...b.position,newId:randomUUID()},known);
       }
+      else if(b.do==='lead')await giveLead(b);
       else if(b.do==='remove')state.team=dropPosition(team,b.id);
       else if(b.do==='undo'){const l=(state.teamLog||[]).find(l=>l.id===b.id&&!l.undone);if(!l)throw error('That change is no longer listed.',404);state.team=undoChart(team,l.touched);l.undone=true;}
       else if(b.do==='routine'){const old=b.id?(state.routines||[]).find(r=>r.id===b.id):null;if(b.id&&!old)throw error('That is no longer there.',404);if(!old&&(state.routines||[]).length>=30)throw error('There is room for 30 repeating tasks. Remove one first.',409);

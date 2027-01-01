@@ -9,7 +9,7 @@ import {parseAsk} from '../asks.mjs';
 import {createGpu,heldBy,readMemory} from '../gpu.mjs';
 import {createDispatch} from '../dispatch.mjs';
 import {parseSteps,facts} from '../staff.mjs';
-import {above,applyChart,blankTeam,colleagueRules,currentTeam,dueAt,onShift,passedOn,readHours,seatOf,setRoutine,traitsOf,undoChart,dropPosition,inHours,jobPrompt,jobState,jobWait,localWait,onThisPc,readWhen,record,setPosition,setRules,suggestTeam,teamFacts} from '../team.mjs';
+import {above,applyChart,blankTeam,colleagueRules,currentTeam,dueAt,onShift,passedOn,readHours,seatOf,setRoutine,traitsOf,undoChart,dropPosition,inHours,jobPrompt,jobState,jobWait,localWait,onThisPc,readWhen,record,setPosition,setRules,suggestTeam,swapLead,teamFacts} from '../team.mjs';
 
 let n=0;const newId=()=>'pos-'+(++n),known={projects:['p','q'],agents:['claude','codex','ollama']};
 const chart=()=>suggestTeam([{provider:'claude'},{provider:'codex'},{provider:'ollama',model:'qwen3.5:9b',tools:true}],newId,[{agent:'ollama',model:'qwen3.5:9b'}]),of=(t,title)=>t.positions.find(p=>p.title===title);
@@ -64,6 +64,17 @@ test('jobs wait for each other, for a change to be added, and for their time',()
   assert.equal(readWhen('2026-01-05 11:00',at),'now');assert.equal(readWhen('2027-01-05 11:00',at),null);assert.equal(readWhen('2026-01-06 11:00',at),new Date('2026-01-06T11:00').toISOString());
   const s=(status,more)=>jobState({taskId:'t'},[{id:'t',status,...more}]);assert.deepEqual([s('completed'),s('review'),s('cancelled'),s('waiting',{ask:{}}),s('waiting',{ask:{helper:'h'}}),s('running'),jobState({taskId:'t'},[]),jobState({taskId:'t',state:'done'},[]),jobState({},[])],['done','review','stuck','asks','working','working','stuck','done','waiting']);
 });
+test('another agent takes the supervisor’s seat, the chart stays, and swapping back brings its settings back',()=>{
+  let t=chart();const id=t.supervisor,mine=()=>t.positions.find(p=>p.id===id),rest=()=>JSON.stringify(t.positions.filter(p=>p.id!==id)),was=rest();
+  t=setPosition(t,{id,model:'opus',effort:'high',strong:'Plans'},known);assert.equal(t.positions.find(p=>p.id===mine().backup).agent,'codex');
+  t=swapLead(t,{agent:'codex'},newId,known);assert.equal(t.supervisor,id);assert.deepEqual([mine().agent,mine().model,mine().effort,mine().strong,mine().title],['codex','','','','Supervisor']);assert.equal(rest(),was);
+  assert.equal(t.positions.find(p=>p.id===mine().backup).agent,'claude','its stand-in is not the same agent');
+  t=swapLead(t,{agent:'ollama',model:'qwen3.5:9b'},newId,known);assert.equal(mine().model,'qwen3.5:9b');
+  t=swapLead(currentTeam(JSON.parse(JSON.stringify(t))),{agent:'claude'},newId,known);assert.deepEqual([mine().model,mine().effort,mine().strong,t.positions.find(p=>p.id===mine().backup).agent],['opus','high','Plans','codex']);
+  assert.equal(swapLead(t,{agent:'claude'},newId,known),t);assert.throws(()=>swapLead(t,{agent:'goose'},newId,known),/cannot take tasks/);
+  const fresh=swapLead(blankTeam(),{agent:'codex'},newId,known);assert.equal(fresh.positions[0].id,fresh.supervisor);
+});
+
 test('the supervisor gets cost, limits and a track record, and no paths, logs or prompts',()=>{
   const tasks=[{id:'t1',provider:'codex',status:'completed',projectId:'p',title:'A',createdAt:new Date().toISOString(),log:'LOGTEXT',prompt:'PROMPTTEXT',answer:'ANSWERTEXT',work:{state:'added'},flow:{steps:[{ok:false},{ok:true}]},usage:{input:10,output:5}}],s={...state,projects:[{id:'p',name:'Game',path:'/secret'}],tasks},team=chart();
   assert.deepEqual(record(tasks,s.projects),[{key:'codex | Game',agent:'codex',model:'',projectId:'p',done:1,failed:0,back:1,added:1,out:0,tokens:15}]);
@@ -198,5 +209,26 @@ console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-
     t=await call('/api/team',{do:'routine',routine:{title:'Nightly',prompt:'Look around',projectId:p.id,position:t.team.positions[1].id,at:'03:00',days:[1]}});assert.equal(t.routines[0].title,'Nightly');t=await call('/api/team',{do:'routine_off',id:t.routines[0].id,off:true});assert.equal(t.routines[0].off,true);t=await call('/api/team',{do:'routine_gone',id:t.routines[0].id});assert.equal(t.routines.length,0);
     const ask=await call('/api/tasks',{title:'Ask',prompt:'ASKFIRST',provider:'codex',projectId:p.id});let done=await until('the question was not answered',s=>{const t=s.tasks.find(t=>t.id===ask.id);return t.status==='completed'&&t;});assert.equal(done.answer,'Done with help');assert.equal(done.talk[0].by,'Supervisor');
     assert.match((await call('/api/team')).talk[0].answer,/doors\.gd/);const words=(await readFile(seen,'utf8')).trim().split('\n').map(JSON.parse);assert.ok(words.some(w=>w.includes('Your colleague Supervisor answered')&&w.includes('not from the person')));
+  }finally{if(child&&child.exitCode===null){const gone=new Promise(r=>child.once('exit',r));child.kill();await gone;}await rm(tmp,{recursive:true,force:true});}
+});
+
+test('in the app: a swap hands the conversation to the new supervisor, which answers what the old one could not',{skip:process.platform==='win32'&&'needs a stand-in script that Windows cannot start directly',timeout:60000},async()=>{
+  const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-lead-'))),bin=path.join(tmp,'bin'),seen=path.join(tmp,'seen');let child;
+  try{
+    await mkdir(bin);await symlink(execFileSync('which',['git']).toString().trim(),path.join(bin,'git'));
+    await writeFile(path.join(bin,'codex'),`#!${process.execPath}
+const a=process.argv.slice(2);if(a.includes('app-server')){process.stdin.resume();setTimeout(()=>process.exit(1),50);}else{let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{require('fs').appendFileSync(${JSON.stringify(seen)},JSON.stringify(p)+'\\n');
+console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-8333-444455556666'}));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Codex plans it'}}));});}`,{mode:0o755});
+    await writeFile(path.join(bin,'claude'),`#!${process.execPath}
+process.stdin.resume();process.stderr.write('Something broke');setTimeout(()=>process.exit(1),50);`,{mode:0o755});
+    const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const url='http://127.0.0.1:'+port;
+    child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,HOME:tmp,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(tmp,'data'),PATH:bin},stdio:['ignore','pipe','inherit']});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
+    const {token}=await (await fetch(url+'/api/bootstrap')).json(),call=async(route,b)=>{const r=await fetch(url+route,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return {code:r.status,...await r.json()};},until=async ok=>{for(let i=0;i<400;i++){const c=(await call('/api/state')).state.chats[0];if(ok(c))return c;await new Promise(r=>setTimeout(r,50));}assert.fail('the chat did not get there');};
+    let t=await call('/api/team',{do:'suggest'});assert.equal(t.team.positions[0].agent,'claude');assert.deepEqual(t.leads.map(l=>l.agent).sort(),['claude','codex']);
+    const {id}=await call('/api/chats',{role:'supervisor',provider:'claude',text:'Plan the doors'});await until(c=>c.status==='failed');
+    assert.equal((await call('/api/team',{do:'lead',agent:'goose'})).code,400);assert.equal((await call('/api/team',{do:'lead',agent:'grok'})).code,409,'an agent that is not here cannot lead');
+    t=await call('/api/team',{do:'lead',agent:'codex'});assert.equal(t.code,200,t.error);assert.equal(t.team.positions.find(p=>p.id===t.team.supervisor).agent,'codex');
+    let c=await until(c=>c.status==='idle');assert.equal(c.id,id);assert.equal(c.provider,'codex');assert.equal(c.messages.at(-1).text,'Codex plans it');assert.match(await readFile(seen,'utf8'),/Plan the doors/);
+    await call('/api/team',{do:'lead',agent:'claude'});c=await until(c=>c.status==='idle');assert.equal(c.provider,'claude');assert.equal(c.session,null);assert.match(c.messages.at(-1).text,/Claude is the supervisor/);
   }finally{if(child&&child.exitCode===null){const gone=new Promise(r=>child.once('exit',r));child.kill();await gone;}await rm(tmp,{recursive:true,force:true});}
 });
