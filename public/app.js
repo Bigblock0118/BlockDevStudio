@@ -78,9 +78,56 @@ function render(){
   picks();detail();
 }
 const keep=(box,options,want)=>{const now=box.value||want;box.replaceChildren(...options.map(([v,t])=>new Option(t,v)));if(options.some(o=>o[0]===now))box.value=now;};
-// A request the Guide wrote for you. If it is for one project and that is not here, nothing else is picked for it.
-let needs='',forCard=null;
-function draft(){let d=null;try{d=JSON.parse(sessionStorage.getItem('draft'));sessionStorage.removeItem('draft');}catch{}if(!d||typeof d.text!=='string')return;$('prompt').value=d.text;$('prompt').rows=9;const p=state.projects.find(p=>p.name.toLowerCase()===String(d.project).toLowerCase());needs=p||!d.project?'':String(d.project).slice(0,80);forCard=p&&typeof d.card==='string'?{id:d.card,project:p.id}:null;if(p)$('project').value=p.id;$('edit').checked=d.edit===true;picks();$('prompt').focus();$('prompt').setSelectionRange(0,0);}
+let needs='',forCard=null,submitting=false,restored=false,incoming=null;
+const hasDraft=()=>!!$('prompt').value.trim()||added.busy||added.ids.length>0;
+function readDraft(key){
+  try{const d=JSON.parse(sessionStorage.getItem(key));return typeof d?.text==='string'?d:null;}catch{return null;}
+}
+function rememberDraft(){
+  if(!restored)return;
+  try{
+    if(!hasDraft()){sessionStorage.removeItem('home-draft');return;}
+    const p=state.projects.find(p=>p.id===$('project').value);
+    sessionStorage.setItem('home-draft',JSON.stringify({
+      text:$('prompt').value,rows:$('prompt').rows,project:p?.name||needs,projectId:p?.id,
+      card:p&&forCard?.project===p.id?forCard.id:undefined,edit:$('edit').checked,files:added.files
+    }));
+  }catch{}
+}
+function fillDraft(d,returning=false){
+  const p=state.projects.find(p=>returning||d.projectId?p.id===d.projectId:p.name.toLowerCase()===String(d.project).toLowerCase());
+  needs=p||!d.project?'':String(d.project).slice(0,80);
+  forCard=p&&typeof d.card==='string'?{id:d.card,project:p.id}:null;
+  if(p)$('project').value=p.id;
+  $('prompt').value=d.text;
+  $('prompt').rows=returning?d.rows||3:9;
+  $('edit').checked=d.edit===true;
+  if(!returning)tuned='';
+  picks();
+  added.restore(returning?d.files:[]);
+}
+function clearIncoming(){
+  incoming=null;
+  try{sessionStorage.removeItem('draft');}catch{}
+  $('incoming-draft').hidden=true;
+}
+function openIncoming(){
+  if(submitting||!incoming)return;
+  if(added.busy){say('Wait for the files to finish adding before opening the new task.');return;}
+  if(hasDraft()&&!confirm('Replace the current draft and remove its attachments from the form?'))return;
+  fillDraft(incoming);
+  clearIncoming();
+  rememberDraft();
+  $('prompt').focus();
+  $('prompt').setSelectionRange(0,0);
+}
+function draft(){
+  incoming=readDraft('draft');
+  if(!incoming){$('incoming-draft').hidden=true;return;}
+  if(!hasDraft()&&!submitting){openIncoming();return;}
+  $('incoming-note').textContent=incoming.project?'A task for '+String(incoming.project).slice(0,80)+' is ready to open.':'A new task is ready to open.';
+  $('incoming-draft').hidden=false;
+}
 // Model and effort for this one task. They start at what is set for the agent.
 const levels={none:'None',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',persistent:'Persistent',max:'Maximum',ultra:'Ultra'};let tuned='';
 const modelNow=()=>($('model-name').hidden?$('model').value:$('model-name').value.trim());
@@ -109,7 +156,7 @@ function picks(){
   else if(who)n.textContent=names[who]+' reads the project'+(p?.notes?' and its shared notes':'')+(edits?', works in a separate copy, and cannot push or merge.'+(git.get(p?.id)?.dirty?' Your unsaved changes are not in that copy.':''):' and reports back. It cannot change files.')+(agentNow(who)?.free?' It uses a model on this PC, so it costs nothing.'+(agentNow(who).web?' It can look things up on the web, and that part leaves this PC.':' Nothing leaves this PC.'):' Start sends what it reads to '+maker[who]+' and uses your plan.')+((who==='gemini'||agentNow(who)?.free)&&!edits&&git.get(p?.id)?.dirty?' It reads your last saved version, without your unsaved changes.':'');
   const f=flowNow();if(f&&!blocked)n.append(' The check sends the change to '+maker[f.check]+' and uses that plan too, once for each version.'+(f.tests==='auto'?' Its tests run the changed code on this PC before you have looked at it, except when it changes files that can run things.':''));
   if(forCard&&p?.id===forCard.project)n.append(' This is for a card on your board, which moves along when the agent starts.');
-  for(const b of $('buttons').children)b.disabled=blocked||!agents;
+  for(const b of $('buttons').children)b.disabled=blocked||!agents||submitting;
 }
 // Who checks a change by itself, and what happens after. Another agent than the author comes first.
 function handing(who,p,edits){
@@ -119,13 +166,17 @@ function handing(who,p,edits){
 }
 let picked=false;
 const flowNow=()=>$('flow').hidden||!$('flow-on').checked?null:{check:$('flow-check').value,rounds:Number($('flow-rounds').value),tests:$('flow-tests').value};
-$('prompt').addEventListener('input',()=>{if(forCard&&!$('prompt').value.trim()){forCard=null;picks();}}); // Cleared words mean a different task.
-const added=Attach.create($('files'),{area:$('prompt'),fail:say});
+$('prompt').addEventListener('input',()=>{if(forCard&&!$('prompt').value.trim()){forCard=null;picks();}rememberDraft();}); // Cleared words mean a different task.
+const added=Attach.create($('files'),{area:$('prompt'),fail:say,changed:rememberDraft});
 async function add(start){
+  if(submitting||needs)return;
   if(added.busy){say('A file is still being added. Try again in a moment.');return;}
   const text=$('prompt').value.trim();if(!text){$('prompt').focus();return;}const [provider,model]=$('agent').value.split('|'),line=text.split('\n')[0].trim(),title=line.length>90?line.slice(0,88).replace(/\s+\S*$/,'')+'…':line;say('');
+  submitting=true;
+  $('task-form').inert=true;
   for(const b of $('buttons').children)b.disabled=true;
-  try{const t=await api('/api/tasks',{title,prompt:text,projectId:$('project').value||null,provider,model,edit:$('edit').checked&&canEdit(provider),files:added.ids,...(forCard&&forCard.project===$('project').value?{card:forCard.id}:{}),...(flowNow()&&canEdit(provider)?{flow:flowNow()}:{}),...(!$('tune').hidden&&(modelNow()||$('effort').value)?{use:{model:modelNow(),effort:$('effort').value}}:{})});tuned='';forCard=null;$('prompt').value='';added.clear();$('edit').checked=false;if(start)await api('/api/tasks/'+t.id+'/run',{confirm:true});}catch(e){say(e.message);}
+  try{const t=await api('/api/tasks',{title,prompt:text,projectId:$('project').value||null,provider,model,edit:$('edit').checked&&canEdit(provider),files:added.ids,...(forCard&&forCard.project===$('project').value?{card:forCard.id}:{}),...(flowNow()&&canEdit(provider)?{flow:flowNow()}:{}),...(!$('tune').hidden&&(modelNow()||$('effort').value)?{use:{model:modelNow(),effort:$('effort').value}}:{})});tuned='';forCard=null;$('prompt').value='';added.clear();$('edit').checked=false;rememberDraft();if(start)await api('/api/tasks/'+t.id+'/run',{confirm:true});}catch(e){say(e.message);}
+  finally{submitting=false;$('task-form').inert=false;}
   await load().catch(()=>{});picks();
 }
 const stepOf=t=>asks.find(a=>a.task===t.id);
@@ -160,15 +211,26 @@ function plans(){
     for(const w of i.windows||[]){const past=w.resetsAt&&w.resetsAt<Date.now(),known=w.used!=null&&!past,l=el('div','limit'),k=el('div','track'),b=el('i');b.style.width=(known?Math.max(0,100-w.used):0)+'%';b.style.background=w.used>=90?'var(--red)':w.used>=70?'var(--accent)':'var(--green)';k.append(b);l.append(el('span','',w.label+(w.resetsAt&&!past?', resets '+back(w.resetsAt):'')),el('strong','',past?'Reset':known?Math.max(0,Math.round(100-w.used))+'% left':'Within the limit'));if(known)l.append(k);c.append(l);}
     if(i.message)c.append(el('p','note',i.message));return c;}));
 }
-async function load(){const d=await api('/api/state'),now=JSON.stringify(d)+Math.floor(Date.now()/6e4);if(now===was)return;was=now;state=d.state;running=d.running||{};asks=d.asks||[];render();}
+async function load(){
+  const d=await api('/api/state'),now=JSON.stringify(d)+Math.floor(Date.now()/6e4);
+  if(now===was)return;
+  const p=state.projects.find(p=>p.id===$('project').value);
+  if(p&&hasDraft()&&!d.state.projects.some(x=>x.id===p.id))needs=p.name;
+  was=now;state=d.state;running=d.running||{};asks=d.asks||[];render();
+}
 async function status(){if(!programs)programs=await api('/api/tools').catch(()=>null);await Promise.all(state.projects.map(async p=>{try{git.set(p.id,await api('/api/project-status?id='+encodeURIComponent(p.id)));}catch{}}));render();}
 $('task-form').onsubmit=e=>{e.preventDefault();add(true);};$('later').onclick=()=>add(false);$('prompt').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('task-form').requestSubmit();}};
-$('project').onchange=()=>{needs='';store('project',$('project').value);picks();};$('edit').onchange=picks;for(const k of ['flow-on','flow-check','flow-rounds','flow-tests'])$(k).onchange=()=>{if(k==='flow-check')picked=true;store(k,k==='flow-on'?String($(k).checked):$(k).value);picks();};$('flow-on').checked=saved('flow-on')==='true';for(const k of ['flow-rounds','flow-tests'])if([...$(k).options].some(o=>o.value===saved(k)))$(k).value=saved(k);$('model').onchange=$('effort').onchange=$('model-name').oninput=picks;$('agent').onchange=()=>{picked=false;store('agent',$('agent').value);picks();};
+$('incoming-open').onclick=openIncoming;
+$('incoming-dismiss').onclick=()=>{clearIncoming();$('prompt').focus();};
+addEventListener('pagehide',rememberDraft);
+$('project').onchange=()=>{needs='';store('project',$('project').value);picks();rememberDraft();};$('edit').onchange=()=>{picks();rememberDraft();};for(const k of ['flow-on','flow-check','flow-rounds','flow-tests'])$(k).onchange=()=>{if(k==='flow-check')picked=true;store(k,k==='flow-on'?String($(k).checked):$(k).value);picks();};$('flow-on').checked=saved('flow-on')==='true';for(const k of ['flow-rounds','flow-tests'])if([...$(k).options].some(o=>o.value===saved(k)))$(k).value=saved(k);$('model').onchange=$('effort').onchange=$('model-name').oninput=picks;$('agent').onchange=()=>{picked=false;store('agent',$('agent').value);picks();};
 $('clear').onclick=async()=>{for(const t of [...failed])if(!await act(t,'dismiss'))break;};$('more').onclick=()=>{many+=20;render();};$('d-close').onclick=()=>$('detail').close();$('detail').onclose=()=>{opened='';};$('detail').onclick=e=>{if(e.target===$('detail'))$('detail').close();};
 (async()=>{
-  let lost=false;const poll=async()=>{try{await load();if(lost){lost=false;say('');}}catch{lost=true;say('BlockDevStudio is not responding. Check that it is still running.');}setTimeout(poll,1500);};await poll();draft();const direct=()=>{const id=location.hash.slice(1);if(state.tasks.some(t=>t.id===id))open(id);};direct();addEventListener('hashchange',direct);
+  let lost=false;const poll=async()=>{try{await load();if(lost){lost=false;say('');}if(!restored){const d=readDraft('home-draft');if(d)fillDraft(d,true);restored=true;draft();}}catch{lost=true;say('BlockDevStudio is not responding. Check that it is still running.');}setTimeout(poll,1500);};await poll();const direct=()=>{const id=location.hash.slice(1);if(state.tasks.some(t=>t.id===id))open(id);};direct();addEventListener('hashchange',direct);
   // Shown again on top of the building: a request may have been filled in, or a project picked, in the meantime.
-  addEventListener('panelshow',()=>{const p=saved('project');if(!$('prompt').value&&[...$('project').options].some(o=>o.value===p)){$('project').value=p;picks();}draft();});
+  const showDraft=()=>{if(!restored)return;const p=saved('project');if(!hasDraft()&&!submitting&&[...$('project').options].some(o=>o.value===p)){$('project').value=p;picks();}draft();};
+  addEventListener('panelshow',showDraft);
+  addEventListener('pageshow',e=>{if(e.persisted)showDraft();});
   const every=(fn,ms)=>{const go=async()=>{try{await fn();}catch{}setTimeout(go,ms);};go();};
   every(async()=>{agents=await api('/api/task-agents');const e=$('edit').checked;picks();$('edit').checked=e;},60e3);every(status,30e3);every(async()=>{limits=await api('/api/limits');plans();},60e3);
 })();
