@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, `README.md` is the short introduction, and `docs/PAGES.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: January 1, 2027, after version 0.15.0._
+_Last updated: January 1, 2027, for version 0.16.0._
 
 ## What it is
 
