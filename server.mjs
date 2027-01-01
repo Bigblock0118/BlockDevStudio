@@ -1419,7 +1419,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='GET'&&route==='/api/brainstorm/agents')return json(res,200,{agents:await brainstormAgents()});
     if(req.method==='GET'&&route==='/api/brainstorm/owners')return json(res,200,await githubOwners(brainstormGithub().api));
-    const inBrainstorm=route.match(/^\/api\/brainstorm\/([\da-f-]{36})(?:\/(start|stop|edit|revise|preview|create))?$/);
+    const inBrainstorm=route.match(/^\/api\/brainstorm\/([\da-f-]{36})(?:\/(start|stop|edit|revise|write|preview|create|remove))?$/);
     if(inBrainstorm){
       const s=state.brainstorms?.find(s=>s.id===inBrainstorm[1]),action=inBrainstorm[2];
       if(!s)throw error('That brainstorm was not found.',404);
@@ -1436,7 +1436,21 @@ const server=http.createServer(async(req,res)=>{
             if(!chosen.some(a=>a.id===b.writer))throw error('Choose a brief writer from the selected agents.');
             await brainstorm.start(s,chosen.map(({reason,...a})=>a),b.writer);
           }
+          if(action==='write'){
+            const writer=(await brainstormAgents()).find(a=>a.id===b.writer);
+            if(!writer)throw error('Choose who writes the brief.');
+            if(writer.reason)throw error(writer.reason,409);
+            const {reason,...who}=writer;
+            await brainstorm.write(s,who);
+          }
           if(action==='stop')await brainstorm.stop(s);
+          if(action==='remove'){ // Only the session goes. A project it made stays.
+            if(b.confirm!==true)throw error('Confirm first.');
+            if(['running','stopping'].includes(s.status)||s.creation?.status==='running')throw error('Stop this session first.',409);
+            state.brainstorms=state.brainstorms.filter(x=>x!==s);
+            await save();
+            return json(res,200,{ok:true});
+          }
           if(action==='edit'){
             if(Object.hasOwn(b,'brief'))await brainstorm.edit(s,b.brief);
             else{

@@ -5,7 +5,7 @@ const phases = {ideas:'Round 1 · Ideas', review:'Round 2 · Review', brief:'Wri
 const runStatus = {queued:'Waiting', running:'Working', done:'Finished', failed:'Failed', stopped:'Stopped', interrupted:'Interrupted', skipped:'Skipped'};
 const sessionStatus = {running:'The agents are working.', stopping:'Stopping the session.', stopped:'Session stopped. Finished answers are saved.', interrupted:'The app closed during this session. Finished answers are saved.', done:'Brainstorm finished.', failed:'The brainstorm could not finish. Check the answers below.'};
 let token = '', session, sessions = [], chats = [], agents = [], owners = [];
-let busy = false, creating = false, loading = false, refreshing = false, version = 0, haveVault = false;
+let busy = false, creating = false, loading = false, refreshing = false, version = 0, haveVault = false, usualFolder = '', nameBefore = '';
 let previewDirty = false, briefDirty = false, sessionsDrawn = '', roundsDrawn = '', previewDrawn;
 
 function el(tag, text, cls) {
@@ -83,13 +83,19 @@ function updateWriter() {
   const selected = checked('agents');
   const writer = $('writer').value || '';
   $('writer').replaceChildren(new Option('Choose an agent', ''), ...agents.filter(agent => selected.includes(agent.id)).map(agent => new Option(agent.name, agent.id)));
-  $('writer').value = selected.includes(writer) ? writer : '';
+  $('writer').value = selected.includes(writer) ? writer : agents.find(agent => agent.cloud && selected.includes(agent.id))?.id || selected[0] || '';
   drawControls();
 }
 async function availability() {
   const previous = agents.length ? new Set(checked('agents')) : undefined;
   ({agents} = await api(root + '/agents'));
   drawAgents(previous);
+}
+// Links and pictures in an answer stay plain words: an agent wrote them.
+function written(text) {
+  const box = Markdown(text, {embed:(at, name, alt) => at.append(alt || name), link:(at, to, label) => at.append(label === to ? to : label + ' (' + to + ')')});
+  box.classList.add('answer-text');
+  return box;
 }
 function drawRounds() {
   const runs = session?.runs || [];
@@ -111,7 +117,7 @@ function drawRounds() {
       const details = el('details', undefined, 'answer');
       details.dataset.run = run.id;
       details.open = opened.has(run.id);
-      details.append(el('summary', title), el('p', run.answer, 'answer-text'));
+      details.append(el('summary', title), written(run.answer));
       if (run.error) details.append(el('p', run.error, 'bad'));
       group.append(details);
     } else {
@@ -128,6 +134,7 @@ function fillJobs(selected, choices = session?.firstJobs || []) {
   $('jobs').replaceChildren(...jobs.map(job => selection(job, job, selected?.includes(job) ?? true)));
   if (!jobs.length) $('jobs').append(el('p', 'No first jobs were suggested.', 'note'));
 }
+const slug = name => name.normalize('NFKD').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 100);
 function ownerChoices(selected = $('owner').value) {
   const options = owners.map(owner => new Option(owner.login + (owner.type === 'org' ? ' (organization)' : ' (account)'), owner.login));
   if (selected && !owners.some(owner => owner.login === selected)) options.push(new Option(selected, selected));
@@ -139,7 +146,7 @@ async function checkOwners() {
   try {
     const data = await api(root + '/owners');
     owners = data.owners;
-    ownerChoices();
+    ownerChoices($('owner').value || owners[0]?.login);
     $('owner-note').textContent = data.problem || (owners.length ? '' : 'No owners can create repositories. Check your GitHub account.');
   } catch (error) {
     $('owner-note').textContent = error.message;
@@ -160,11 +167,12 @@ function readSetup() {
 }
 function fillSetup(form = {}) {
   $('project-name').value = form.name ?? (session?.suggestedName || '').slice(0, 80);
-  $('parent-folder').value = form.parent ?? '';
+  $('parent-folder').value = form.parent ?? usualFolder;
   $('project-type').value = form.type || 'godot';
   $('github').checked = !!form.github;
   ownerChoices(form.owner || '');
-  $('repo').value = form.repo ?? '';
+  nameBefore = $('project-name').value;
+  $('repo').value = form.repo || slug(nameBefore);
   $('visibility').value = form.visibility || 'private';
   $('share').checked = !!form.share;
   fillJobs(form.jobs);
@@ -267,6 +275,10 @@ function drawControls() {
   $('start').hidden = !canStart || locked;
   $('start').textContent = draft ? 'Start' : 'Start again';
   $('start').disabled = loading || busy || !selected || !$('writer').value;
+  $('write').hidden = locked || !['failed','interrupted','stopped'].includes(session?.status) || !session.runs.some(run => run.batch === session.batch && run.status === 'done' && run.phase === (session.revision ? 'revision' : 'ideas'));
+  $('write').disabled = loading || busy || !$('writer').value;
+  $('remove').hidden = !session || pending || session.creation?.status === 'running';
+  $('remove').disabled = busy || loading;
   $('stop').hidden = !pending;
   $('stop').disabled = busy || session?.status === 'stopping';
   $('chat-note').hidden = !$('chat').value;
@@ -401,6 +413,16 @@ $('brainstorm').onsubmit = event => {
     await send('start', {agents:team, writer});
   });
 };
+$('write').onclick = () => act(() => send('write', {writer:$('writer').value}));
+$('remove').onclick = () => {
+  if (!confirm('Delete “' + session.name + '” with its answers and brief?' + (session.creation ? ' The project it made stays.' : ''))) return;
+  void act(async () => {
+    const id = session.id;
+    await api(endpoint('remove'), {confirm:true});
+    sessions = sessions.filter(item => item.id !== id);
+    await openSession('');
+  });
+};
 $('stop').onclick = () => act(() => send('stop', {}));
 $('brief').oninput = () => {
   briefDirty = $('brief').value !== (session?.brief || '');
@@ -422,7 +444,12 @@ $('brief-form').onsubmit = event => {
     take(session);
   });
 };
-$('setup-fields').oninput = invalidatePreview;
+$('setup-fields').oninput = event => {
+  // The repository follows the project's name until you give it one of its own.
+  if (event.target.id === 'project-name' && $('repo').value === slug(nameBefore)) $('repo').value = slug($('project-name').value);
+  nameBefore = $('project-name').value;
+  invalidatePreview();
+};
 $('github').onchange = () => { if ($('github').checked) void act(checkOwners); };
 $('check-github').onclick = () => act(checkOwners);
 $('browse').onclick = () => act(async () => {
@@ -479,6 +506,7 @@ void (async () => {
     const bootstrap = await (await fetch('/api/bootstrap')).json();
     token = bootstrap.token;
     haveVault = !!bootstrap.state.hub;
+    usualFolder = (bootstrap.state.projects.at(-1)?.path || '').replace(/[\\/][^\\/]*$/, '');
     const [list, settings] = await Promise.all([api(root), api('/api/settings')]);
     sessions = list.sessions;
     chats = list.chats;

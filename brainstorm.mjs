@@ -61,6 +61,8 @@ export function briefSuggestions(brief){
   return {suggestedName:(brief.match(/^\s*Suggested name:[ \t]*(.+)$/im)?.[1]||'').trim().slice(0,120),firstJobs:jobs};
 }
 
+export const canWrite=s=>['failed','stopped','interrupted'].includes(s.status)&&answers(s,s.revision?'revision':'ideas').length>0;
+
 // Slots are shared with tasks and chats. Only sessions started by a click enter this queue.
 export function createBrainstormRunner({save,reserve,run,onError=console.error}){
   const queue=new Map();
@@ -117,24 +119,28 @@ export function createBrainstormRunner({save,reserve,run,onError=console.error})
     const last=s.runs.at(-1);
     job.ready=false;
     if(s.status==='stopping')s.status='stopped';
+    else if(last.phase==='ideas'&&!answers(s,'ideas').length){ // Nothing to talk about, so no more runs are spent.
+      s.status='failed';
+      s.problem='No agent could suggest anything, so the session stopped. The reasons are below.';
+    }
     else if(last.phase==='ideas')addRuns(s,'review',s.agents);
     else if(last.phase==='review'||last.phase==='revision')addRuns(s,'brief',s.agents.filter(a=>a.id===s.writer));
     else{
       s.status=last.status==='done'?'done':'failed';
-      if(s.status==='failed')s.problem='The brief writer could not finish. The other answers are still here. You can write a brief or start again.';
+      if(s.status==='failed')s.problem='The brief writer could not finish. The other answers are still here. Choose another writer and press “Only write the brief”, or start again.';
     }
     if(!active(s.status))queue.delete(s);
     await save();
     job.ready=true;
   }
-  async function begin(s,phase){
-    s.batch=randomUUID();
+  async function begin(s,phase,agents=s.agents,batch=randomUUID()){
+    s.batch=batch;
     s.status='running';
     delete s.problem;
     delete s.preview;
     const job={controllers:new Set(),ready:false};
     queue.set(s,job);
-    addRuns(s,phase,s.agents);
+    addRuns(s,phase,agents);
     await save();
     job.ready=true;
     kick();
@@ -148,6 +154,15 @@ export function createBrainstormRunner({save,reserve,run,onError=console.error})
       s.writer=writer;
       delete s.revision;
       await begin(s,'ideas');
+    },
+    // One run: the answers are there, but the brief is not, because its writer failed or the session was stopped.
+    async write(s,writer){
+      canEdit(s);
+      if(!writer)throw fail('Choose who writes the brief.');
+      if(!canWrite(s))throw fail('There are no answers to write a brief from yet.');
+      if(!s.agents.some(a=>a.id===writer.id))s.agents=[...s.agents,writer];
+      s.writer=writer.id;
+      await begin(s,'brief',[writer],s.batch);
     },
     async stop(s){
       const job=queue.get(s);

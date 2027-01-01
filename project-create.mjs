@@ -37,6 +37,14 @@ async function branchHead(api,route,name){
   return head||null;
 }
 
+// GitHub can need a moment before a new branch shows up.
+async function settled(read,good){
+  let value=await read();
+  for(let i=0;i<5&&!good(value);i++){await new Promise(done=>setTimeout(done,settle.wait));value=await read();}
+  return value;
+}
+export const settle={wait:1000};
+
 async function bootstrap({plan,job,api,save,readme}){
   const {form,githubAccount,githubOwner}=plan,route=repoPath(plan);
   await verifyParent(plan);
@@ -65,7 +73,7 @@ async function bootstrap({plan,job,api,save,readme}){
     if(!await branchHead(api,route,initial)){
       await api(`${route}/contents/README.md`,{message:mainMessage(job.id),content:Buffer.from(readme).toString('base64')},{method:'PUT'});
     }
-    const tip=await branchHead(api,route,initial);
+    const tip=await settled(()=>branchHead(api,route,initial),Boolean);
     if(!tip)throw fail('GitHub has not made the first branch yet. Try again.');
     const commit=await api(`${route}/commits/${tip}`);
     const entry=await api(`${route}/contents/README.md?ref=${tip}`);
@@ -199,7 +207,7 @@ async function testBranch({plan,job,api,git}){
     if(!tip){
       if(await branchHead(api,route,main)!==job.mainHead)throw fail('GitHub main changed before playtest could be made.');
       await makeBranch(api,route.slice(6),{branch,main});
-      if(await branchHead(api,route,branch)!==job.mainHead)throw fail('The new GitHub playtest branch has a different first commit.');
+      if(await settled(()=>branchHead(api,route,branch),tip=>tip===job.mainHead)!==job.mainHead)throw fail('The new GitHub playtest branch has a different first commit.');
     }
   }
   const ref=`refs/heads/${branch}`,tip=await head(git,plan.path,ref);
@@ -236,7 +244,7 @@ async function publish({plan,job,api,git}){
   if(await head(git,plan.path,`refs/heads/${branch}`)!==job.starterHead)throw fail('Local playtest changed before it was sent. Restore the starter commit before trying again.');
   try{await git.at(plan.path,['push','--no-verify','--no-follow-tags','--recurse-submodules=no','origin',`${job.starterHead}:refs/heads/${branch}`],{timeout:180000,env:{GCM_INTERACTIVE:'never'}});}
   catch{throw fail('Git could not send playtest to GitHub. Check Git access to GitHub and try again. For HTTPS, use gh auth setup-git in a terminal.');}
-  if(await branchHead(api,repoPath(plan),branch)!==job.starterHead)throw fail('GitHub has not confirmed the starter commit on playtest. Try again.');
+  if(await settled(()=>branchHead(api,repoPath(plan),branch),tip=>tip===job.starterHead)!==job.starterHead)throw fail('GitHub has not confirmed the starter commit on playtest. Try again.');
 }
 
 async function registerReady({plan,job,git},register){

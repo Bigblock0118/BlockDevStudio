@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {lstat,mkdir,mkdtemp,realpath,rm,symlink} from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import {githubOwners,projectPreview} from '../project-preview.mjs';
@@ -8,8 +9,8 @@ const absent={code:'ENOENT'};
 const http=(code,message)=>Object.assign(Error(message),{code});
 
 async function workspace(t){
-  const parent=await realpath(process.cwd());
-  const root=await mkdtemp(path.join(parent,'.project-preview-'));
+  const parent=await realpath(os.tmpdir());
+  const root=await mkdtemp(path.join(parent,'project-preview-'));
   assert.equal(path.dirname(await realpath(root)),parent);
   t.after(()=>rm(root,{recursive:true,force:true}));
   return root;

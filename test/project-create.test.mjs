@@ -1,17 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
 import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {lstat,mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
-import {createProject} from '../project-create.mjs';
+import {createProject,settle} from '../project-create.mjs';
 
+settle.wait=1;
 const exec=promisify(execFile),missing=()=>Object.assign(Error('Not found.'),{code:404});
 const failure=()=>Object.assign(Error('Simulated failure.'),{status:409});
 
 async function fixture(t,{github=true,defaultBranch='main'}={}){
-  const workspace=await realpath(process.cwd());
-  const home=await mkdtemp(path.join(workspace,'.project-create-test-'));
+  const home=await mkdtemp(path.join(await realpath(os.tmpdir()),'project-create-'));
   t.after(()=>rm(home,{recursive:true,force:true}));
   const local=path.join(home,'Garden'),seed=path.join(home,'seed'),info=await lstat(home,{bigint:true});
   const plan={path:local,parentIdentity:{dev:String(info.dev),ino:String(info.ino)},problems:[],
