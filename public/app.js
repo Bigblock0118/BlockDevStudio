@@ -62,17 +62,35 @@ function testVersion(card,p,game){
   tools.append(button('Sync project commits',()=>act('sync')),button('Move all to project',()=>act('promote','Add all '+v.entries.length+' test changes to '+p.name+' on '+v.branch+' locally? Nothing will be pushed.')));
   card.append(tools);
 }
-function render(){
-  $('later').textContent=auto()?'Post it':'Save for later';$('later').title=auto()?'An agent starts it as soon as it is free':'';$('saved').querySelector('h2').textContent=auto()?'Posted':'Saved for later';
-  const live=t=>OPEN.includes(t.status)||t.status==='waiting'&&t.ask?.helper||Flow.moving(t)&&t.status==='review'||t.status==='queued'&&t.go,needs=state.tasks.filter(t=>stepOf(t)||t.status==='waiting'&&!t.ask?.helper||t.status==='review'&&!Flow.moving(t)||t.status==='completed'&&Posts.open(t)||t.status==='failed'&&!t.dismissed),busy=state.tasks.filter(t=>live(t)&&!stepOf(t)),saved=state.tasks.filter(t=>t.status==='queued'&&!t.go),inFlow=new Set(state.tasks.filter(t=>t.flow).map(t=>t.id)),done=state.tasks.filter(t=>!(t.checkOf&&t.status==='completed'&&inFlow.has(t.checkOf))&&!(t.status==='completed'&&Posts.open(t))&&['completed','cancelled','interrupted'].includes(t.status)||t.status==='failed'&&t.dismissed);
-  const chats=(state.chats||[]).filter(c=>['running','queued'].includes(c.status));
+function work(){
+  const project=$('work-project').value, inProject=id=>!project||id===project;
+  const tasks=state.tasks.filter(t=>inProject(t.projectId)),inFlow=new Set(state.tasks.filter(t=>t.flow).map(t=>t.id));
+  const live=t=>OPEN.includes(t.status)||t.status==='waiting'&&t.ask?.helper||Flow.moving(t)&&t.status==='review'||t.status==='queued'&&t.go;
+  const needsAll=state.tasks.filter(t=>stepOf(t)||t.status==='waiting'&&!t.ask?.helper||t.status==='review'&&!Flow.moving(t)||t.status==='completed'&&Posts.open(t)||t.status==='failed'&&!t.dismissed);
+  const needs=needsAll.filter(t=>inProject(t.projectId)),busy=tasks.filter(t=>live(t)&&!stepOf(t)),saved=tasks.filter(t=>t.status==='queued'&&!t.go);
+  const done=tasks.filter(t=>!(t.checkOf&&t.status==='completed'&&inFlow.has(t.checkOf))&&!(t.status==='completed'&&Posts.open(t))&&['completed','cancelled','interrupted'].includes(t.status)||t.status==='failed'&&t.dismissed);
+  const chats=(state.chats||[]).filter(c=>inProject(c.place?.project)&&['running','queued'].includes(c.status));
   const fill=(id,list)=>{const box=$(id).querySelector('.cards'),at=document.activeElement?.closest('.cards')===box?[...box.querySelectorAll('button,a')].indexOf(document.activeElement):-1;$(id).hidden=!list.length;box.replaceChildren(...list);if(at>=0)box.querySelectorAll('button,a')[at]?.focus();};
   fill('needs',needs.map(t=>stepOf(t)?card(t,button('Look and answer',()=>open(t.id),'go'),button('Stop',()=>act(t,'cancel'))):t.status==='review'?card(t,button('Look at changes',()=>open(t.id),'go')):t.status==='completed'?card(t,button('Look at the post',()=>open(t.id),'go')):t.status==='waiting'?card(t,link('Answer','/live#'+t.id,'btn go')):card(t,...(runs[t.provider]?[button('Try again',()=>act(t,'retry',{confirm:true}),'go')]:[]),button('Dismiss',()=>act(t,'dismiss')))));
   failed=needs.filter(t=>t.status==='failed');$('clear').hidden=failed.length<3;
+  $('clear').textContent=project?'Dismiss failed in this project':'Dismiss all failed';
   fill('now',[...busy.sort((a,b)=>!!running[b.id]-!!running[a.id]).map(t=>t.status==='review'?card(t,button('Stop handing on',()=>act(t,'changes/flow',{on:false}))):card(t,button(t.go&&t.status==='queued'?'Not now':'Stop',()=>act(t,'cancel')))),...chats.map(c=>{const x=el('article','task');x.append(face(c.provider),link(c.title,['secretary','janitor'].includes(c.role)?'/live#'+c.role:c.role==='designer'?'/settings#look':c.role==='supervisor'?'/team':'/chats#'+c.id,'name'),el('small','',c.status==='running'?'Answering your chat':'Your chat waits for its turn'));return x;})]);
   fill('saved',saved.map(t=>card(t,button('Start',()=>act(t,'run',{confirm:true}),'go'),...(auto()&&!t.hold?[button('Hold',()=>act(t,'cancel'))]:[]),button('Delete',()=>remove(t)))));
-  fill('done',done.slice(0,many).map(t=>card(t,button('Open',()=>open(t.id)))));$('done').hidden=false;$('more').hidden=done.length<=many;if(!done.length)$('done').querySelector('.cards').append(el('p','empty','Finished work shows up here, with each agent’s answer.'));
-  document.title=(needs.length?'('+needs.length+') ':'')+'BlockDevStudio';
+  fill('done',done.slice(0,many).map(t=>card(t,button('Open',()=>open(t.id)))));$('done').hidden=false;$('more').hidden=done.length<=many;if(!done.length)$('done').querySelector('.cards').append(el('p','empty',project?'No finished tasks for this project.':'Finished work shows up here, with each agent’s answer.'));
+  $('now').querySelector('h2').textContent='Working now ('+(busy.length+chats.length)+')';
+  $('needs').querySelector('h2').textContent='Needs you ('+needs.length+')';
+  $('saved').querySelector('h2').textContent=(auto()?'Posted':'Saved for later')+' ('+saved.length+')';
+  $('done').querySelector('h2').textContent='Finished ('+done.length+')';
+  const all=$('all-attention'),count=needsAll.length;
+  all.hidden=!project;all.textContent=(count===1?'1 task needs you':count+' tasks need you')+' across all projects';
+  document.title=(count?'('+count+') ':'')+'BlockDevStudio';
+}
+let filterOptions='';
+function render(){
+  $('later').textContent=auto()?'Post it':'Save for later';$('later').title=auto()?'An agent starts it as soon as it is free':'';
+  const options=[['','All projects'],...state.projects.map(p=>[p.id,p.name])],key=JSON.stringify(options);
+  if(key!==filterOptions){filterOptions=key;keep($('work-project'),options,saved('home-project-filter'));}
+  work();
   $('projects').querySelector('.cards').replaceChildren(...state.projects.map(p=>{const c=el('article','project'),g=git.get(p.id),d=el('div');d.append(...(programs?.projects[p.id]?.includes('godot')?[link('Run and test','/godot#'+p.id,'')]:[]),link('Test builds','/builds#'+p.id,''),link('See its rooms','/live',''),...opens(p));c.append(el('b','',p.name),el('small','',!g?'Checking its files':!g.available?'Not in Git yet, so agents cannot work here':'On '+g.branch+(g.dirty?', '+g.changed+(g.changed===1?' unsaved change':' unsaved changes'):', nothing unsaved')),d);testVersion(c,p,programs?.projects[p.id]?.includes('godot'));return c;}));
   if(!state.projects.length)$('projects').querySelector('.cards').append(el('p','empty','Add your first project so agents have something to work on.'));
   picks();detail();
@@ -156,7 +174,9 @@ function picks(){
   else if(who)n.textContent=names[who]+' reads the project'+(p?.notes?' and its shared notes':'')+(edits?', works in a separate copy, and cannot push or merge.'+(git.get(p?.id)?.dirty?' Your unsaved changes are not in that copy.':''):' and reports back. It cannot change files.')+(agentNow(who)?.free?' It uses a model on this PC, so it costs nothing.'+(agentNow(who).web?' It can look things up on the web, and that part leaves this PC.':' Nothing leaves this PC.'):' Start sends what it reads to '+maker[who]+' and uses your plan.')+((who==='gemini'||agentNow(who)?.free)&&!edits&&git.get(p?.id)?.dirty?' It reads your last saved version, without your unsaved changes.':'');
   const f=flowNow();if(f&&!blocked)n.append(' The check sends the change to '+maker[f.check]+' and uses that plan too, once for each version.'+(f.tests==='auto'?' Its tests run the changed code on this PC before you have looked at it, except when it changes files that can run things.':''));
   if(forCard&&p?.id===forCard.project)n.append(' This is for a card on your board, which moves along when the agent starts.');
-  for(const b of $('buttons').children)b.disabled=blocked||!agents||submitting;
+  const cannotStart=startStatus(who,p,direct,edits);
+  $('later').disabled=blocked||!agents||submitting;
+  $('start').disabled=$('later').disabled||cannotStart;
 }
 // Who checks a change by itself, and what happens after. Another agent than the author comes first.
 function handing(who,p,edits){
@@ -169,7 +189,7 @@ const flowNow=()=>$('flow').hidden||!$('flow-on').checked?null:{check:$('flow-ch
 $('prompt').addEventListener('input',()=>{if(forCard&&!$('prompt').value.trim()){forCard=null;picks();}rememberDraft();}); // Cleared words mean a different task.
 const added=Attach.create($('files'),{area:$('prompt'),fail:say,changed:rememberDraft});
 async function add(start){
-  if(submitting||needs)return;
+  if(submitting||$(start?'start':'later').disabled)return;
   if(added.busy){say('A file is still being added. Try again in a moment.');return;}
   const text=$('prompt').value.trim();if(!text){$('prompt').focus();return;}const [provider,model]=$('agent').value.split('|'),line=text.split('\n')[0].trim(),title=line.length>90?line.slice(0,88).replace(/\s+\S*$/,'')+'…':line;say('');
   submitting=true;
@@ -205,11 +225,36 @@ function detail(){
   if(state.hub&&t.status==='completed'&&t.answer){if(t.kept)tools.push(el('span','note','Kept in the studio vault: '+t.kept));else{if(p?.notes)tools.push(button('Keep in '+p.name+' notes',()=>act(t,'keep')));tools.push(button('Keep for every project',()=>act(t,'keep',{everyone:true})));}}
   if(!OPEN.includes(t.status)&&!openWork(t))tools.push(button('Delete',()=>remove(t),'quiet'));$('d-do').replaceChildren(...tools);
 }
+const back=t=>new Date(t).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'});
+const reset=w=>w.resetsAt&&w.resetsAt<=Date.now();
+const left=w=>Math.max(0,Math.round(100-w.used))+'% left';
+function startStatus(who,p,direct,edits){
+  const n=$('agent-status'),a=agentNow(who),info=limits?.[who],windows=info?.windows||[];
+  n.replaceChildren();n.hidden=!a;
+  if(!a)return false;
+  if(p&&git.get(p.id)?.available===false&&(who!=='ollama'||edits&&!direct)){
+    n.append('Starting this task requires a Git repository. ',link('Project settings','/settings#projects',''));
+    return true;
+  }
+  if(a.free||who==='ollama'){
+    n.textContent='Local model · No subscription usage';
+    return false;
+  }
+  const current=windows.filter(w=>!reset(w)),known=current.filter(w=>w.used!=null);
+  const held=info?.held&&current.some(w=>w.used>=info.stopAt||w.state==='rejected');
+  const exhausted=info?.out&&current.some(w=>w.used>=100||w.state==='rejected');
+  const grokUnknown=who==='grok'&&limits&&!windows.length;
+  const reason=info?.off?'Agent switched off.':info?.paid?'Grok needs a subscription sign-in.':held?'Paused at your '+info.stopAt+'% stop point.':exhausted?'Reported usage limit reached.':grokUnknown?'Grok needs a usage reading to start.':'';
+  const reading=known.map(w=>w.label+' · '+left(w)+(w.resetsAt?' · resets '+back(w.resetsAt):'')).join(' / ');
+  const reported=known.length&&(info.checkedAt?'Last reported '+ago(info.checkedAt)+'.':who==='claude'?'From the last Claude task.':'');
+  n.append([reason,reading||'Usage unavailable.',reported,info?.stopAt&&!held&&!known.length?'Stop point needs a usage reading.':''].filter(Boolean).join(' ')+' ',link('Agent settings','/settings#agents',''));
+  return !!(info?.off||info?.paid||held||grokUnknown||who==='grok'&&exhausted);
+}
 function plans(){
-  const back=t=>new Date(t).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'});
   $('usage').querySelector('.cards').replaceChildren(...['claude','codex',...(limits?.grok?['grok']:[])].map(id=>{const i=limits?.[id]||{windows:[]},c=el('div','plan'+(i.out?' out':''));c.append(el('b','',names[id]+(i.off?' is switched off':i.out?' is out of usage':i.held?' is paused at your '+i.stopAt+'% stop point':'')));
-    for(const w of i.windows||[]){const past=w.resetsAt&&w.resetsAt<Date.now(),known=w.used!=null&&!past,l=el('div','limit'),k=el('div','track'),b=el('i');b.style.width=(known?Math.max(0,100-w.used):0)+'%';b.style.background=w.used>=90?'var(--red)':w.used>=70?'var(--accent)':'var(--green)';k.append(b);l.append(el('span','',w.label+(w.resetsAt&&!past?', resets '+back(w.resetsAt):'')),el('strong','',past?'Reset':known?Math.max(0,Math.round(100-w.used))+'% left':'Within the limit'));if(known)l.append(k);c.append(l);}
-    if(i.message)c.append(el('p','note',i.message));return c;}));
+    for(const w of i.windows||[]){const past=reset(w),known=w.used!=null&&!past,l=el('div','limit'),k=el('div','track'),b=el('i');b.style.width=(known?Math.max(0,100-w.used):0)+'%';b.style.background=w.used>=90?'var(--red)':w.used>=70?'var(--accent)':'var(--green)';k.append(b);l.append(el('span','',w.label+(w.resetsAt&&!past?', resets '+back(w.resetsAt):'')),el('strong','',past?'Awaiting new reading':known?left(w):'Usage unavailable'));if(known)l.append(k);c.append(l);}
+    if(i.windows?.length&&i.checkedAt)c.append(el('p','note','Last checked '+ago(i.checkedAt)));
+    if(i.message||!i.windows?.length)c.append(el('p','note',i.message||'Usage unavailable.'));return c;}));
 }
 async function load(){
   const d=await api('/api/state'),now=JSON.stringify(d)+Math.floor(Date.now()/6e4);
@@ -220,6 +265,8 @@ async function load(){
 }
 async function status(){if(!programs)programs=await api('/api/tools').catch(()=>null);await Promise.all(state.projects.map(async p=>{try{git.set(p.id,await api('/api/project-status?id='+encodeURIComponent(p.id)));}catch{}}));render();}
 $('task-form').onsubmit=e=>{e.preventDefault();add(true);};$('later').onclick=()=>add(false);$('prompt').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('task-form').requestSubmit();}};
+$('work-project').onchange=()=>{many=6;store('home-project-filter',$('work-project').value);work();};
+$('all-attention').onclick=()=>{$('work-project').value='';$('work-project').onchange();$('work-project').focus();};
 $('incoming-open').onclick=openIncoming;
 $('incoming-dismiss').onclick=()=>{clearIncoming();$('prompt').focus();};
 addEventListener('pagehide',rememberDraft);
@@ -232,7 +279,7 @@ $('clear').onclick=async()=>{for(const t of [...failed])if(!await act(t,'dismiss
   addEventListener('panelshow',showDraft);
   addEventListener('pageshow',e=>{if(e.persisted)showDraft();});
   const every=(fn,ms)=>{const go=async()=>{try{await fn();}catch{}setTimeout(go,ms);};go();};
-  every(async()=>{agents=await api('/api/task-agents');const e=$('edit').checked;picks();$('edit').checked=e;},60e3);every(status,30e3);every(async()=>{limits=await api('/api/limits');plans();},60e3);
+  every(async()=>{agents=await api('/api/task-agents');const e=$('edit').checked;picks();$('edit').checked=e;},60e3);every(status,30e3);every(async()=>{limits=await api('/api/limits').catch(()=>null);plans();picks();},60e3);
 })();
 // Says when a newer version is ready. Nothing is downloaded until you ask for it in Settings.
 api('/api/update').then(d=>{if(d.found?.newer){$('newer').replaceChildren('Version '+d.found.version+' of BlockDevStudio is ready. ',link('See what is new and update','/settings#about',''));$('newer').hidden=false;}},()=>{});

@@ -13,15 +13,19 @@ class Element extends EventTarget {
   value='';
   append(...children){this.children.push(...children);}
   replaceChildren(...children){this.children=children;}
-  querySelector(){return this.part??=new Element();}
+  parts=new Map();
+  querySelector(selector){
+    if(!this.parts.has(selector))this.parts.set(selector,new Element());
+    return this.parts.get(selector);
+  }
   setAttribute(){}
   focus(){}
   scrollIntoView(){}
   setSelectionRange(){}
 }
 
-async function home(session=new Map()){
-  const elements=new Map(),selects=new Set(['project','agent','effort','flow-check','flow-rounds','flow-tests']);
+async function home(session=new Map(),{local=new Map(),work=[],limits={}}={}){
+  const elements=new Map(),selects=new Set(['project','work-project','agent','effort','flow-check','flow-rounds','flow-tests']);
   const node=id=>{
     if(!elements.has(id)){
       const e=new Element();
@@ -39,17 +43,18 @@ async function home(session=new Map()){
   const page=vm.createContext({
     document:{getElementById:node,createElement:()=>new Element()},
     Option:function(text,value){this.text=text;this.value=value;},
-    localStorage:{getItem:()=>null},
+    localStorage:{getItem:k=>local.get(k),setItem:(k,v)=>local.set(k,v)},
     sessionStorage:{getItem:k=>session.get(k),setItem:(k,v)=>session.set(k,v),removeItem:k=>session.delete(k)},
     location:{hash:''},addEventListener:events.addEventListener.bind(events),setTimeout:()=>{},
+    Office:{portrait(){}},Flow:{moving:()=>false},Posts:{open:()=>false},
     confirm:()=>replace,
     fetch:async(url,request)=>{
       const routes={
         '/api/bootstrap':{token:'test'},
-        '/api/state':{state:{projects,tasks:[]}},
+        '/api/state':{state:{projects,tasks:work}},
         '/api/task-agents':[{provider:'codex',name:'Codex',edit:true}],
         '/api/tools':{tools:[],projects:{}},
-        '/api/limits':{},'/api/update':{}
+        '/api/limits':limits,'/api/update':{}
       };
       if(url==='/api/files')await new Promise(resolve=>{upload=resolve;});
       if(url==='/api/tasks')tasks.push(JSON.parse(request.body));
@@ -123,4 +128,49 @@ test('a restored draft waits for a project choice if its original project was re
   await page.node('later').onclick();
   assert.equal(page.tasks.length,0);
   assert.equal(page.node('prompt').value,'Review this log');
+});
+
+test('the task filter persists independently of a draft and counts attention across the studio',async()=>{
+  const work=[
+    {id:'a',projectId:'first',status:'queued',title:'Saved first'},
+    {id:'b',projectId:'second',status:'failed',title:'Review second'},
+    {id:'c',projectId:null,status:'failed',title:'Review without a project'}
+  ];
+  const local=new Map(),page=await home(new Map(),{local,work});
+  page.fill('Keep working in the first project');
+  page.node('work-project').value='second';
+  page.node('work-project').onchange();
+  assert.equal(page.node('saved').hidden,true);
+  assert.equal(page.node('needs').querySelector('.cards').children.length,1);
+  assert.match(page.node('all-attention').textContent,/^2 tasks/);
+  assert.equal(page.node('project').value,'first');
+
+  const reopened=await home(page.session,{local,work});
+  assert.equal(reopened.node('work-project').value,'second');
+  assert.equal(reopened.node('prompt').value,'Keep working in the first project');
+  reopened.node('all-attention').onclick();
+  assert.equal(reopened.node('work-project').value,'');
+  assert.equal(reopened.node('needs').querySelector('.cards').children.length,2);
+  assert.equal(reopened.node('all-attention').hidden,true);
+});
+
+test('a reported stop point blocks Start but allows saving the draft',async()=>{
+  const window={label:'5 hours',used:85,resetsAt:Date.now()+60_000};
+  const limits={codex:{windows:[window],held:true,stopAt:80,checkedAt:new Date().toISOString()}};
+  const page=await home(new Map(),{limits});
+  assert.match(page.node('agent-status').children[0],/Paused at your 80% stop point.*15% left/);
+  assert.equal(page.node('start').disabled,true);
+  assert.equal(page.node('later').disabled,false);
+  page.fill('Keep this until usage resets');
+  page.node('task-form').onsubmit({preventDefault(){}});
+  assert.equal(page.tasks.length,0);
+  await page.node('later').onclick();
+  assert.equal(page.tasks.length,1);
+});
+
+test('an expired usage reading shows unknown usage and releases the stop point',async()=>{
+  const limits={codex:{windows:[{label:'5 hours',used:85,resetsAt:Date.now()-1000}],held:true,stopAt:80}};
+  const page=await home(new Map(),{limits});
+  assert.match(page.node('agent-status').children[0],/Usage unavailable.*Stop point needs a usage reading/);
+  assert.equal(page.node('start').disabled,false);
 });
