@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import {READ_RULES,runClaudeReview} from './claude.mjs';
 import {runLive} from './acp.mjs';
 import {look as lookAround,machineModels,myAddresses,newMachine,modelPlace,splitModel} from './machines.mjs';
-import {canUseTools,DIRECT_RULES,dropTalk,keeper,keepTalk,LOCAL_RULES,putBack,readTalk,runLocal} from './local.mjs';
+import {canUseTools,DIRECT_RULES,dropTalk,keeper,keepTalk,LOCAL_RULES,putBack,readTalk,roomOf,runLocal} from './local.mjs';
 import {codexAbilityArgs,runCodex} from './codex.mjs';
 import {ownHooks,projectHooks,savedYes} from './saved.mjs';
 import {killTree} from './processes.mjs';
@@ -150,7 +150,7 @@ const search=createSearch({skip:path.resolve(dataDir)});
 // ---- The person's settings for each agent.
 const control=id=>state.settings?.agents?.[id]||{};
 // Ollama on other computers. A model there gets every file on this PC only when that is switched on for its computer too.
-const machines=()=>state.machines||[],everyFile=model=>{const {id}=splitModel(model||'');return control('ollama').reach==='pc'&&(!id||machines().find(m=>m.id===id)?.reach==='pc');};
+const machines=()=>state.machines||[],wideModel=(agent,model)=>{const {id}=splitModel(agent==='ollama'&&model||''),m=id&&machines().find(m=>m.id===id);return !!m&&m.work!=='short';},everyFile=model=>{const {id}=splitModel(model||'');return control('ollama').reach==='pc'&&(!id||machines().find(m=>m.id===id)?.reach==='pc');};
 let around=null;const seeMachines=()=>{if(!around||Date.now()-around.at>4000)around={at:Date.now(),result:lookAround(machines())};return around.result;};
 const allowed=(id,what,projectId)=>may(state.settings?.agents,id,what,projectId);
 const WHAT={task:'do tasks',edit:'change files',check:'check another agent’s change',chat:'chat',secretary:'be the secretary',supervisor:'be the supervisor',janitor:'be the janitor',designer:'design for the building'};
@@ -495,6 +495,7 @@ async function addIfApproved(task){
 // Ties the coming check to this change, so that only its answer can approve it.
 function awaitCheck(task,check){
   if(task.phone||task.pull||state.projects.find(p=>p.id===task.projectId)?.autoAdd!==true)return;
+  if(check.provider==='ollama'){task.work.autoReason='A local model checks this one, so you add it yourself.';return;}
   task.work.autoReview=check.id;task.work.autoReason='Waiting for a completed check of this version.';
 }
 function dropApproval(task,why){if(!task.work?.autoReview)return;delete task.work.autoReview;if(why)task.work.autoReason=why;else delete task.work.autoReason;}
@@ -929,7 +930,7 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
     else if(resume){talk=await readTalk(talksDir,task.session);talk.push({role:'user',content:reply,...pics});}
     else talk=[{role:'system',content:tools?word('local')+'\n\n'+(edit?EDIT:direct?word('direct'):READ)+'\n\n'+words+ASK:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:extra+notes+task.prompt,...pics}];
     const keep=direct?keeper(path.join(undoDir,task.id),task.changed||=[]):null;
-    await runLocal({model:at.model,messages:talk,cwd:tools?root:null,edit:edit||direct,able:able||{},own,skills:tools&&able?.addons&&able.addons!=='never'?await findSkills():[],all:pc&&!edit,closed:pc&&!edit?[dataDir]:[],...(keep?{before:async f=>{await keep.before(f);await save();},after:keep.after}:{}),approve:step=>askStep(task,step,controller.signal),signal:controller.signal,godot:godotProgram,pause:()=>chat||at.machine?null:dispatch.pause(task,controller.signal,{free:()=>unload(at.model)}),
+    await runLocal({model:at.model,room:await roomOf(at.model,at),...(wideModel('ollama',task.model)?{max:200}:{}),messages:talk,cwd:tools?root:null,edit:edit||direct,able:able||{},own,skills:tools&&able?.addons&&able.addons!=='never'?await findSkills():[],all:pc&&!edit,closed:pc&&!edit?[dataDir]:[],...(keep?{before:async f=>{await keep.before(f);await save();},after:keep.after}:{}),approve:step=>askStep(task,step,controller.signal),signal:controller.signal,godot:godotProgram,pause:()=>chat||at.machine?null:dispatch.pause(task,controller.signal,{free:()=>unload(at.model)}),
       progress:m=>append(task,m),answer:m=>{task.answer=m.slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),crew:(id,change)=>setCrew(task,id,change),usage:u=>addUsage(task,u)},{url:at.url,fetch:at.fetch});
     if(tools&&!chat&&!controller.signal.aborted){const id=isSession(task.session)?task.session:randomUUID();await keepTalk(talksDir,id,talk);task.session=id;}
   }
@@ -1078,7 +1079,7 @@ async function advance(task,event){
 }
 async function startCheck(task){
   const f=task.flow,line=state.tasks.find(t=>t.id===f.checkId&&t.status==='queued'&&t.go);if(line)return save(); // It is still in line and reads the newest version when it starts.
-  delete f.checkId;const t=await newCheck(task,f.check);if(!goesOn(task)||f.state!=='check')return;
+  delete f.checkId;const t=await newCheck(task,f.check,f.checkModel);if(!goesOn(task)||f.state!=='check')return;
   f.checkId=t.id;awaitCheck(task,t);state.tasks.unshift(t);starting.add(t.id);try{await startOrLine(t);}catch(e){state.tasks=state.tasks.filter(x=>x!==t);if(task.work.autoReview===t.id)dropApproval(task,e.message);throw e;}finally{starting.delete(t.id);}
 }
 async function sendBack(task,event){
@@ -1111,9 +1112,10 @@ function runTrial(task,kind,executable){
     await save().catch(()=>{});
   });
 }
-async function newCheck(task,provider){
+async function newCheck(task,provider,model){
+  if(provider==='ollama'){model=textField(model,200);if(!await isHere(provider,model))throw error(notHere(provider,model),409);}
   const no=barred(provider,'check',task.projectId),hold=no?null:await heldBack(provider);if(no||hold.why&&!hold.pause)throw error(no||hold.why,409);
-  return {...(task.phone?{phone:true}:{}),id:randomUUID(),title:('Check: '+task.title).slice(0,120),prompt:await checkPrompt(task),projectId:task.projectId,provider,model:null,status:'queued',createdAt:now(),log:'',answer:'',checkOf:task.id,checked:task.work.head};
+  return {...(task.phone?{phone:true}:{}),id:randomUUID(),title:('Check: '+task.title).slice(0,120),prompt:await checkPrompt(task),projectId:task.projectId,provider,model:provider==='ollama'?model:null,status:'queued',createdAt:now(),log:'',answer:'',checkOf:task.id,checked:task.work.head};
 }
 // Fills free places: chats first, then your answers, then tasks in line. Each keeps its turn.
 let filling=false,again=false;
@@ -1156,7 +1158,7 @@ async function mustBeHere(team,p){
   const old=team.positions.find(x=>x.id===p.id),agent=p.agent??old?.agent,model=String(p.model??(agent===old?.agent?old?.model:'')??'');if(!PERMISSIONS.task.includes(agent)||old?.agent===agent&&(agent!=='ollama'||old.model===model)||agent==='ollama'&&!model)return;
   if(!await isHere(agent,model))throw error(notHere(agent,model)+' Add it under Settings, Agents, first.',409);
 }
-const dispatch=createDispatch({halted:()=>!!state.halt,resting:id=>rest.left(id)?rest.text(id):'',missing:async(agent,model)=>await isHere(agent,model)?'':notHere(agent,model),getState:()=>state,save,running,full,startTask,holdBack,barred,getLimits,append,tellTask,tell,nameFor,sendOn,reach:()=>control('ollama').reach,
+const dispatch=createDispatch({halted:()=>!!state.halt,resting:id=>rest.left(id)?rest.text(id):'',missing:async(agent,model)=>await isHere(agent,model)?'':notHere(agent,model),getState:()=>state,save,running,full,startTask,holdBack,barred,getLimits,append,tellTask,tell,nameFor,sendOn,wide:wideModel,reach:model=>everyFile(model)?'pc':'project',
   facts:async()=>{const l=dispatch.team().local,p=['away','either'].includes(l.when)||(state.plans||[]).some(p=>!p.closed&&p.jobs.some(j=>j.when==='away'&&j.state==='waiting'))?presence.read():{known:false};return {away:p.known?!p.active:null,gpu:l.games?await gpu.read():null};},
   // Only cards you made yourself: what others write on a shared board starts nothing here.
   boardCards:async()=>{const me=state.me?.id;if(!me)return [];const all=await Promise.all(state.projects.map(async p=>(await readBoard(boardOf(p),me,boardCopy(p))).cards.filter(c=>c.column==='later'&&!c.gone&&!c.stuck&&(c.log||[]).length>0&&c.log.every(g=>g.by===me)&&!state.tasks.some(t=>t.card===c.id)).map(c=>({...c,projectId:p.id})).slice(0,25)));return all.flat();},
@@ -1167,6 +1169,8 @@ function supervisorChat(boss,title){
   if(!chat){chat={id:randomUUID(),role:'supervisor',title,provider:boss.agent,model:boss.agent==='ollama'?boss.model:null,place:null,session:null,status:'idle',error:'',createdAt:now(),messages:[]};(state.chats||=[]).unshift(chat);}
   chat.ran=boss.agent==='ollama'?{}:{model:boss.model,effort:boss.effort};return chat;
 }
+// Why an agent cannot lead now. A local model in the list is there, and when you choose it yourself the rules for your PC do not hold it back.
+const leadWait=(agent,seen)=>agent==='ollama'?'':dispatch.wait({agent,what:'supervisor'},seen);
 // The person gives the supervisor's seat to another agent. The conversation goes with it, and a message that got no answer is asked again.
 async function giveLead(b){
   const agent=oneOf(b.agent,PERMISSIONS.supervisor),model=agent==='ollama'?textField(b.model,200):'',no=barred(agent,'supervisor');if(no)throw error(no,403);
@@ -1177,18 +1181,18 @@ async function giveLead(b){
   chat.provider=agent;chat.model=model||null;chat.ran=agent==='ollama'?{}:{model:seat.model,effort:seat.effort};chat.session=null;delete chat.usage;delete chat.usageBefore;
   state.chats=[chat,...state.chats.filter(c=>c!==chat)];say(chat,'note',(model||nameFor(agent))+' is the supervisor from here on. It knows the conversation so far.');
   if(chat.status!=='failed')return;
-  chat.error='';if(state.halt||!isLocal(agent)&&await dispatch.wait({agent,what:'supervisor'},dispatch.seen())){chat.status='idle';say(chat,'note','The last message was not answered yet.');return;}
+  chat.error='';if(state.halt||await leadWait(agent,dispatch.seen())){chat.status='idle';say(chat,'note','The last message was not answered yet.');return;}
   await sendChat(chat);
 }
 async function chartFacts(){
   const team=dispatch.team(),seen=await dispatch.look(),why={};for(const p of team.positions)why[p.id]=await dispatch.waitAt(p,{},seen);
-  return teamFacts({team,projects:state.projects,plans:state.plans||[],tasks:state.tasks,routines:state.routines||[],here:await agentList(true),why,cards:team.cards?await dispatch.cards().catch(()=>[]):[],offered:await choices()});
+  return teamFacts({team,projects:state.projects,plans:state.plans||[],tasks:state.tasks,routines:state.routines||[],here:await agentList(true),why,cards:team.cards?await dispatch.cards().catch(()=>[]):[],offered:await choices(),wide:wideModel});
 }
 async function superviseStep(card,by){
   let said='';
   if(card.do==='plan'){dispatch.addPlan(card,by);said='Added. Each job starts when its turn comes.';}
   else if(card.do==='move_job'){dispatch.moveJob(card.plan,card.job,card);said='Changed.';}
-  else if(card.do==='retry_job'){dispatch.retryJob(card.plan,card.job);said='It starts again.';}
+  else if(card.do==='retry_job'){dispatch.retryJob(card.plan,card.job,by);said='It starts again.';}
   else if(card.do==='drop_job'){dispatch.dropJob(card.plan,card.job);said='Left out.';}
   else if(card.do==='start_task'){const t=state.tasks.find(t=>t.id===card.task);if(t?.status!=='queued')throw error('That task has changed since, so nothing was done.',409);if(by==='auto'){if(t.hold)throw error('You put this task on hold.',409);said='It starts when its agent is free.';}else said=await startOrLine(t)?'Started.':lineText(t,'It starts when an agent is done.');}
   else if(card.do==='set_position'){await mustBeHere(dispatch.team(),{id:card.position,...card.change});state.team=setPosition(dispatch.team(),{id:card.position,...card.change},{projects:state.projects.map(p=>p.id),agents:PERMISSIONS.task});said='The chart is changed.';}
@@ -1207,10 +1211,10 @@ async function teamView(){
   // What each position does now, with its subagents, and how its agent did in the last 30 days.
   const busy={},own=trackRecord(state.tasks,state.projects),results={};for(const [id,r] of running){const t=state.tasks.find(t=>t.id===id),p=t&&seatOf(team,t);if(p)(busy[p.id]||=[]).push({id,title:t.title,crew:[...r.crew.values()].map(c=>({name:c.name,state:c.state}))});}
   for(const p of team.positions)results[p.id]=own.filter(r=>r.agent===p.agent&&(p.agent!=='ollama'||r.model===p.model)).map(({key,agent,...r})=>r);
-  const lead=await dispatch.acting(),leads=await Promise.all((await agentList(false)).filter(a=>allowed(a.provider,'supervisor')).map(async a=>({agent:a.provider,model:a.model||'',name:a.name.replace(/ \(reads only\)$/,''),why:isLocal(a.provider)?'':await dispatch.wait({agent:a.provider,what:'supervisor'},seen)})));
+  const lead=await dispatch.acting(),leads=await Promise.all((await agentList(false)).filter(a=>allowed(a.provider,'supervisor')).map(async a=>({agent:a.provider,model:a.model||'',name:a.name.replace(/ \(reads only\)$/,''),why:await leadWait(a.provider,seen)})));
   // Who takes over for whom right now.
   const cover={};for(const p of team.positions){const why=await dispatch.gone(p,{},seen);if(!why)continue;const by=p.id===team.supervisor?lead.standIn&&lead.position:await dispatch.coverFor(p,{projectId:'',edit:['build','small'].includes(p.jobs[0])},seen);if(by)cover[p.id]=by.id;}
-  const usual=Object.fromEntries(team.positions.map(p=>[p.id,traits(p.agent,p.model)]));
+  const usual=Object.fromEntries(team.positions.map(p=>[p.id,traits(p.agent,p.model,wideModel(p.agent,p.model))]));
   return {team,leads,cover,made:!!state.team,jobs:JOBS,titles:TITLES,usual,busy,results,acting:lead.standIn?{id:lead.position.id,why:lead.why}:null,log:(state.teamLog||[]).map(({touched,...l})=>l),routines:state.routines||[],now:now_,local:{away:seen.away,gpu:seen.gpu,here:team.positions.some(p=>onThisPc(p.agent,p.model))},posted:state.tasks.filter(t=>t.status==='queued'&&!t.go&&!t.hold&&!t.checkOf).length,me:state.me?.name||'',
     plans:(state.plans||[]).slice(0,20).map(({report,...p})=>({...p,reporting:!!report,jobs:p.jobs.map(({said,prompt,...j})=>({...j,prompt,hasReport:!!said}))})),
     talk:state.tasks.filter(t=>t.colleague).slice(0,20).map(h=>({id:h.id,to:team.positions.find(p=>p.id===h.position)?.title||nameFor(h.provider),from:state.tasks.find(t=>t.id===h.colleague)?.title||'a removed task',question:h.title.replace(/^Question from [^:]*: /,''),status:h.status,answer:String(h.answer||'').slice(0,600),at:h.createdAt}))};
@@ -1460,7 +1464,7 @@ async function startChat(chat){
       if(controller.signal.aborted)throw Error('Stopped.');
       await runAgent(chat,{cwd,exe,controller,resume:chat.provider!=='ollama'&&isSession(chat.session),chat:true,prompt,files:!!place,messages,dirs:library?.dirs||[]});
       if(controller.signal.aborted)throw Error('Stopped.');
-      const {text,cards,dropped}=parseSteps(chat.role,chat.answer,state,place,chat.role==='supervisor'?{team:dispatch.team(),can:allowed,offered:await choices(),here:await agentList(true)}:crew?{agents:crew,said:chat.messages.findLast(m=>m.from==='you')?.text}:null);
+      const {text,cards,dropped}=parseSteps(chat.role,chat.answer,state,place,chat.role==='supervisor'?{team:dispatch.team(),can:allowed,wide:wideModel,offered:await choices(),here:await agentList(true)}:crew?{agents:crew,said:chat.messages.findLast(m=>m.from==='you')?.text}:null);
       say(chat,'agent',text||(cards.length?'Here is what I suggest.':'I have nothing to add.'),{...(cards.length?{cards}:{}),...(dropped?{dropped}:{})});chat.status='idle';backAgain(chat.provider);
       // What the person told the secretary to pass on goes out at once, where they switched that on.
       if(chat.role==='secretary'&&settings().passOn){told=cards.filter(k=>k.told);for(const k of told)k.status='busy';}
@@ -1650,7 +1654,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='GET'&&route==='/api/update')return json(res,200,updateView(url.searchParams.get('look')==='no'?fresh.found:await lookForUpdate(url.searchParams.get('look')==='now')));
     if(req.method==='POST'&&route==='/api/update'){const b=await body(req);if(b.confirm!==true)throw error('Confirm first.');if(b.stop===true){if(!installed||!desktop)throw error('Only the installed desktop app can update itself.',409);if(await haltAll())throw error('An agent has not stopped yet. Try again in a moment.',409);}await installUpdate();return json(res,202,updateView(fresh.found));}
-    if(req.method==='GET'&&route==='/api/machines')return json(res,200,{list:(await seeMachines()).map(m=>({...m,reach:m.reach||'project'})),here:myAddresses()});
+    if(req.method==='GET'&&route==='/api/machines')return json(res,200,{list:(await seeMachines()).map(m=>({...m,reach:m.reach||'project',work:m.work||'full'})),here:myAddresses()});
     if(req.method==='POST'&&route==='/api/machines'){
       const b=await body(req);if(b.confirm!==true)throw error('Confirm first.');const m=newMachine(machines(),b),models=await machineModels(m);
       newMachine(machines(),b);state.machines=[...machines(),m];around=null;await save();return json(res,201,{...m,models}); // Checked again, because looking took a moment.
@@ -1659,7 +1663,7 @@ const server=http.createServer(async(req,res)=>{
     if(machine){
       const b=await body(req),m=machines().find(m=>m.id===machine[1]);if(!m)throw error('That computer is not in the list any more.',404);
       if([...state.tasks,...(state.chats||[])].some(t=>running.has(t.id)&&t.provider==='ollama'&&splitModel(t.model).id===m.id))throw error('A model on '+m.name+' is working right now. Wait until it is done, or stop it first.',409);
-      if(b.remove===true)state.machines=machines().filter(x=>x!==m);else if(oneOf(b.reach,['project','pc'])==='pc')m.reach='pc';else delete m.reach;
+      if(b.remove===true)state.machines=machines().filter(x=>x!==m);else if(b.work!==undefined){if(oneOf(b.work,['full','short'])==='short')m.work='short';else delete m.work;}else if(oneOf(b.reach,['project','pc'])==='pc')m.reach='pc';else delete m.reach;
       around=null;await save();return json(res,200,{ok:true});
     }
     if(req.method==='GET'&&route==='/api/controls')return json(res,200,{offered:await choices(),now:state.settings?.agents||{}});
@@ -2019,7 +2023,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&route==='/api/team'){
       const b=await body(req),team=dispatch.team(),known={projects:state.projects.map(p=>p.id),agents:PERMISSIONS.task};
       if(b.do==='suggest'){if(team.positions.length&&b.confirm!==true)throw error('Confirm first.');const here=['claude','codex','gemini','copilot','grok'].filter(id=>id==='codex'?resolveCodexLaunch():nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(provider=>({provider})),others=(await agentList(true)).filter(a=>a.provider==='ollama'||a.free);
-        const ready=[...here,...others].filter(a=>allowed(a.provider,'task')),made=suggestTeam(ready,randomUUID,team.positions.filter(p=>p.agent==='ollama'||others.some(a=>a.provider===p.agent)));if(!made.positions.length)throw error(ready.length?'Only local models are ready here. Choose Add an agent and pick the model yourself.':'No agent is connected yet. Connect one under Settings, Agents.',409);state.team={...team,positions:made.positions,supervisor:made.supervisor};}
+        const ready=[...here,...others].filter(a=>allowed(a.provider,'task')),made=suggestTeam(ready,randomUUID,team.positions.filter(p=>p.agent==='ollama'||others.some(a=>a.provider===p.agent)),wideModel);if(!made.positions.length)throw error(ready.length?'Only local models are ready here. Choose Add an agent and pick the model yourself.':'No agent is connected yet. Connect one under Settings, Agents.',409);state.team={...team,positions:made.positions,supervisor:made.supervisor};}
       else if(b.do==='position'){
         await mustBeHere(team,b.position||{});
         state.team=setPosition(team,{...b.position,newId:randomUUID()},known);
@@ -2091,7 +2095,7 @@ const server=http.createServer(async(req,res)=>{
         if(what==='discard'){need('open','review');await withCopy(task,async git=>{await closeWork(git,task,'discarded');task.status='cancelled';task.finishedAt=now();for(const p of task.posts||[])if(task.pull&&p.state==='open')p.state='skipped';await save();});}
         if(what==='discard'&&task.flow){dropCheck(task);if(moving(task)||task.flow.state==='ask')stopFlow(task,'You decided before it was done.','off');await save();}
         if(what==='check'){
-          need('review');if(moving(task))throw error('This change is already being handed on. Stop that first.',409);const t=await newCheck(task,oneOf(b.provider,PERMISSIONS.check));need('review');
+          need('review');if(moving(task))throw error('This change is already being handed on. Stop that first.',409);const t=await newCheck(task,oneOf(b.provider,PERMISSIONS.check),b.model);need('review');
           if(t.checked!==w.head||moving(task)||holding.has(task.id)||running.has(task.id))throw error('Another step on this change is still running.',409);
           awaitCheck(task,t);state.tasks.unshift(t);try{await startOrLine(t);}catch(e){if(w.autoReview===t.id)dropApproval(task,e.message);throw e;}return json(res,201,{id:t.id});
         }

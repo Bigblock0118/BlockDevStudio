@@ -9,14 +9,16 @@ import {above,currentTeam,colleaguePrompt,dueAt,hoursText,onShift,passedOn,seatO
 
 const fail=(message,status=409)=>Object.assign(Error(message),{status}),REPORTS=8,ASKS=3,now=()=>new Date().toISOString();
 export function createDispatch(app){
-  const {getState,save,running,full,startTask,holdBack,barred,getLimits,append,reach,tellTask,tell,nameFor,facts,sendOn,talkToSupervisor,talking,boardCards=async()=>[],missing=async()=>'',resting=()=>'',halted=()=>false}=app;
+  const {getState,save,running,full,startTask,holdBack,barred,getLimits,append,reach,tellTask,tell,nameFor,facts,sendOn,talkToSupervisor,talking,boardCards=async()=>[],missing=async()=>'',resting=()=>'',wide=()=>false,halted=()=>false}=app;
   let last={away:null,gpu:null};const look=async()=>last=await facts();
   const team=()=>currentTeam(getState().team),position=id=>team().positions.find(p=>p.id===id),plans=()=>getState().plans||=[];
   const localWorking=()=>[...running.keys()].filter(id=>!running.get(id).paused&&[...getState().tasks,...getState().chats||[]].some(t=>t.id===id&&onThisPc(t.provider,t.model))).length;
+  // Another computer of yours has one graphics card too, so its models also take turns.
+  const busyThere=model=>{const on=m=>String(m||'').split('@')[1];return [...running.keys()].some(id=>!running.get(id).paused&&[...getState().tasks,...getState().chats||[]].some(t=>t.id===id&&t.provider==='ollama'&&on(t.model)===on(model)));};
   // Why this agent cannot start now, or nothing. Work that starts by itself also follows the rules for local models.
   async function wait({agent,model='',projectId='',what='task'},seen){
     const no=barred(agent,what,projectId)||await missing(agent,model);if(no)return no;
-    if(isLocal(agent))return onThisPc(agent,model)?localWait(team().local,{...seen,working:localWorking()}):'';
+    if(isLocal(agent))return onThisPc(agent,model)?localWait(team().local,{...seen,working:localWorking()}):busyThere(model)?'Another model on that computer is working. They take turns.':'';
     const l=(await getLimits())[agent];if(l){const o=outOfUsage(l.windows);if(o.out)return nameFor(agent)+' is out of usage'+(o.until?' until '+new Date(o.until).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'}):'')+'.';}
     return resting(agent)||holdBack(agent);
   }
@@ -29,7 +31,7 @@ export function createDispatch(app){
     const no=p=>seen?waitAt(p,{what:'supervisor'},seen):isLocal(p.agent)?barred(p.agent,'supervisor'):wait({agent:p.agent,model:p.model,what:'supervisor'},last),why=await no(boss);
     if(!why)return {position:boss,why};
     // First the stand-in, then those who lead others, and a free local model only when nobody else can.
-    const t=team(),leads=p=>t.positions.some(x=>x.boss===p.id),rank=p=>(isLocal(p.agent)?2:0)+(leads(p)?0:1);
+    const t=team(),leads=p=>t.positions.some(x=>x.boss===p.id),rank=p=>(!isLocal(p.agent)?0:wide(p.agent,p.model)?2:4)+(leads(p)?0:1);
     for(const p of [up,...(t.cover&&await gone(boss,{what:'supervisor'},seen||last)?t.positions.filter(p=>p!==up&&p.id!==boss.id&&PERMISSIONS.supervisor.includes(p.agent)).sort((a,b)=>rank(a)-rank(b)):[])])if(p&&!await no(p))return {position:p,why,standIn:true};
     return {position:boss,why};
   }
@@ -41,12 +43,13 @@ export function createDispatch(app){
     const t=team(),b=p&&position(p.backup),can=async x=>!await waitFor(x,{...job,use:null},seen);
     if(b&&!not.includes(b.id)&&(!b.projects.length||!job.projectId||b.projects.includes(job.projectId))&&await can(b))return b;
     if(!t.cover||p&&!await gone(p,{projectId:job.projectId,what:job.edit?'edit':'task'},seen))return null;
-    const st=getState();for(const x of rankFit(t,{kind:kindOf(job,p),projectId:job.projectId,edit:job.edit,not:[p?.id,...not],rows:record(st.tasks,st.projects),load:loads(plans(),st.tasks)}))if(await can(x))return x;
+    const st=getState();for(const x of rankFit(t,{kind:kindOf(job,p),projectId:job.projectId,edit:job.edit,not:[p?.id,...not],rows:record(st.tasks,st.projects),load:loads(plans(),st.tasks),wide}))if(await can(x))return x;
     return null;
   }
   // Another agent that can check a change now, and that did not make it.
   async function checkerFor(maker,projectId,seen){
-    for(const x of rankFit(team(),{kind:'check',projectId}))if(x.agent!==maker&&PERMISSIONS.check.includes(x.agent)&&!await waitAt(x,{projectId,what:'check'},seen))return x;return null;
+    const byItself=getState().projects.find(p=>p.id===projectId)?.autoAdd===true; // What a local model checks is not added by itself.
+    for(const x of rankFit(team(),{kind:'check',projectId,wide}))if(x.agent!==maker&&!(byItself&&x.agent==='ollama')&&PERMISSIONS.check.includes(x.agent)&&!await waitAt(x,{projectId,what:'check'},seen))return x;return null;
   }
   const useFrom=p=>p.agent!=='ollama'&&(p.model||p.effort)?{use:{...(p.model?{model:p.model}:{}),...(p.effort?{effort:p.effort}:{})}}:{};
   // Work of a plan that was under way when its agent ran out goes on with someone else, in the same copy.
@@ -56,11 +59,11 @@ export function createDispatch(app){
       if(full())return;if(!t.rest||t.status!=='queued'||running.has(t.id)||!await wait({agent:t.provider,model:t.model||'',projectId:t.projectId,what:t.checkOf?'check':'task'},seen))continue;
       const maker=t.checkOf&&st.tasks.find(x=>x.id===t.checkOf),plan=(maker||t).plan&&plans().find(p=>p.id===(maker||t).plan&&!p.paused),job=plan?.jobs.find(j=>j.taskId===(maker||t).id);if(!job||t.direct)continue;
       const from=position(t.position)||position(job.position),to=maker?await checkerFor(maker.provider,t.projectId,seen):await coverFor(from,job,seen);
-      if(!to||to.agent===t.provider||t.edit&&to.agent==='ollama'||!t.rest||t.status!=='queued'||running.has(t.id))continue;
+      if(!to||to.agent===t.provider||t.edit&&to.agent==='ollama'&&!wide(to.agent,to.model)||!t.rest||t.status!=='queued'||running.has(t.id))continue;
       const was={provider:t.provider,model:t.model,use:t.use,position:t.position,session:t.session,wait:t.wait,go:t.go};
-      Object.assign(t,{provider:to.agent,model:to.agent==='ollama'?to.model:null,session:null,...(maker?{}:{position:to.id})});delete t.use;Object.assign(t,useFrom(to));delete t.rest;delete t.wait;if(maker?.flow)maker.flow.check=to.agent;
+      Object.assign(t,{provider:to.agent,model:to.agent==='ollama'?to.model:null,session:null,...(maker?{}:{position:to.id})});delete t.use;Object.assign(t,useFrom(to));delete t.rest;delete t.wait;if(maker?.flow){maker.flow.check=to.agent;if(to.agent==='ollama')maker.flow.checkModel=to.model;else delete maker.flow.checkModel;}
       try{await startTask(t);append(t,nameFor(was.provider)+' cannot work now, so '+to.title+' ('+nameFor(to.agent)+') took over.\n');if(!maker)job.why=to.title+' took over, because '+nameFor(was.provider)+' cannot work now.';}
-      catch(e){if(t.status!=='queued')continue;if(e.later){t.go||=Date.now();continue;}Object.assign(t,was,{rest:true});if(!was.use)delete t.use;if(maker?.flow)maker.flow.check=was.provider;}
+      catch(e){if(t.status!=='queued')continue;if(e.later){t.go||=Date.now();continue;}Object.assign(t,was,{rest:true});if(!was.use)delete t.use;if(maker?.flow){maker.flow.check=was.provider;if(was.provider==='ollama')maker.flow.checkModel=was.model;else delete maker.flow.checkModel;}}
     }
   }
 
@@ -73,7 +76,8 @@ export function createDispatch(app){
   function moveJob(planId,jobId,{position:to,when}){
     const {plan,job}=find(planId,jobId);if(job.taskId||job.state!=='waiting')throw fail('That job already started.');if(to){if(!position(to))throw fail('That position is no longer on the chart.');if(position(to).agent!==position(job.position)?.agent)delete job.use;job.position=to;}if(when)job.when=when;job.why='';plan.closed=false;
   }
-  function retryJob(planId,jobId){const {plan,job}=find(planId,jobId);if(job.state!=='stuck')throw fail('Only a job that stopped can be tried again.');delete job.taskId;delete job.told;job.state='waiting';job.why='';plan.closed=false;}
+  // By itself the supervisor may try a job that failed once more. After that it is on hold for the person.
+  function retryJob(planId,jobId,by='you'){const {plan,job}=find(planId,jobId);if(job.state!=='stuck')throw fail('Only a job that stopped can be tried again.');if(by==='auto'){if(job.again)throw fail('This job failed twice, so it is on hold until the person tries it again.');job.again=true;}else delete job.again;delete job.taskId;delete job.told;job.state='waiting';job.why='';plan.closed=false;}
   function dropJob(planId,jobId){const {plan,job}=find(planId,jobId);if(!['waiting','stuck'].includes(job.state))throw fail('That job already started. Stop its task instead.');delete job.taskId;job.state='dropped';job.why='';plan.closed=ended(plan);}
   function stopPlan(planId){const {plan}=find(planId);for(const j of plan.jobs)if(['waiting','stuck'].includes(j.state)){delete j.taskId;j.state='dropped';j.why='';}plan.stopped=true;plan.closed=ended(plan);}
 
@@ -85,12 +89,12 @@ export function createDispatch(app){
     let why=await waitFor(p,job,seen);
     if(why){const b=await coverFor(p,job,seen);if(b){out=why;p=b;why='';}}
     if(why){job.why=why;return false;}
-    const direct=job.edit&&p.agent==='ollama'&&reach()==='pc'&&destination(getState().projects.find(x=>x.id===job.projectId))!=='test';
+    const direct=job.edit&&p.agent==='ollama'&&reach(p.model)==='pc'&&destination(getState().projects.find(x=>x.id===job.projectId))!=='test';
     if(direct&&plan.by!=='you'&&!job.ok){job.why='It would change your real files at once, so it needs your yes.';job.asks=true;return false;}
     const edit=job.edit&&!direct;let checker=edit&&job.check&&position(job.check);
     // The one that checks must be another agent than the one that made it, and able to work.
     if(checker&&team().cover&&(checker.agent===p.agent||await gone(checker,{projectId:job.projectId,what:'check'},seen)))checker=await checkerFor(p.agent,job.projectId,seen)||checker;
-    const flow=checker&&PERMISSIONS.check.includes(checker.agent)?readFlow({check:checker.agent,rounds:2,tests:'ask'}):null;
+    const flow=checker&&PERMISSIONS.check.includes(checker.agent)?readFlow({check:checker.agent,checkModel:checker.model,rounds:2,tests:'ask'}):null;
     const use=p.id===job.position&&job.use?job.use:{model:p.model,effort:p.effort};
     const task={id:randomUUID(),title:job.title,prompt:jobPrompt(plan,job).slice(0,60000),projectId:job.projectId,provider:p.agent,model:p.agent==='ollama'?p.model:null,status:'queued',createdAt:now(),log:'',answer:'',auto:true,position:p.id,plan:plan.id,...(edit?{edit:true}:{}),...(direct?{direct:true}:{}),...(flow?{flow}:{}),...(job.card?{card:job.card}:{}),...(p.agent!=='ollama'&&(use.model||use.effort)?{use:{...(use.model?{model:use.model}:{}),...(use.effort?{effort:use.effort}:{})}}:{})};
     const no=await begin(task);if(no==='later')return false;if(no){job.state='stuck';job.why=no;return true;}
@@ -118,7 +122,7 @@ export function createDispatch(app){
   function repeat(){
     const st=getState();for(const r of st.routines||[]){
       if(r.off||!dueAt(r))continue;r.last=now();r.why='';
-      if(plans().some(p=>p.routine===r.id&&!p.closed)){r.why='The last run was not finished yet, so one was skipped.';continue;}
+      if(plans().some(p=>p.routine===r.id&&!p.closed)){r.why=plans().some(p=>p.routine===r.id&&p.jobs.some(j=>j.state==='stuck'))?'The last run stopped, so this is on hold. Try that run again, or leave it out, under Plans.':'The last run was not finished yet, so one was skipped.';continue;}
       if(!position(r.position)||!st.projects.some(p=>p.id===r.projectId)){r.off=true;r.why='Its position or its project was removed.';continue;}
       const plan=addPlan({name:r.title,jobs:[{n:'1',title:r.title,projectId:r.projectId,position:r.position,prompt:r.prompt,edit:r.edit,check:r.check,after:[],when:'now',...(r.use?{use:r.use}:{})}]},'repeat');plan.routine=r.id;
       const old=plans().filter(p=>p.routine===r.id&&p.closed).slice(3);st.plans=plans().filter(p=>!old.includes(p));

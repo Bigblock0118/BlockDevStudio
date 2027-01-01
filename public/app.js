@@ -66,13 +66,15 @@ function work(){
   const project=$('work-project').value, inProject=id=>!project||id===project;
   const tasks=state.tasks.filter(t=>inProject(t.projectId)),inFlow=new Set(state.tasks.filter(t=>t.flow).map(t=>t.id));
   const live=t=>OPEN.includes(t.status)||t.status==='waiting'&&t.ask?.helper||Flow.moving(t)&&t.status==='review'||t.status==='queued'&&t.go;
-  const needsAll=state.tasks.filter(t=>stepOf(t)||t.status==='waiting'&&!t.ask?.helper||t.status==='review'&&!Flow.moving(t)||t.status==='completed'&&Posts.open(t)||t.status==='failed'&&!t.dismissed);
+  const needsAll=state.tasks.filter(t=>stepOf(t)||t.status==='waiting'&&!t.ask?.helper||t.status==='review'&&!Flow.moving(t)||t.status==='completed'&&Posts.open(t));
+  const heldAll=tasks.filter(t=>t.status==='failed'&&!t.dismissed);
   const needs=needsAll.filter(t=>inProject(t.projectId)),busy=tasks.filter(t=>live(t)&&!stepOf(t)),saved=tasks.filter(t=>t.status==='queued'&&!t.go);
   const done=tasks.filter(t=>!(t.checkOf&&t.status==='completed'&&inFlow.has(t.checkOf))&&!(t.status==='completed'&&Posts.open(t))&&['completed','cancelled','interrupted'].includes(t.status)||t.status==='failed'&&t.dismissed);
   const chats=(state.chats||[]).filter(c=>inProject(c.place?.project)&&['running','queued'].includes(c.status));
   const fill=(id,list)=>{const box=$(id).querySelector('.cards'),at=document.activeElement?.closest('.cards')===box?[...box.querySelectorAll('button,a')].indexOf(document.activeElement):-1;$(id).hidden=!list.length;box.replaceChildren(...list);if(at>=0)box.querySelectorAll('button,a')[at]?.focus();};
-  fill('needs',needs.map(t=>stepOf(t)?card(t,button('Look and answer',()=>open(t.id),'go'),button('Stop',()=>act(t,'cancel'))):t.status==='review'?card(t,button('Look at changes',()=>open(t.id),'go')):t.status==='completed'?card(t,button('Look at the post',()=>open(t.id),'go')):t.status==='waiting'?card(t,link('Answer','/live#'+t.id,'btn go')):card(t,...(runs[t.provider]?[button('Try again',()=>act(t,'retry',{confirm:true}),'go')]:[]),button('Dismiss',()=>act(t,'dismiss')))));
-  failed=needs.filter(t=>t.status==='failed');$('clear').hidden=failed.length<3;
+  fill('needs',needs.map(t=>stepOf(t)?card(t,button('Look and answer',()=>open(t.id),'go'),button('Stop',()=>act(t,'cancel'))):t.status==='review'?card(t,button('Look at changes',()=>open(t.id),'go')):t.status==='completed'?card(t,button('Look at the post',()=>open(t.id),'go')):card(t,link('Answer','/live#'+t.id,'btn go'))));
+  fill('held',heldAll.map(t=>card(t,...(runs[t.provider]?[button('Try again',()=>act(t,'retry',{confirm:true}),'go')]:[]),button('Dismiss',()=>act(t,'dismiss')))));
+  failed=heldAll;$('clear').hidden=failed.length<3;$('held').querySelector('h2').textContent='On hold ('+failed.length+')';
   $('clear').textContent=project?'Dismiss failed in this project':'Dismiss all failed';
   fill('now',[...busy.sort((a,b)=>!!running[b.id]-!!running[a.id]).map(t=>t.status==='review'?card(t,button('Stop handing on',()=>act(t,'changes/flow',{on:false}))):card(t,...(t.rest&&!state.halt?[button('Try now',()=>act(t,'run',{confirm:true}))]:[]),button(t.go&&t.status==='queued'?'Not now':'Stop',()=>act(t,'cancel')))),...chats.map(c=>{const x=el('article','task');x.append(face(c.provider),link(c.title,['secretary','janitor'].includes(c.role)?'/live#'+c.role:c.role==='designer'?'/settings#look':c.role==='supervisor'?'/team':'/chats#'+c.id,'name'),el('small','',c.status==='running'?'Answering your chat':'Your chat waits for its turn'));return x;})]);
   fill('saved',saved.map(t=>card(t,button('Start',()=>act(t,'run',{confirm:true}),'go'),...(auto()&&!t.hold?[button('Hold',()=>act(t,'cancel'))]:[]),button('Delete',()=>remove(t)))));
@@ -82,7 +84,7 @@ function work(){
   $('needs').querySelector('h2').textContent='Needs you ('+needs.length+')';
   $('saved').querySelector('h2').textContent=(auto()?'Posted':'Saved for later')+' ('+saved.length+')';
   $('done').querySelector('h2').textContent='Finished ('+done.length+')';
-  const all=$('all-attention'),count=needsAll.length;
+  const all=$('all-attention'),count=needsAll.length+state.tasks.filter(t=>t.status==='failed'&&!t.dismissed).length;
   all.hidden=!project;all.textContent=(count===1?'1 task needs you':count+' tasks need you')+' across all projects';
   document.title=(count?'('+count+') ':'')+'BlockDevStudio';
 }
@@ -173,7 +175,7 @@ function picks(){
     n.textContent=!a?.tools?runs+' and sees only what you write here'+also+'. This model cannot open files.':edits?pc?runs+' and changes your real files'+(on?' on this PC':'')+' at once, wherever you ask. You can put them back from the task afterwards, except what its commands change.':runs+', reads '+(p?.name||'the project')+also+' and works in a separate copy. You look at the change first.':pc?runs+' and can read any file on '+(on?'this PC':'it')+(p?', starting in '+p.name:'')+'. It cannot change files.':p?runs+' and reads '+p.name+also+'.'+(on?'':' Nothing leaves this PC.')+' It cannot change files.':runs+' and sees only what you write here.';if(on)n.append(' What it gets to see goes to '+on+' over your network.');
   }
   else if(who)n.textContent=names[who]+' reads the project'+(p?.notes?' and its shared notes':'')+(edits?', works in a separate copy, and cannot push or merge.'+(git.get(p?.id)?.dirty?' Your unsaved changes are not in that copy.':''):' and reports back. It cannot change files.')+(agentNow(who)?.free?' It uses a model on this PC, so it costs nothing.'+(agentNow(who).web?' It can look things up on the web, and that part leaves this PC.':' Nothing leaves this PC.'):' Start sends what it reads to '+maker[who]+' and uses your plan.')+((who==='gemini'||agentNow(who)?.free)&&!edits&&git.get(p?.id)?.dirty?' It reads your last saved version, without your unsaved changes.':'');
-  const f=flowNow();if(f&&!blocked)n.append(' The check sends the change to '+maker[f.check]+' and uses that plan too, once for each version.'+(f.tests==='auto'?' Its tests run the changed code on this PC before you have looked at it, except when it changes files that can run things.':''));
+  const f=flowNow();if(f&&!blocked)n.append((f.checkModel?' A local model checks the change, which costs nothing. It misses more than the paid agents do.':' The check sends the change to '+maker[f.check]+' and uses that plan too, once for each version.')+(f.tests==='auto'?' Its tests run the changed code on this PC before you have looked at it, except when it changes files that can run things.':''));
   if(forCard&&p?.id===forCard.project)n.append(' This is for a card on your board, which moves along when the agent starts.');
   goOn(p);if($('after').value)n.append(' It also gets '+((state.chats||[]).some(c=>c.id===$('after').value)?'that chat.':'that earlier task and its answer.'));
   const cannotStart=startStatus(who,p,direct,edits);
@@ -193,12 +195,12 @@ function goOn(p){
 }
 // Who checks a change by itself, and what happens after. Another agent than the author comes first.
 function handing(who,p,edits){
-  const can=(agents||[]).filter(a=>a.check&&!a.keepOut?.includes(p?.id)).sort((a,b)=>(a.provider===who)-(b.provider===who));$('flow').hidden=!edits||!can.length;
-  const now=$('flow-check').value||saved('flow-check');$('flow-check').replaceChildren(...can.map(a=>new Option(names[a.provider]+(a.provider===who?' (the same agent, in a new conversation)':''),a.provider)));
-  if(can.some(a=>a.provider===now)&&(now!==who||can.length===1||picked))$('flow-check').value=now;$('flow-set').hidden=!$('flow-on').checked;
+  const value=a=>a.provider+(a.model?'|'+a.model:''),can=(agents||[]).filter(a=>a.check&&(!a.model||a.tools)&&!a.keepOut?.includes(p?.id)).sort((a,b)=>(a.provider===who)-(b.provider===who));$('flow').hidden=!edits||!can.length;
+  const now=$('flow-check').value||saved('flow-check');$('flow-check').replaceChildren(...can.map(a=>new Option((a.model?a.name:names[a.provider])+(value(a)===$('agent').value||!a.model&&a.provider===who?' (the same agent, in a new conversation)':''),value(a))));
+  if(can.some(a=>value(a)===now)&&(now.split('|')[0]!==who||can.length===1||picked))$('flow-check').value=now;$('flow-set').hidden=!$('flow-on').checked;
 }
 let picked=false;
-const flowNow=()=>$('flow').hidden||!$('flow-on').checked?null:{check:$('flow-check').value,rounds:Number($('flow-rounds').value),tests:$('flow-tests').value};
+const flowNow=()=>$('flow').hidden||!$('flow-on').checked?null:{check:$('flow-check').value.split('|')[0],...($('flow-check').value.includes('|')?{checkModel:$('flow-check').value.split('|').slice(1).join('|')}:{}),rounds:Number($('flow-rounds').value),tests:$('flow-tests').value};
 $('prompt').addEventListener('input',()=>{if(forCard&&!$('prompt').value.trim()){forCard=null;picks();}rememberDraft();}); // Cleared words mean a different task.
 const added=Attach.create($('files'),{area:$('prompt'),fail:say,changed:rememberDraft});
 async function add(start){

@@ -11,9 +11,9 @@ const MOVING=['build','check','fix','test'];
 export const moving=t=>MOVING.includes(t?.flow?.state);
 export function readFlow(b){
   if(!b||typeof b!=='object')bad('Unknown handoff');
-  const {check,rounds=2,tests='ask'}=b;if(!PERMISSIONS.check.includes(check))bad('Choose an agent that can check changes.');
+  const {check,checkModel,rounds=2,tests='ask'}=b;if(!PERMISSIONS.check.includes(check)||check==='ollama'&&(typeof checkModel!=='string'||!checkModel||checkModel.length>200))bad('Choose an agent that can check changes.');
   if(!Number.isInteger(rounds)||rounds<0||rounds>3)bad('Choose how often it may be sent back.');if(!TESTS.includes(tests))bad('Unknown choice for the tests.');
-  return {check,rounds,tests,round:0,state:'build',steps:[]};
+  return {check,...(check==='ollama'?{checkModel}:{}),rounds,tests,round:0,state:'build',steps:[]};
 }
 export function note(flow,who,said,ok){flow.steps=[...flow.steps,{at:new Date().toISOString(),who,said:String(said).slice(0,400),...(ok===undefined?{}:{ok})}].slice(-30);}
 export const VERDICT_RULES='Start your answer with one line that is exactly "looks good" or "needs work". Say "needs work" only for something that should be fixed before this is added. Small wishes go under "looks good".';

@@ -6,6 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {APP_SERVER} from './codex-app.mjs';
+import {restAfter} from '../keeper.mjs';
 import {holdOf,logEnd,mergePull,nextStep,noteTry,readFailures,readPull,repairPrompt} from '../pulls.mjs';
 
 const H='a'.repeat(40),B='b'.repeat(40),all={repair:'auto',merge:'auto'},pr=(o={})=>({number:4,title:'T',body:'',base:'main',branch:'x',head:H,tip:B,state:'ready',why:'w',checks:[],files:1,more:false,risky:[],release:null,fork:false,frozen:false,...o});
@@ -15,11 +16,12 @@ test('what is next for a pull request stays inside what was chosen',()=>{
   assert.equal(step({},{looked:H,verdict:'good'}),'none');assert.equal(step({},{looked:H,verdict:'unclear'}),'none');assert.equal(step({},{looked:B,verdict:'good'}),'look');
   for(const state of ['draft','held','running','unknown','blocked','closed'])assert.equal(step({state}),'none',state);
   assert.equal(nextStep(pr()).do,'none','nothing without a choice');assert.equal(step({state:'failed'},{},{repair:'never',merge:'auto'}),'none');assert.equal(step({},{},{repair:'auto',merge:'never'}),'none');
-  for(const o of [{fork:true},{fork:true,state:'failed'},{frozen:true,state:'conflicts'},{unstarted:true,state:'failed'}])assert.equal(step(o),'none');assert.equal(step({state:'failed'},{skip:true}),'none');
+  for(const o of [{fork:true},{fork:true,state:'failed'},{frozen:true,state:'conflicts'},{unstarted:true,state:'failed'}])assert.equal(step(o),'none');for(const state of ['ready','conflicts'])assert.match(nextStep(pr({state}),{failed:true},all).why,/on hold/);assert.equal(step({state:'failed'},{skip:true}),'none');
   // Two repairs in a row, then a person. Someone else's new version starts the count again.
   let seen=noteTry(pr({state:'failed'}));assert.equal(step({state:'failed'},seen),'none');seen={...seen,sent:'c'.repeat(40)};const two=pr({state:'failed',head:'c'.repeat(40)});assert.equal(nextStep(two,seen,all).do,'repair');seen={...noteTry(two,seen),sent:'d'.repeat(40)};
   assert.equal(nextStep(pr({state:'failed',head:'d'.repeat(40)}),seen,all).do,'none');assert.equal(nextStep(pr({state:'failed',head:'e'.repeat(40)}),seen,all).do,'repair');
 });
+test('an agent that keeps failing stops starting new work',()=>{assert.equal(restAfter(0),0);assert.equal(restAfter(1),15*60e3);assert.equal(restAfter(2),30*60e3);assert.equal(restAfter(3),Infinity);});
 test('some merges wait for the person, whatever was chosen',()=>{
   assert.equal(holdOf(pr()),'');assert.match(holdOf(pr({release:{from:'0.6.0',to:'0.7.0'}})),/0\.6\.0 to 0\.7\.0/);assert.equal(holdOf(pr({release:{from:'1',to:'2'}}),{release:true}),'');
   for(const o of [{fork:true},{more:true},{risky:['.github/workflows/a.yml']},{state:'unchecked'}])assert.ok(holdOf(pr(o),{release:true}));
@@ -70,7 +72,7 @@ else out(r==='repos/o/r'?{default_branch:'main'}:r.includes('/pulls?')?inside()?
     await writeFile(path.join(bin,'codex'),`#!${process.execPath}
 ${APP_SERVER}const fs=require('fs');let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{let say='';const has=fs.readFileSync('a.gd','utf8');
 if(p.includes('solve every conflict')){if(!has.includes('<<<<<<<')||!p.includes('- a.gd'))process.exit(5);if(fs.existsSync(${JSON.stringify(bad)}))fs.writeFileSync('a.gd',has+'x\\n');else fs.writeFileSync('a.gd','speed = 2 # walk\\n');say='Kept both.';}
-else if(p.includes('Look it over')){if(!p.includes('+speed = 2 # walk')||has!=='speed = 2 # walk\\n')process.exit(6);say='looks good\\nIt does what it says.';}
+else if(p.includes('Look it over')){if(fs.existsSync(${JSON.stringify(bad)}))process.exit(7);if(!p.includes('+speed = 2 # walk')||has!=='speed = 2 # walk\\n')process.exit(6);say='looks good\\nIt does what it says.';}
 console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-8333-444455556666'}));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:say}}));});`,{mode:0o755});
     const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const url='http://127.0.0.1:'+port;
     child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:path.join(tmp,'data'),PATH:bin+path.delimiter+process.env.PATH},stdio:['ignore','pipe','inherit']});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
@@ -86,7 +88,10 @@ console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-
     assert.equal((await call('/api/tasks/'+t.id+'/posts/'+t.posts[0].id,{do:'post',confirm:true,head:t.work.head})).state,'done');assert.equal(f('show','faster:a.gd'),'speed = 2 # walk');assert.deepEqual(f('log','-1','--format=%P','faster').split(' '),[before,f('rev-parse','main')],'one merge of both versions, nothing rewritten');
     [t]=await tasks();assert.deepEqual([t.status,t.work.state],['completed','sent']);assert.equal(await written(),'');
     // With merging allowed, the rest happens without a press.
-    await call('/api/controls',{id:'codex',change:{post:{what:'merge',level:'auto'}}});await call(at+'/set',{watch:true,confirm:true});await call(at+'/look',{});const end=await settled(3);assert.equal(end[0].pull.do,'look');assert.equal(end[0].posts[0].state,'done',end[0].log);
+    await call('/api/controls',{id:'codex',change:{post:{what:'merge',level:'auto'}}});await call(at+'/set',{watch:true,confirm:true});
+    // A look that failed stays on hold, however often the app looks again. A press starts it again, and then the rest goes on.
+    await writeFile(bad,'');await call(at+'/look',{});let all_=await settled(3);assert.equal(all_[0].status,'failed');await call(at+'/look',{});assert.equal((await tasks()).length,3);let x=(await call(at)).list[0];assert.equal(x.failed,true);assert.match(x.because,/on hold/);assert.equal(x.can.look,true);
+    await rm(bad);await call('/api/tasks/'+all_[0].id+'/dismiss',{});await call(at+'/look',{});assert.equal((await tasks()).length,3,'putting it away does not start it again');assert.equal((await call('/api/tasks/'+all_[0].id+'/retry',{confirm:true})).code,200);const end=await settled(3);assert.equal(end[0].pull.do,'look');assert.equal(end[0].posts[0].state,'done',end[0].log);
     assert.match(await written(),/pulls\/4\/merge .*"merge_method":"merge"/);assert.equal(f('show','main:a.gd'),'speed = 2 # walk');assert.equal(g('rev-parse','HEAD'),mine,'your own project is untouched');assert.equal(g('status','--porcelain'),'');assert.equal(g('for-each-ref','refs/blockdevstudio'),'');
     assert.deepEqual((await call(at+'?again')).list,[]);
   }finally{if(child){child.kill();await new Promise(r=>child.once('close',r));}await rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200});}

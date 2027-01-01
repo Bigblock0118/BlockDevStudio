@@ -19,7 +19,7 @@ function top(){
   $('k-says').textContent=says();$('k-problem').textContent=data.problem;$('k-problem').hidden=!data.problem;
 }
 function card(x){
-  const [state,look]=x.task&&!x.task.ask&&x.task.status!=='review'?[x.task.status==='waiting'?'Has a question for you':x.task.status==='queued'?'Waits for its turn':x.task.do==='repair'?'Being repaired':'Being looked over','busy']:words[x.state]||[x.state,''],c=el('article','pull '+look),head=el('div','b-head'),h=el('h2'),who=keeper().name;
+  const [state,look]=x.task&&!x.task.ask&&x.task.status!=='review'?[x.task.status==='waiting'?'Has a question for you':x.task.status==='queued'?'Waits for its turn':x.task.do==='repair'?'Being repaired':'Being looked over','busy']:x.failed?['On hold','bad']:words[x.state]||[x.state,''],c=el('article','pull '+look),head=el('div','b-head'),h=el('h2'),who=keeper().name;
   h.append(gh('#'+x.number+' '+x.title,x.url));head.append(h,el('span','st',state));c.append(head,el('p','where',x.by+' · '+x.branch+' into '+x.base+' · '+x.files+(x.files===1?' file':' files')),el('p','',x.why));
   if(x.release)c.append(el('p','mark warn','Merging this raises the version'+(x.release.from?' from '+x.release.from:'')+' to '+x.release.to+', which can publish a release.'));
   if(x.hold&&!x.release&&keeper().merge==='auto')c.append(el('p','note','This one waits for you. '+x.hold));

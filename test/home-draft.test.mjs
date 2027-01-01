@@ -141,7 +141,7 @@ test('the task filter persists independently of a draft and counts attention acr
   page.node('work-project').value='second';
   page.node('work-project').onchange();
   assert.equal(page.node('saved').hidden,true);
-  assert.equal(page.node('needs').querySelector('.cards').children.length,1);
+  assert.equal(page.node('held').querySelector('.cards').children.length,1);assert.equal(page.node('needs').hidden,true);
   assert.match(page.node('all-attention').textContent,/^2 tasks/);
   assert.equal(page.node('project').value,'first');
 
@@ -150,7 +150,7 @@ test('the task filter persists independently of a draft and counts attention acr
   assert.equal(reopened.node('prompt').value,'Keep working in the first project');
   reopened.node('all-attention').onclick();
   assert.equal(reopened.node('work-project').value,'');
-  assert.equal(reopened.node('needs').querySelector('.cards').children.length,2);
+  assert.equal(reopened.node('held').querySelector('.cards').children.length,2);
   assert.equal(reopened.node('all-attention').hidden,true);
 });
 

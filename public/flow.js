@@ -8,7 +8,7 @@ function says(t,names){
   if(f.state==='done')return f.why?'Checked by '+who+'. '+f.why:f.tests==='never'?who+' checked it and found it good':who+' checked it and its tests pass';
   return ({build:'Is handed to '+who+' next',check:who+' is checking it',fix:names[t.provider]+' is fixing what was found',test:'Its tests are running',ask:'Checked. Waits for your yes to run its tests'})[f.state]||f.why||'The handoff stopped';
 }
-const ask=(t,{names,confirm,maker},who)=>confirm('This sends the change to '+maker[who]+' and uses that plan, once for each version. If '+names[who]+' finds problems, they go back to '+names[t.provider]+'. Nothing is added to your project. Start?');
+const ask=(t,{names,confirm,maker},who)=>confirm((who==='ollama'?'A local model checks each version of this change.':'This sends the change to '+maker[who]+' and uses that plan, once for each version.')+' If '+names[who]+' finds problems, they go back to '+names[t.provider]+'. Nothing is added to your project. Start?');
 function show(t,o){
   const f=t.flow,box=el('div','box flow'+(f.state==='done'?' good':f.state==='stopped'?' bad':'')),list=el('ol'),row=el('div','row');
   box.append(el('b','',f.state==='off'?'The handoff is off':says(t,o.names)));if(f.state==='ask'&&f.why)box.append(el('p','note',f.why));

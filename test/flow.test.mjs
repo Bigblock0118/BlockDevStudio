@@ -14,6 +14,7 @@ test('only a clear first line counts as a verdict',()=>{
   for(const t of ['','I think it looks good','looks good or needs work','not looks good','Mostly fine\nlooks good','looks goodish'])assert.equal(verdict(t),null,t);
 });
 test('what comes next stays within what the person chose',()=>{
+  assert.throws(()=>readFlow({check:'ollama'}),/can check/);assert.equal(readFlow({check:'ollama',checkModel:'a@b'}).checkModel,'a@b');
   const f=readFlow({check:'codex',rounds:1,tests:'ask'});assert.equal(next(f,{type:'built'}).do,'check');assert.equal(next(f,{type:'built',same:true}).do,'stop');
   assert.equal(next(f,{type:'checked',verdict:'good'}).do,'test');assert.equal(next({...f,tests:'never'},{type:'checked',verdict:'good'}).do,'done');assert.equal(next(f,{type:'checked',verdict:null}).do,'stop');
   assert.equal(next(f,{type:'checked',verdict:'fix'}).do,'send');assert.equal(next({...f,round:1},{type:'checked',verdict:'fix'}).do,'stop');assert.equal(next({...f,round:1},{type:'tested',ok:false}).do,'stop');assert.equal(next(f,{type:'tested',ok:true}).do,'done');

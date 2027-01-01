@@ -53,7 +53,7 @@ export function holdOf(p,{release=false,special=true}={}){
 // What to do with one pull request. "seen" is what was already done for it.
 export function nextStep(p,seen={},{repair='never',merge='never'}={}){
   const no=why=>({do:'none',why});
-  if(seen.skip)return no('You told agents to leave this one alone.');if(['closed','draft','held','running','unknown','blocked'].includes(p.state))return no(p.why);
+  if(seen.skip)return no('You told agents to leave this one alone.');if(seen.failed)return no('The last try stopped with an error, so this is on hold. It starts again only when you start it.');if(['closed','draft','held','running','unknown','blocked'].includes(p.state))return no(p.why);
   if(p.fork)return no('It comes from someone else’s copy of the repository, so it is yours to decide.');
   const review=['ready','unchecked'].includes(p.state)&&seen.looked===p.head&&seen.verdict==='fix';
   if(review||['conflicts','failed'].includes(p.state)){
