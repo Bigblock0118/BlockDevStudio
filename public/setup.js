@@ -75,6 +75,8 @@ function projects(){
   if(!state.projects.length)$('mine').append(el('p','note','No projects yet. Add your first one below and it gets its own wing.'));
   if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus();
 }
+const vaultSaid=v=>!v?' Make the studio vault to give it a notes folder and library.':v.problem?' The vault was not made. '+v.problem:' Its notes and library are in Projects/'+v.notes+'.';
+const branchSaid=b=>!b?'':b.problem?' No test branch was made. '+b.problem:b.made?' Made the test branch “'+b.branch+'” in '+b.repo+'.':' Already has the test branch “'+b.branch+'”.';
 async function addProject(path,name){
   const want=$('test-branch').checked,p=await go('/api/projects',{name:name||baseName(path),path,testBranch:want});if(!p)return;await find();const b=p.branch;
   $('branch-said').textContent=!b?'':p.name+': '+(b.problem?'no test branch was made. '+b.problem:b.made?'made the test branch “'+b.branch+'” in '+b.repo+'.':'already has the test branch “'+b.branch+'”.');
@@ -99,6 +101,8 @@ function pastList(){
 $('h-filter').oninput=pastList;
 $('fresh').onsubmit=async e=>{e.preventDefault();const r=await go('/api/projects/new',{name:$('new-name').value,parent:$('new-parent').value.trim().replace(/^"|"$/g,'')});if(r){$('new-name').value='';if(r.note)say('The project was created. '+r.note);}};
 $('new-pick').onclick=async()=>{const r=await go('/api/projects/pick',{});if(r?.path)$('new-parent').value=r.path;};
+$('from-github').onsubmit=async e=>{e.preventDefault();const name=$('gh-name').value.trim(),r=await go('/api/projects/link',{repo:$('gh-repo').value.trim(),parent:$('gh-parent').value.trim().replace(/^"|"$/g,''),testBranch:$('test-branch').checked,...(name?{name}:{})});if(r){$('gh-repo').value='';$('gh-name').value='';await find();$('branch-said').textContent=r.name+': linked '+r.repo+'.'+branchSaid(r.branch)+vaultSaid(r.vault);}};
+$('gh-pick').onclick=async()=>{const r=await go('/api/projects/pick',{});if(r?.path)$('gh-parent').value=r.path;};
 const gitless=new Map();
 // Agents only work in Git folders, so say when a project is not one yet.
 async function gitCheck(){let changed=false;for(const p of state.projects)if(!gitless.has(p.id))try{gitless.set(p.id,!(await api('/api/project-status?id='+encodeURIComponent(p.id))).available);changed=true;}catch{}if(changed)projects();}
@@ -193,7 +197,7 @@ function roles(){
   const top=el('thead');top.append(head);table.append(top,body);box.replaceChildren(table);box.scrollLeft=scroll;if(at)document.querySelector('[data-key="'+CSS.escape(at)+'"]')?.focus({preventScroll:true});
 }
 let seen='';
-async function check(){try{const next=await api('/api/setup');controls=await api('/api/controls').catch(()=>controls);setup=next;const now=JSON.stringify([next,controls]);if(now!==seen&&!(document.activeElement?.closest?.('.controls')&&document.activeElement.type==='text')){seen=now;agents();roles();if(state.look)characters();}if(others||!$('agents').hidden)void seeOthers();$('pick').hidden=$('new-pick').hidden=!next.desktop;}catch{}}
+async function check(){try{const next=await api('/api/setup');controls=await api('/api/controls').catch(()=>controls);setup=next;const now=JSON.stringify([next,controls]);if(now!==seen&&!(document.activeElement?.closest?.('.controls')&&document.activeElement.type==='text')){seen=now;agents();roles();if(state.look)characters();}if(others||!$('agents').hidden)void seeOthers();$('pick').hidden=$('new-pick').hidden=$('gh-pick').hidden=!next.desktop;}catch{}}
 function look(){
   const now=state.look,floors=(state.projects.length?state.projects:[{id:'x',name:'Your project'}]).map(p=>({id:p.id,name:p.name,queued:2,style:p.style,layout:p.layout,rooms:p.rooms}));
   const canvas=$('preview'),b=new Office.Building(canvas);b.update(floors,[],true,now);b.draw(1,0,'');

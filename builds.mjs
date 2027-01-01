@@ -8,6 +8,29 @@ export const goodBranch=b=>typeof b==='string'&&/^\w[\w./-]{0,99}$/.test(b)&&!/\
 export const PR_PREFIX='test-build/';
 // Only the owner and name leave this function, never a sign-in that is part of the address.
 export function repoOf(remote){const m=String(remote||'').trim().match(/^(?:https?:\/\/(?:[^@/\s]*@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i);return m&&NAME.test(m[1])&&NAME.test(m[2])?m[1]+'/'+m[2]:null;}
+// A GitHub repository the person typed: owner/name, a plain https or SSH address, or a GitHub page for that repository. A sign-in in the address is refused.
+export function githubRepo(input){
+  const raw=String(input||'').trim().replace(/\/+$/,'');
+  if(!raw||raw.length>200||/\s/.test(raw)||/https?:\/\/[^/\s]+@/i.test(raw))return null;
+  const part=s=>NAME.test(s)&&s!=='.'&&s!=='..',pair=(owner,name)=>{name=String(name||'').replace(/\.git$/i,'');return part(owner)&&part(name)?owner+'/'+name:null;};
+  const named=raw.match(/^([\w.-]+)\/([\w.-]+?)(?:\.git)?$/);if(named)return pair(named[1],named[2]);
+  const https=raw.match(/^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/.*)?$/i);if(https)return pair(https[1],https[2]);
+  const ssh=raw.match(/^(?:ssh:\/\/)?git@github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?$/i);return ssh?pair(ssh[1],ssh[2]):null;
+}
+export function githubCloneUrl(input){
+  const name=githubRepo(input);if(!name)return null;
+  return /^(?:ssh:\/\/)?git@github\.com[:/]/i.test(String(input||'').trim())?(String(input).trim().startsWith('ssh://')?'ssh://git@github.com/'+name+'.git':'git@github.com:'+name+'.git'):'https://github.com/'+name+'.git';
+}
+// Clones into a new folder. The address is never run through a shell. A failed clone does not delete the folder; the caller decides that.
+export function cloneRepo(git,url,dest){
+  return new Promise((resolve,reject)=>{
+    execFile(git,['clone','--',url,dest],{timeout:600000,windowsHide:true,shell:false,maxBuffer:1024*1024,env:{...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'never'}},(e,out,err)=>{
+      if(!e)return resolve();
+      reject(fail(/already exists/i.test(String(err||e.message||''))?'There is already a folder with that name there.':'The repository could not be cloned. Check the name and your Git sign-in.',409));
+    });
+  });
+}
+export async function cloneGithub(git,repo,dest){const url=githubCloneUrl(repo);if(!url)throw fail('Use a GitHub repository, such as owner/name.',400);return cloneRepo(git,url,dest);}
 // The CLI keeps its own sign-in. This app never reads it.
 export function ghApi(exe,{timeout=25000,host}={}){
   return (route,send,{empty=false,text=false,method='POST'}={})=>new Promise((resolve,reject)=>{

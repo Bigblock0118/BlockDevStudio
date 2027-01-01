@@ -56,7 +56,7 @@ import {AREAS,cleanAreas,cleanName,cleanReport,dropReport,readAreas,readReports,
 import {plan,undo} from './rollback.mjs';
 import {BEAT,QUIET,beat,boardPlace,loose,moveBoard,newId,overlaps,readBoard,readPrs,readTeam,saveCard,teamFile} from './board.mjs';
 import {createKeeper} from './keeper.mjs';
-import {draftPr,gameFile,ghApi,makeBranch,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
+import {cloneGithub,draftPr,gameFile,ghApi,githubRepo,makeBranch,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
 import {addApproved,addChange,addToVersion,destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,dropBranch,dropCopy,EDIT_RULES,gitFor,keyFile,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryCopy,cleanTrial,hasLeftovers,recoverTrials} from './changes.mjs';
 import {createDispatch} from './dispatch.mjs';
 import {createGpu,unload} from './gpu.mjs';
@@ -289,6 +289,15 @@ async function buildSetup(p){
   return {repo,api:ghApi(gh),where:{branch:p.builds?.branch||'playtest',main:p.builds?.main||'main',need:p.builds?.need||null}};
 }
 async function testBranch(p){const s=await buildSetup(p),made=await makeBranch(s.api,s.repo,{branch:s.where.branch,main:p.builds?.main});p.builds={...p.builds,branch:made.branch,main:made.main};buildReads.delete(p.id);return {...made,repo:s.repo};}
+const notesName=p=>p.name.replace(/[<>:"/\\|?*\x00-\x1f]/g,' ').replace(/\s+/g,' ').trim().replace(/[. ]+$/,'')||'Project';
+// A linked project gets its notes folder and library when the studio vault is already there. Sharing is set only after both exist.
+async function shareLinked(p){
+  const v=hub();if(!v)return null;
+  const name=p.notes||notesName(p);
+  if(state.projects.some(x=>x!==p&&x.notes?.toLowerCase()===name.toLowerCase()))return {problem:'Another project already uses that notes folder. Rename one of them first.'};
+  try{const notes=await shareProject(v.path,name);await openLibrary(v.path,null);await openLibrary(v.path,notes);p.notes=notes;return {notes};}
+  catch(e){return {problem:e.status?e.message:'The project vault could not be made.'};}
+}
 // Your own reports are kept here too. Everyone else's come from the studio vault, where each person has their own files.
 const undoing=new Set(),playVault=p=>hub()&&p.notes?hub().path:null;
 async function reportsOf(p,shas){
@@ -1831,6 +1840,27 @@ const server=http.createServer(async(req,res)=>{
       // A project that is not on GitHub, or a sign-in that may not do this, does not stop it from being added.
       let branch=null;if(b.testBranch===true)try{branch=await testBranch(p);}catch(e){branch={problem:e.status?e.message:'The test branch could not be made.'};}
       await save();return json(res,201,{...p,branch});
+    }
+    if(req.method==='POST'&&route==='/api/projects/link'){
+      const b=await body(req),typed=textField(b.repo,200),repo=githubRepo(typed),parent=textField(b.parent,2000);
+      if(!repo)throw error('Use a GitHub repository, such as owner/name.');
+      if(!path.isAbsolute(parent))throw error('Choose where the project should live.');
+      const folder=repo.split('/')[1];if(badName(folder))throw error('That name cannot be used for a folder.');
+      const name=typeof b.name==='string'&&b.name.trim()?textField(b.name,120):folder;
+      let at;try{at=await realpath(parent);if(!(await stat(at)).isDirectory())throw Error();}catch{throw error('That folder was not found on this computer.');}
+      const dir=path.join(at,folder);if(state.projects.some(p=>p.path===dir))throw error('Project already registered',409);
+      try{await stat(dir);throw error('There is already a folder with that name there.',409);}catch(e){if(e.status)throw e;if(e.code!=='ENOENT')throw error('That folder could not be checked.',409);}
+      const git=findCommand(['git']);if(!nativeExecutable(git))throw error('Git is not installed, so the repository cannot be linked.',409);
+      try{await cloneGithub(git,typed,dir);}catch(e){
+        const appeared=await stat(dir).then(()=>true,()=>false);
+        if(appeared&&!/already exists/i.test(e.message||''))await rm(dir,{recursive:true,force:true}).catch(()=>{});
+        throw error(e.status?e.message:'The repository could not be cloned.',e.status||409);
+      }
+      let real;try{real=await realpath(dir);if(!(await stat(real)).isDirectory())throw Error();}catch{throw error('The repository was cloned, but its folder could not be opened.',409);}
+      if(state.projects.some(p=>p.path===real))throw error('Project already registered',409);
+      const p={id:randomUUID(),name,path:real,createdAt:now()};state.projects.push(p);
+      let branch=null;if(b.testBranch===true)try{branch=await testBranch(p);}catch(e){branch={problem:e.status?e.message:'The test branch could not be made.'};}
+      const vault=await shareLinked(p);await save();return json(res,201,{...p,repo,branch,vault});
     }
     if(req.method==='POST'&&route==='/api/files'){let name='';try{name=decodeURIComponent(String(req.headers['x-file-name']||''));}catch{}return json(res,201,await receive(filesDir,req,name));}
     if(req.method==='GET'&&route==='/api/team')return json(res,200,await teamView());
