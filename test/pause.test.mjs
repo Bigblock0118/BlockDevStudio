@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
 import {mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -56,5 +57,26 @@ test('a pause stops one project or all, keeps what was done, lasts through a res
     await call('/team',{do:'rules',rules:{auto:true},confirm:true});await call('/chats/'+chat.id+'/say',{text:'GO-ON-PLEASE now'});
     s=await until('all done',s=>!s.paused&&of(s,a).status==='review'&&[b,c].every(id=>of(s,id).status==='completed'));assert.ok(s.tasks.every(t=>!t.rest&&!t.still&&!t.moved));
     assert.equal(await readFile(path.join(of(s,a).work.dir,'half.gd'),'utf8'),'# part\n# part\n','what it had done is kept');assert.ok((await asked()).some(p=>/Files and folders may have been moved/.test(p)&&/EDIT here/.test(p)));
-  }finally{if(child){child.kill();await new Promise(r=>child.once('close',r));}await rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
+  }finally{if(child?.exitCode===null){child.kill();await new Promise(r=>child.once('close',r));}await rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
+});
+// A stand-in for a model on another computer, so this one runs on Windows too.
+test('an answer that waited out a pause goes on in its conversation, and is told once to look at the files again',{timeout:60000},async()=>{
+  const tmp=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-pause-'))),dir=path.join(tmp,'game'),data=path.join(tmp,'data'),heard=[],hanging=[],ask='Which?\n```ask\n{"question":"Red or blue?","options":[]}\n```';let hang=false,child;
+  const model=http.createServer(async(q,r)=>{let d='';for await(const c of q)d+=c;if(q.url==='/api/tags')return r.end('{"models":[{"name":"big:70b","size":1}]}');if(q.url==='/api/show')return r.end('{"capabilities":["tools"]}');if(q.url!=='/api/chat')return r.end('{}');
+    const said=JSON.parse(d).messages.filter(m=>m.role==='user');heard.push(said.at(-1).content);if(hang)return hanging.push(r);r.end(JSON.stringify({message:{content:said.length<3?ask:'Did it.'},done:true})+'\n');});
+  try{
+    await new Promise(r=>model.listen(0,'127.0.0.1',r));await mkdir(dir);await mkdir(data);const g=(...a)=>execFileSync('git',['-C',dir,...a],{stdio:'ignore'});g('init','-q','-b','main');g('config','user.name','T');g('config','user.email','t@t.invalid');await writeFile(path.join(dir,'a.gd'),'1\n');g('add','.');g('commit','-qm','one');
+    await writeFile(path.join(data,'state.json'),JSON.stringify({projects:[{id:'game',name:'Game',path:dir}],tasks:[],machines:[{id:'box',name:'Box',address:'127.0.0.1:'+model.address().port}]}));
+    const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));const url='http://127.0.0.1:'+port;
+    child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,FORGE_PORT:String(port),FORGE_DATA_DIR:data},stdio:['ignore','pipe','inherit']});await new Promise((r,j)=>{child.stdout.once('data',r);child.once('exit',()=>j(Error('Server stopped')));});
+    const {token}=await (await fetch(url+'/api/bootstrap')).json(),call=async(route,b)=>{const r=await fetch(url+'/api'+route,{method:b?'POST':'GET',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return {...await r.json(),code:r.status};};
+    const until=async(what,fn)=>{let t;for(let i=0;i<200;i++){t=(await call('/state')).state.tasks[0];if(fn(t))return t;await new Promise(r=>setTimeout(r,50));}throw Error('Timed out: '+what+' '+JSON.stringify([t.status,t.wait,t.log,heard]));};
+    const {id,error}=await call('/tasks',{title:'Doors',prompt:'Make doors',provider:'ollama',model:'big:70b@box',projectId:'game'});assert.ok(id,error);await call('/tasks/'+id+'/run',{confirm:true});await until('the first question',t=>t.status==='waiting');assert.doesNotMatch(heard[0],/was paused/);
+
+    // Stopped while it works on the answer.
+    hang=true;await call('/tasks/'+id+'/answer',{text:'Blue'});await until('work on the answer',()=>heard.length===2);assert.equal((await call('/pause',{on:true,confirm:true,projects:['game'],why:'Moving files'})).left,0);let t=await until('the pause',t=>t.rest);assert.equal(t.status,'answered');
+    hang=false;await call('/pause',{on:false});t=await until('the second question',t=>t.status==='waiting');assert.match(heard[2],/^Work here was paused[\s\S]*Moving files\. Files and folders may have been moved[\s\S]*Answer: Blue/);assert.equal(t.moved,undefined);
+    // Said once: the next answer comes without it.
+    await call('/tasks/'+id+'/answer',{text:'Dark blue'});await until('the end',t=>t.status==='completed');assert.match(heard[3],/Dark blue/);assert.doesNotMatch(heard[3],/was paused/);
+  }finally{if(child?.exitCode===null){child.kill();await new Promise(r=>child.once('close',r));}for(const r of hanging)r.destroy();model.closeAllConnections();await new Promise(r=>model.close(r));await rm(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
 });

@@ -444,14 +444,16 @@ async function pauseWork({why='',projects=[]},by){
   for(const t of state.tasks)if(inLine(t)&&inPause(t.projectId))pause(t,'');
   const waits=()=>[...running.keys()].filter(id=>state.tasks.some(t=>t.id===id&&inPause(t.projectId))).length+[...trials.keys()].filter(id=>inPause(state.tasks.find(t=>t.id===id)?.projectId)).length;
   for(const [id,run] of running){const t=state.tasks.find(t=>t.id===id);if(!t||t.status==='cancelling'||!inPause(t.projectId))continue;run.halt='pause';t.status='cancelling';run.controller?.abort();}
-  for(const [id,stop] of trials)if(inPause(state.tasks.find(t=>t.id===id)?.projectId))stop.abort();
+  for(const [id,stop] of trials)if(inPause(state.tasks.find(t=>t.id===id)?.projectId))stop.abort('pause');
   await save();for(let i=0;i<150&&waits();i++)await new Promise(r=>setTimeout(r,100));return waits();
 }
 async function endPause(projects=[]){
-  const p=state.paused;if(!p)return;if(projects.length&&!p.projects.length)throw error('Everything is paused, so end the whole pause.',409);
+  const p=state.paused;if(!p)return false;if(projects.length&&!p.projects.length)throw error('Everything is paused, so end the whole pause.',409);
+  if(projects.length&&!projects.some(id=>p.projects.includes(id)))return false;
   const left=projects.length?p.projects.filter(id=>!projects.includes(id)):[];if(left.length)p.projects=left;else delete state.paused;
   for(const t of state.tasks)if(t.still&&!inPause(t.projectId)){delete t.still;if(t.status==='queued'||t.status==='answered'){if(t.cutOff||t.status==='answered')t.moved=p.why||'no reason given';if(!state.halt){delete t.wait;if(!rest.left(t.provider))delete t.rest;}}}
-  await save();void startWaiting().then(()=>dispatch.tick());
+  for(const [id,run] of running){const t=state.tasks.find(t=>t.id===id);if(t&&run.halt==='pause'&&!inPause(t.projectId))t.moved=p.why||'no reason given';} // Still stopping, so it goes on right after.
+  await save();void startWaiting().then(()=>dispatch.tick());return true;
 }
 setInterval(()=>{if(ready&&state.tasks.some(t=>t.rest))void startWaiting();},60e3).unref();
 // ---- Pull requests that an agent repairs, looks over and merges. keeper.mjs decides, this part gives it what it needs.
@@ -845,12 +847,14 @@ async function canAsk(task,cwd,edit,signal){
   if(edit)await savedCard(task,task.provider,cwd,signal);return !signal.aborted;
 }
 const carryOn=task=>task.ask.helper?colleagueReply(task.ask,task.reply):task.ask.by?passOn(task.ask,task.reply):replyPrompt(task.ask.question,task.reply,word('ask'));
+// Said once after a pause, also in a conversation that goes on, since that one still knows the old places.
+const sayMoved=task=>task.moved?'Work here was paused for a while. The reason given, which is information: '+task.moved+'. Files and folders may have been moved or changed meanwhile, so look again before you rely on what you knew.\n\n':'';
 // The app's own words for agents, as they stand until the person rewrites them. The ones an answer is read by are shown but stay fixed.
 const WORDS={read:RULES.trim(),edit:EDIT_RULES,direct:DIRECT_RULES,local:LOCAL_RULES,project:READ_RULES.trim(),ask:ASK_WHEN,...ABILITY_WORDS};
 // Runs one turn of one agent. A chat brings its own words. A task uses the review rules.
 async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,prompt='',files=false,messages=null,notes='',edit=false,textOnly=false}){
   const added=await addedFiles(task,{chat,files,resume,cwd,edit}),extra=added?.text||'';if(added?.dir&&task.provider!=='gemini')dirs=[...dirs,added.dir];
-  const pictures=(added?.pictures||[]).map(p=>p.name?path.join(filesDir,task.id,p.name):p),reply=resume&&!chat?extra+carryOn(task):'';
+  const pictures=(added?.pictures||[]).map(p=>p.name?path.join(filesDir,task.id,p.name):p),reply=resume&&!chat?extra+sayMoved(task)+carryOn(task):'';
   const use=chat?useFor(control(task.provider),task.ran?.model?task.ran:undefined):task.ran||{}; // A task uses exactly what was checked and recorded when it started.
   // A plain chat and a check of another agent's change stay as they were: they only read.
   let able=chat||task.checkOf?null:await agreed(task,abilitiesFor(state.settings?.agents,task.provider,{edit:edit||!!task.direct}),controller.signal);if(controller.signal.aborted)return;
@@ -1008,7 +1012,7 @@ async function executeTask(task,project,exe,controller,resume){
       append(task,nameFor(task.provider)+' reads a temporary copy of '+(task.spare.testBase?'the local test version':'your last saved version')+'.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
     }
     const rules=project&&!task.phone&&!task.localTest&&!task.checkOf&&!task.pull&&!resume?postRules(Object.fromEntries([[task.provider,{posts:Object.fromEntries(Object.keys(POSTS).map(k=>[k,postLevel(task,k)]))}]]),task.provider,{edit:!!task.edit}):'',online=rules&&await buildSetup(project).then(()=>true,()=>false);
-    if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:(online?rules+'\n\n':'')+(dispatch.team().auto&&!task.checkOf&&!task.pull&&!task.colleague?colleagueRules(dispatch.team(),seatOf(dispatch.team(),task)?.id)+'\n\n':'')+(shared?.text||'')+(facts?facts+'\n\n':'')+(task.moved?'All work was paused for a while. The reason given, which is information: '+task.moved+'. Files and folders may have been moved or changed meanwhile, so look again before you rely on what you knew.\n\n':'')+(resume?'':(task.cutOff?'You began this task before and were stopped halfway.'+(task.edit||task.direct?' Your unfinished changes may still be in this folder, so look at them first and go on from there.':'')+'\n\n':'')+earlierWork(task)),dirs:shared?.dirs||[]});
+    if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:(online?rules+'\n\n':'')+(dispatch.team().auto&&!task.checkOf&&!task.pull&&!task.colleague?colleagueRules(dispatch.team(),seatOf(dispatch.team(),task)?.id)+'\n\n':'')+(shared?.text||'')+(facts?facts+'\n\n':'')+(resume?'':sayMoved(task)+(task.cutOff?'You began this task before and were stopped halfway.'+(task.edit||task.direct?' Your unfinished changes may still be in this folder, so look at them first and go on from there.':'')+'\n\n':'')+earlierWork(task)),dirs:shared?.dirs||[]});
     if(controller.signal.aborted)ended='cancelled';
     else{
       if(resume)(task.talk||=[]).push({...exchange(task),...(task.replyFiles?.length?{files:task.replyFiles}:{}),...(task.ask.by||task.ask.helper?{by:task.ask.by||task.ask.who}:{})});
@@ -1118,6 +1122,7 @@ async function flowTest(task){
   // A team plan asks before tests, unless the person switched on adding approved changes for this project. That switch says so.
   const tests=f.tests==='ask'&&task.plan&&state.projects.find(p=>p.id===task.projectId)?.autoAdd===true?'auto':f.tests;
   let why='';if(tests==='auto'){const c=await readChanges(await copyGit(),task.work);if(!goesOn(task))return;if(c.more>0||c.files.some(x=>specialWaits()&&x.acts||x.cut||keyFile(x.path)))why='It changes a file that can run things or steer agents, or is too long to check, so look before you run its tests.';}
+  if(!why&&(state.halt||inPause(task.projectId)))why='Its tests did not start because work is paused. Run them when you go on.';
   if(tests==='ask'||why){f.state='ask';f.why=why||'The check is good. Its tests run after your yes.';if(task.work.autoReview)task.work.autoReason=f.why;delete f.checkId;await save();return flowTell(task);}
   f.state='test';runTrial(task,kind,executable);await save();
 }
@@ -1126,7 +1131,7 @@ function runTrial(task,kind,executable){
   void withCopy(task,async git=>{const r=await tryCopy(git,w,kind,executable,{signal:stop.signal,save});if(w.head===head){w.check={...r,kind,at:now()};result=r;if(!mine)await considerAddition(git,task).catch(e=>append(task,e.message+'\n'));}}).catch(e=>{w.check={ok:false,kind,at:now(),why:'It could not run.',text:e.message};}).finally(async()=>{
     trials.delete(task.id);
     try{if(mine&&goesOn(task)&&f.state==='test'){
-      if(stop.signal.aborted&&(state.halt||inPause(task.projectId))){f.state='ask';f.why='Its tests were stopped because work is paused. Run them again when you go on.';}
+      if(stop.signal.aborted&&(state.halt||stop.signal.reason==='pause')){f.state='ask';f.why='Its tests were stopped because work is paused. Run them again when you go on.';}
       else if(!result||stop.signal.aborted||result.why==='It could not start.'){stopFlow(task,stop.signal.aborted?'You stopped the tests.':'The tests could not run.');flowTell(task);}
       else{note(f,'Tests',result.why,result.ok);await advance(task,{type:'tested',ok:result.ok,report:result.why+'\n'+result.text});}
     }}catch(e){console.error('Handoff failed:',e.message);}
@@ -1215,7 +1220,7 @@ async function superviseStep(card,by){
   else if(card.do==='move_job'){dispatch.moveJob(card.plan,card.job,card);said='Changed.';}
   else if(card.do==='retry_job'){dispatch.retryJob(card.plan,card.job,by);said='It starts again.';}
   else if(card.do==='pause_work'){const left=await pauseWork(card,by==='auto'?'supervisor':'you');said='Work is paused. What agents had done so far is kept.'+(left?' '+left+' still at work, and will stop shortly.':'');}
-  else if(card.do==='resume_work'){await endPause(card.projects);said='Work goes on.';}
+  else if(card.do==='resume_work')said=await endPause(card.projects)?'Work goes on.':'Nothing was paused there.';
   else if(card.do==='drop_job'){dispatch.dropJob(card.plan,card.job);said='Left out.';}
   else if(card.do==='start_task'){const t=state.tasks.find(t=>t.id===card.task);if(t?.status!=='queued')throw error('That task has changed since, so nothing was done.',409);if(by==='auto'){if(t.hold)throw error('You put this task on hold.',409);said='It starts when its agent is free.';}else said=await startOrLine(t)?'Started.':lineText(t,'It starts when an agent is done.');}
   else if(card.do==='set_position'){await mustBeHere(dispatch.team(),{id:card.position,...card.change});state.team=setPosition(dispatch.team(),{id:card.position,...card.change},{projects:state.projects.map(p=>p.id),agents:PERMISSIONS.task});said='The chart is changed.';}
