@@ -9,7 +9,7 @@ import {parseAsk} from '../asks.mjs';
 import {createGpu,heldBy,readMemory} from '../gpu.mjs';
 import {createDispatch} from '../dispatch.mjs';
 import {parseSteps,facts} from '../staff.mjs';
-import {above,applyChart,blankTeam,colleagueRules,currentTeam,dueAt,onShift,passedOn,readHours,seatOf,setRoutine,traitsOf,undoChart,dropPosition,inHours,jobPrompt,jobState,jobWait,localWait,onThisPc,readWhen,record,setPosition,setRules,suggestTeam,swapLead,teamFacts} from '../team.mjs';
+import {above,applyChart,blankTeam,colleagueRules,currentTeam,dueAt,onShift,passedOn,readHours,seatOf,setRoutine,traitsOf,undoChart,dropPosition,inHours,jobPrompt,jobState,jobWait,localWait,onThisPc,rankFit,readWhen,record,setPosition,setRules,suggestTeam,swapLead,teamFacts} from '../team.mjs';
 
 let n=0;const newId=()=>'pos-'+(++n),known={projects:['p','q'],agents:['claude','codex','ollama']};
 const chart=()=>suggestTeam([{provider:'claude'},{provider:'codex'},{provider:'ollama',model:'qwen3.5:9b',tools:true}],newId,[{agent:'ollama',model:'qwen3.5:9b'}]),of=(t,title)=>t.positions.find(p=>p.title===title);
@@ -23,7 +23,7 @@ test('the chart holds thirty positions and refuses a thirty-first',()=>{
 });
 
 test('the chart keeps to known agents, one name each, and nobody reports in a circle',()=>{
-  let t=chart();assert.deepEqual(t.positions.map(p=>p.title),['Supervisor','Lead programmer','Test and review lead','Notes helper']);assert.deepEqual(above(t,of(t,'Notes helper').id).map(p=>p.title),['Lead programmer','Supervisor']);assert.equal(of(t,'Lead programmer').model,'opus');assert.equal(t.supervisor,t.positions[0].id);assert.equal(t.auto,false,'nothing starts by itself at first');
+  let t=chart();assert.deepEqual(t.positions.map(p=>p.title),['Supervisor','Lead programmer','Test and review lead','Notes helper','Research lead']);assert.deepEqual(above(t,of(t,'Notes helper').id).map(p=>p.title),['Lead programmer','Supervisor']);assert.equal(of(t,'Lead programmer').model,'opus');assert.equal(t.supervisor,t.positions[0].id);assert.equal(t.auto,false,'nothing starts by itself at first');
   const lead=of(t,'Lead programmer'),sup=t.positions[0];t=setPosition(t,{newId:'x1',title:'Tester',agent:'codex',boss:lead.id,jobs:['check'],projects:['q']},known);
   for(const b of [{newId:'y',title:'tester',agent:'codex'},{newId:'y',title:'New',agent:'cursor'},{newId:'y',title:'New',agent:'ollama'},{newId:'y',title:'',agent:'codex'},{newId:'y',title:'N',agent:'codex',jobs:['rule the world']},{newId:'y',title:'N',agent:'codex',projects:['zz']},{id:lead.id,boss:'x1'},{id:lead.id,boss:lead.id},{id:'gone'},{newId:'y',title:'N',agent:'codex',boss:'nobody'}])assert.throws(()=>setPosition(t,b,known),e=>e.status>=400);
   assert.equal(setPosition(t,{id:lead.id,agent:'codex'},known).positions.find(p=>p.id===lead.id).model,'');
@@ -124,11 +124,11 @@ test('posted tasks start by themselves only when that is on, and never past a li
 });
 test('a suggested chart leaves local models out until the person has one on the chart',()=>{
   const here=[{provider:'claude'},{provider:'ollama',model:'a:1b',tools:true},{provider:'ollama',model:'b:2b',tools:true}];
-  assert.deepEqual(suggestTeam(here,newId).positions.map(p=>p.agent),['claude','claude']);assert.equal(suggestTeam(here,newId,[{agent:'ollama',model:'b:2b'}]).positions.at(-1).model,'b:2b');assert.ok(!suggestTeam(here,newId,[{agent:'ollama',model:'gone:1b'}]).positions.some(p=>p.agent==='ollama'));
+  assert.deepEqual(suggestTeam(here,newId).positions.map(p=>p.title),['Supervisor','Lead programmer','Research lead']);assert.ok(suggestTeam(here,newId,[{agent:'ollama',model:'b:2b'}]).positions.some(p=>p.model==='b:2b'));assert.ok(!suggestTeam(here,newId,[{agent:'ollama',model:'gone:1b'}]).positions.some(p=>p.agent==='ollama'));
   assert.deepEqual(suggestTeam(here.slice(1),newId).positions,[]);
 });
 test('a position whose agent is not on this PC says so and starts nothing',async()=>{
-  const w=pretend({missing:async a=>a==='goose'?'Goose is not installed on this PC.':''}),p=of(w.state.team,'Notes helper');Object.assign(p,{agent:'goose',model:''});
+  const w=pretend({missing:async a=>a==='goose'?'Goose is not installed on this PC.':''}),p=of(w.state.team,'Notes helper');Object.assign(p,{agent:'goose',model:''});w.state.team.cover=false;
   const plan=w.d.addPlan({name:'x',jobs:[{n:'1',title:'J',projectId:'p',position:p.id,prompt:'do',edit:false,check:'',after:[],when:'now'}]},'you');w.state.tasks=[posted('t',{provider:'goose'})];await w.d.tick();
   assert.equal(w.started.length,0);assert.match(plan.jobs[0].why,/not installed/);assert.match(w.state.tasks.find(t=>t.id==='t').wait,/not installed/);
 });
@@ -155,6 +155,38 @@ test('a plan runs in order, uses the stand-in, reports once and asks before real
   const y=pretend({reach:()=>'pc'}),k={n:'1',title:'E',projectId:'p',position:y.pos('Notes helper'),prompt:'do',edit:true,check:'',after:[],when:'now'},own=y.d.addPlan({name:'x',jobs:[k]},'auto');await y.d.tick();assert.equal(y.started.length,0);assert.equal(own.jobs[0].asks,true);own.jobs[0].ok=true;await y.d.tick();assert.equal(y.started[0].direct,true);
   y.end(y.started[0],'failed',{log:'Broke\n'});await y.d.tick();assert.equal(own.jobs[0].state,'stuck');assert.match(y.reports[0],/a job stopped[\s\S]*Broke/);y.d.retryJob(own.id,own.jobs[0].id);assert.equal(own.jobs[0].state,'waiting');y.d.stopPlan(own.id);assert.equal(own.closed,true);
   assert.throws(()=>y.d.addPlan({name:'x',jobs:[{...k,position:'gone'}]},'you'),/changed since/);
+});
+const full={windows:[{used:100,label:'5 hours'}]},job=(w,title,more)=>({n:'1',title:'J',projectId:'p',position:w.pos(title),prompt:'do',edit:false,check:'',after:[],when:'now',...more});
+test('the best fit comes first: its work, its record and what it has in hand, and local models keep to their own work',()=>{
+  const t=chart(),names=o=>rankFit(t,{projectId:'p',...o}).map(p=>p.title);assert.equal(names({kind:'build',edit:true})[0],'Lead programmer');assert.equal(names({kind:'check'})[0],'Test and review lead');assert.ok(!names({kind:'build',edit:true}).includes('Notes helper'));assert.equal(names({kind:'read'})[0],'Notes helper');
+  const lead=of(t,'Lead programmer'),load=n=>rankFit(t,{kind:'build',projectId:'p',load:{[lead.id]:n}})[0].title;assert.equal(load(0),'Lead programmer');assert.equal(load(4),'Test and review lead','work is spread');
+  assert.equal(rankFit(t,{kind:'build',projectId:'p',rows:[{agent:'claude',model:'opus',projectId:'p',done:0,added:0,failed:6,back:0,out:0}]})[0].title,'Test and review lead','the record counts');
+  assert.equal(names({kind:'web'})[0],'Research lead');of(t,'Research lead').projects=['q'];assert.ok(!names({kind:'web'}).includes('Research lead'));
+  const r=parseSteps('supervisor',steps({do:'plan',name:'D',jobs:[{title:'a',project:'Game',prompt:'b',kind:'build',edit:true},{title:'b',project:'Game',prompt:'b',kind:'check'}]}),state,null,{team:chart(),can:()=>true});assert.deepEqual(r.cards[0].jobs.map(j=>j.kind),['build','check']);assert.match(r.cards[0].more,/Lead programmer[\s\S]*Test and review lead/);
+});
+test('when an agent is out, the next best takes its job and its lead, and only real absence counts',async()=>{
+  const w=pretend();for(const p of w.state.team.positions)p.backup='';w.limits.claude=full;
+  const plan=w.d.addPlan({name:'x',jobs:[job(w,'Lead programmer',{kind:'build',edit:true,check:w.pos('Test and review lead')})]},'auto');await w.d.tick();
+  assert.equal(w.started[0].provider,'codex');assert.equal(w.started[0].position,w.pos('Test and review lead'));assert.match(plan.jobs[0].why,/Test and review lead does it\. claude is out of usage/);
+  const a=await w.d.acting();assert.equal(a.position.agent,'codex');assert.equal(a.standIn,true);w.limits.codex=full;assert.equal((await w.d.acting()).position.agent,'ollama','a free local model when nobody else can');
+  // Its own agent is back, so the next job is its own again. Switched off, the work waits.
+  w.end(w.started[0],'completed');delete w.limits.claude;delete w.limits.codex;w.d.addPlan({name:'y',jobs:[job(w,'Lead programmer')]},'auto');await w.d.tick();assert.equal(w.started[1].provider,'claude');w.end(w.started[1],'completed');
+  w.limits.claude=full;w.state.team.cover=false;w.d.addPlan({name:'z',jobs:[job(w,'Lead programmer')]},'auto');await w.d.tick();assert.equal(w.started.length,2);assert.equal((await w.d.acting()).standIn,undefined);
+  // A local model that waits for the PC is not gone, so no paid agent takes its work.
+  const l=pretend();l.state.team.local.when='away';l.seen.away=false;of(l.state.team,'Notes helper').backup='';l.d.addPlan({name:'x',jobs:[job(l,'Notes helper')]},'auto');await l.d.tick();assert.equal(l.started.length,0);
+  // A change is checked by another agent than the one that made it, when there is one.
+  const c=pretend();c.state.team=setPosition(c.state.team,{newId:'grok-1',title:'Second pair of eyes',agent:'grok',jobs:['check']},{...known,agents:['grok']});c.limits.claude=full;c.d.addPlan({name:'x',jobs:[job(c,'Lead programmer',{edit:true,check:c.pos('Test and review lead')})]},'auto');await c.d.tick();assert.equal(c.started[0].provider,'codex');assert.equal(c.started[0].flow.check,'grok');
+});
+test('a job whose agent ran out halfway goes on with another in the same copy, and your own tasks wait',async()=>{
+  const w=pretend({full:()=>false}),plan=w.d.addPlan({name:'x',jobs:[job(w,'Lead programmer',{edit:true})]},'auto');await w.d.tick();const t=w.started[0];assert.equal(t.provider,'claude');assert.deepEqual(t.use,{model:'opus'});
+  w.limits.claude=full;w.end(t,'queued',{rest:true,go:1,cutOff:true,session:'s',wait:'Paused.',work:{state:'open',dir:'/x'}});const own=posted('own',{provider:'claude',rest:true,go:1,status:'queued'});w.state.tasks.push(own);await w.d.tick();
+  assert.equal(t.provider,'codex');assert.equal(t.session,null);assert.equal(t.use,undefined);assert.equal(t.work.dir,'/x');assert.equal(t.cutOff,true);assert.equal(t.rest,undefined);assert.equal(plan.jobs[0].state,'working');assert.match(plan.jobs[0].why,/took over/);assert.match(t.log,/took over/);
+  assert.equal(own.provider,'claude');assert.equal(own.rest,true);
+  // Its check goes to another agent as well, never to the one that made the change.
+  w.end(t,'review',{flow:{check:'grok',state:'check'}});w.state.team=setPosition(w.state.team,{newId:'cop',title:'Copilot eyes',agent:'copilot',jobs:['check']},{...known,agents:['copilot']});w.limits.grok=full;
+  const k=posted('k',{provider:'grok',checkOf:t.id,rest:true,go:1});w.state.tasks.push(k);await w.d.tick();assert.equal(k.provider,'copilot');assert.equal(t.flow.check,'copilot');
+  // One that cannot start stays as it was.
+  const z=pretend({startTask:async()=>{throw Error('No program');}});const q=posted('q',{provider:'claude',rest:true,go:1,plan:'pl',position:z.pos('Lead programmer'),session:'s'});z.state.tasks=[q];z.state.plans=[{id:'pl',name:'x',jobs:[{id:'j',n:'1',taskId:'q',state:'working',projectId:'p',position:z.pos('Lead programmer'),after:[],when:'now'}],reports:0}];z.limits.claude=full;await z.d.tick();assert.equal(q.provider,'claude');assert.equal(q.session,'s');assert.equal(q.rest,true);
 });
 test('a question goes to a colleague and comes back, or to the person when nobody can answer',async()=>{
   const w=pretend(),t=posted('t',{status:'waiting',provider:'claude',position:w.pos('Lead programmer'),ask:{to:'notes helper',question:'Where?',options:[],context:''}});w.state.tasks=[t];
@@ -205,7 +237,7 @@ console.log(JSON.stringify({type:'thread.started',thread_id:'0a1b2c3d-1111-4222-
     const m=c.messages.at(-1);assert.deepEqual(m.cards.map(k=>[k.do,k.status]),[['plan','open'],['set_team','open']]);assert.equal((await call('/api/state')).state.tasks.length,0,'nothing starts before the click');
     assert.equal((await call('/api/chats/'+id+'/card',{at:m.at,card:'1',choice:'do'})).code,200);await until('the plan did not finish',s=>s.plans?.[0]?.closed);await new Promise(r=>setTimeout(r,600));c=(await call('/api/state')).state.chats.find(c=>c.id===id);assert.ok(!c.messages.some(m=>m.from==='app'),'off means that the supervisor is not started either');
     // Switched on: neither the plan nor the change of the team needs a click, and the change can be undone.
-    assert.equal((await call('/api/team',{do:'rules',rules:{auto:true}})).team.auto,true);await call('/api/chats/'+id+'/say',{text:'Again'});c=await until('no follow-up',s=>{const c=s.plans.length===2&&s.plans[0].closed&&idle(s);return c&&c.messages.at(-1).text==='All good.'&&c;});assert.ok(c.messages.some(m=>m.from==='app'));assert.deepEqual(c.messages.findLast(m=>m.cards?.length).cards.map(k=>k.status),['done','done']);t=await call('/api/team');assert.deepEqual(t.team.positions[1].jobs,['read']);assert.equal(t.log.length,1);t=await call('/api/team',{do:'undo',id:t.log[0].id});assert.deepEqual(t.team.positions[1].jobs,['build']);assert.equal((await call('/api/team',{do:'undo',id:t.log[0].id})).code,404);
+    assert.equal((await call('/api/team',{do:'rules',rules:{auto:true}})).team.auto,true);await call('/api/chats/'+id+'/say',{text:'Again'});c=await until('no follow-up',s=>{const c=s.plans.length===2&&s.plans[0].closed&&idle(s);return c&&c.messages.at(-1).text==='All good.'&&c;});assert.ok(c.messages.some(m=>m.from==='app'));assert.deepEqual(c.messages.findLast(m=>m.cards?.length).cards.map(k=>k.status),['done','done']);t=await call('/api/team');assert.deepEqual(t.team.positions[1].jobs,['read']);assert.equal(t.log.length,1);t=await call('/api/team',{do:'undo',id:t.log[0].id});assert.deepEqual(t.team.positions[1].jobs,['build','small']);assert.equal((await call('/api/team',{do:'undo',id:t.log[0].id})).code,404);
     t=await call('/api/team',{do:'routine',routine:{title:'Nightly',prompt:'Look around',projectId:p.id,position:t.team.positions[1].id,at:'03:00',days:[1]}});assert.equal(t.routines[0].title,'Nightly');t=await call('/api/team',{do:'routine_off',id:t.routines[0].id,off:true});assert.equal(t.routines[0].off,true);t=await call('/api/team',{do:'routine_gone',id:t.routines[0].id});assert.equal(t.routines.length,0);
     const ask=await call('/api/tasks',{title:'Ask',prompt:'ASKFIRST',provider:'codex',projectId:p.id});let done=await until('the question was not answered',s=>{const t=s.tasks.find(t=>t.id===ask.id);return t.status==='completed'&&t;});assert.equal(done.answer,'Done with help');assert.equal(done.talk[0].by,'Supervisor');
     assert.match((await call('/api/team')).talk[0].answer,/doors\.gd/);const words=(await readFile(seen,'utf8')).trim().split('\n').map(JSON.parse);assert.ok(words.some(w=>w.includes('Your colleague Supervisor answered')&&w.includes('not from the person')));

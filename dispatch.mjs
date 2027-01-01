@@ -5,7 +5,7 @@ import {PERMISSIONS} from './controls.mjs';
 import {destination} from './changes.mjs';
 import {readFlow} from './flow.mjs';
 import {outOfUsage} from './limits.mjs';
-import {above,currentTeam,colleaguePrompt,dueAt,hoursText,onShift,passedOn,seatOf,ended,isLocal,jobPrompt,jobState,jobWait,localWait,onThisPc} from './team.mjs';
+import {above,currentTeam,colleaguePrompt,dueAt,hoursText,onShift,passedOn,seatOf,ended,isLocal,kindOf,loads,rankFit,record,jobPrompt,jobState,jobWait,localWait,onThisPc} from './team.mjs';
 
 const fail=(message,status=409)=>Object.assign(Error(message),{status}),REPORTS=8,ASKS=3,now=()=>new Date().toISOString();
 export function createDispatch(app){
@@ -27,7 +27,41 @@ export function createDispatch(app){
   async function acting(seen){
     const boss=position(team().supervisor),up=position(boss?.backup);if(!boss)return {position:null,why:''};
     const no=p=>seen?waitAt(p,{what:'supervisor'},seen):isLocal(p.agent)?barred(p.agent,'supervisor'):wait({agent:p.agent,model:p.model,what:'supervisor'},last),why=await no(boss);
-    return why&&up&&!await no(up)?{position:up,why,standIn:true}:{position:boss,why};
+    if(!why)return {position:boss,why};
+    // First the stand-in, then those who lead others, and a free local model only when nobody else can.
+    const t=team(),leads=p=>t.positions.some(x=>x.boss===p.id),rank=p=>(isLocal(p.agent)?2:0)+(leads(p)?0:1);
+    for(const p of [up,...(t.cover&&await gone(boss,{what:'supervisor'},seen||last)?t.positions.filter(p=>p!==up&&p.id!==boss.id&&PERMISSIONS.supervisor.includes(p.agent)).sort((a,b)=>rank(a)-rank(b)):[])])if(p&&!await no(p))return {position:p,why,standIn:true};
+    return {position:boss,why};
+  }
+
+  // ---- When someone cannot work, the next best takes over, and it goes back by itself once they can.
+  // Why an agent is really out: used up, not here or not allowed. Working hours and the rules for your PC are only a matter of waiting.
+  const gone=async(p,more,seen)=>isLocal(p.agent)?barred(p.agent,more.what||'task',more.projectId)||await missing(p.agent,p.model):onShift(p.hours)?wait({agent:p.agent,model:p.model,...more},seen):'';
+  async function coverFor(p,job,seen,{not=[]}={}){
+    const t=team(),b=p&&position(p.backup),can=async x=>!await waitFor(x,{...job,use:null},seen);
+    if(b&&!not.includes(b.id)&&(!b.projects.length||!job.projectId||b.projects.includes(job.projectId))&&await can(b))return b;
+    if(!t.cover||p&&!await gone(p,{projectId:job.projectId,what:job.edit?'edit':'task'},seen))return null;
+    const st=getState();for(const x of rankFit(t,{kind:kindOf(job,p),projectId:job.projectId,edit:job.edit,not:[p?.id,...not],rows:record(st.tasks,st.projects),load:loads(plans(),st.tasks)}))if(await can(x))return x;
+    return null;
+  }
+  // Another agent that can check a change now, and that did not make it.
+  async function checkerFor(maker,projectId,seen){
+    for(const x of rankFit(team(),{kind:'check',projectId}))if(x.agent!==maker&&PERMISSIONS.check.includes(x.agent)&&!await waitAt(x,{projectId,what:'check'},seen))return x;return null;
+  }
+  const useFrom=p=>p.agent!=='ollama'&&(p.model||p.effort)?{use:{...(p.model?{model:p.model}:{}),...(p.effort?{effort:p.effort}:{})}}:{};
+  // Work of a plan that was under way when its agent ran out goes on with someone else, in the same copy.
+  async function handOver(seen){
+    if(!team().cover)return;const st=getState();
+    for(const t of [...st.tasks]){
+      if(full())return;if(!t.rest||t.status!=='queued'||running.has(t.id)||!await wait({agent:t.provider,model:t.model||'',projectId:t.projectId,what:t.checkOf?'check':'task'},seen))continue;
+      const maker=t.checkOf&&st.tasks.find(x=>x.id===t.checkOf),plan=(maker||t).plan&&plans().find(p=>p.id===(maker||t).plan&&!p.paused),job=plan?.jobs.find(j=>j.taskId===(maker||t).id);if(!job||t.direct)continue;
+      const from=position(t.position)||position(job.position),to=maker?await checkerFor(maker.provider,t.projectId,seen):await coverFor(from,job,seen);
+      if(!to||to.agent===t.provider||t.edit&&to.agent==='ollama'||!t.rest||t.status!=='queued'||running.has(t.id))continue;
+      const was={provider:t.provider,model:t.model,use:t.use,position:t.position,session:t.session,wait:t.wait,go:t.go};
+      Object.assign(t,{provider:to.agent,model:to.agent==='ollama'?to.model:null,session:null,...(maker?{}:{position:to.id})});delete t.use;Object.assign(t,useFrom(to));delete t.rest;delete t.wait;if(maker?.flow)maker.flow.check=to.agent;
+      try{await startTask(t);append(t,nameFor(was.provider)+' cannot work now, so '+to.title+' ('+nameFor(to.agent)+') took over.\n');if(!maker)job.why=to.title+' took over, because '+nameFor(was.provider)+' cannot work now.';}
+      catch(e){if(t.status!=='queued')continue;if(e.later){t.go||=Date.now();continue;}Object.assign(t,was,{rest:true});if(!was.use)delete t.use;if(maker?.flow)maker.flow.check=was.provider;}
+    }
   }
 
   // ---- Plans.
@@ -47,17 +81,20 @@ export function createDispatch(app){
     const st=getState();st.tasks.unshift(task);try{await startTask(task);return '';}catch(e){if(task.status==='queued')st.tasks=st.tasks.filter(t=>t!==task);else return '';if(e.later||e.rest)return 'later';return e.message;}
   }
   async function startJob(plan,job,seen){
-    let p=position(job.position);if(!p){job.state='stuck';job.why='Its position is no longer on the chart.';return true;}
+    let p=position(job.position),out='';if(!p&&team().cover)p=await coverFor(null,job,seen);if(!p){job.state='stuck';job.why='Its position is no longer on the chart.';return true;}
     let why=await waitFor(p,job,seen);
-    if(why&&p.backup){const b=position(p.backup);if(b&&(!b.projects.length||b.projects.includes(job.projectId))&&!await waitFor(b,{...job,use:null},seen)){p=b;why='';}}
+    if(why){const b=await coverFor(p,job,seen);if(b){out=why;p=b;why='';}}
     if(why){job.why=why;return false;}
     const direct=job.edit&&p.agent==='ollama'&&reach()==='pc'&&destination(getState().projects.find(x=>x.id===job.projectId))!=='test';
     if(direct&&plan.by!=='you'&&!job.ok){job.why='It would change your real files at once, so it needs your yes.';job.asks=true;return false;}
-    const edit=job.edit&&!direct,checker=edit&&job.check&&position(job.check),flow=checker&&PERMISSIONS.check.includes(checker.agent)?readFlow({check:checker.agent,rounds:2,tests:'ask'}):null;
+    const edit=job.edit&&!direct;let checker=edit&&job.check&&position(job.check);
+    // The one that checks must be another agent than the one that made it, and able to work.
+    if(checker&&team().cover&&(checker.agent===p.agent||await gone(checker,{projectId:job.projectId,what:'check'},seen)))checker=await checkerFor(p.agent,job.projectId,seen)||checker;
+    const flow=checker&&PERMISSIONS.check.includes(checker.agent)?readFlow({check:checker.agent,rounds:2,tests:'ask'}):null;
     const use=p.id===job.position&&job.use?job.use:{model:p.model,effort:p.effort};
     const task={id:randomUUID(),title:job.title,prompt:jobPrompt(plan,job).slice(0,60000),projectId:job.projectId,provider:p.agent,model:p.agent==='ollama'?p.model:null,status:'queued',createdAt:now(),log:'',answer:'',auto:true,position:p.id,plan:plan.id,...(edit?{edit:true}:{}),...(direct?{direct:true}:{}),...(flow?{flow}:{}),...(job.card?{card:job.card}:{}),...(p.agent!=='ollama'&&(use.model||use.effort)?{use:{...(use.model?{model:use.model}:{}),...(use.effort?{effort:use.effort}:{})}}:{})};
     const no=await begin(task);if(no==='later')return false;if(no){job.state='stuck';job.why=no;return true;}
-    job.taskId=task.id;job.state='working';job.why=p.id===job.position?'':'Done by the stand-in, '+p.title+'.';delete job.asks;return true;
+    job.taskId=task.id;job.state='working';job.why=p.id===job.position?'':p.title+' does it. '+(out||'Its own position is gone.');delete job.asks;return true;
   }
   // Follows the tasks behind the jobs, and tells the supervisor once when a plan is through or a job stopped.
   function follow(plan){
@@ -104,7 +141,7 @@ export function createDispatch(app){
   // Work that started by itself asks its lead first when it names nobody. The lead can pass it on to the person.
   async function askColleague(task,ask){
     const t=team(),seat=seatOf(t,task)?.id,named=ask.to&&t.positions.find(p=>p.title.toLowerCase()===ask.to.toLowerCase()),up=named||!task.auto||!seat?[]:[...above(t,seat),position(t.supervisor)].filter(p=>p&&p.id!==seat&&!ask.tried?.includes(p.id)),first=named||up[0];if(!t.auto||!first||task.colleague||task.checkOf||(task.asked||0)>=ASKS)return false;
-    let p=null;const seen=onThisPc(first.agent,first.model)?await look():last;for(const x of named?[first,position(first.backup),position(t.supervisor)]:up)if(x&&x.id!==(named?task.position:seat)&&(!x.projects.length||x.projects.includes(task.projectId))&&!await waitAt(x,{projectId:task.projectId},seen)){p=x;break;}
+    let p=null;const seen=onThisPc(first.agent,first.model)?await look():last;for(const x of named?[first,position(first.backup),position(t.supervisor),t.cover&&(await acting(seen)).position]:[...up,t.cover&&!ask.tried?.length&&(await acting(seen)).position])if(x&&x.id!==(named?task.position:seat)&&(!x.projects.length||x.projects.includes(task.projectId))&&!await waitAt(x,{projectId:task.projectId},seen)){p=x;break;}
     if(!p){append(task,first.title+' cannot answer now, so the question goes to you.\n');return false;}
     task.asked=(task.asked||0)+1;const from=(position(seat)?.title||nameFor(task.provider))+', working on “'+task.title+'”';
     const h={id:randomUUID(),title:('Question from '+(position(seat)?.title||nameFor(task.provider))+': '+ask.question).slice(0,120),prompt:colleaguePrompt(from,ask,!named),projectId:task.projectId,provider:p.agent,model:p.agent==='ollama'?p.model:null,status:'queued',createdAt:now(),log:'',answer:'',auto:true,colleague:task.id,position:p.id,...(p.agent!=='ollama'&&(p.model||p.effort)?{use:{...(p.model?{model:p.model}:{}),...(p.effort?{effort:p.effort}:{})}}:{})};
@@ -131,13 +168,13 @@ export function createDispatch(app){
     }
   }
   let busy=false,again=false,off=false,timer=null;
-  const mark=()=>JSON.stringify([getState().plans,getState().tasks.map(t=>[t.status,t.wait,t.hold,t.ask?.helper]),getState().seenCards,getState().routines]);
+  const mark=()=>JSON.stringify([getState().plans,getState().tasks.map(t=>[t.status,t.wait,t.hold,t.provider,t.ask?.helper]),getState().seenCards,getState().routines]);
   async function tick(){
     if(off||halted())return;if(busy){again=true;return;}busy=true;
     try{do{again=false;const was=mark(),t=team(),st=getState();if(t.auto)repeat();for(const plan of plans())if(!plan.closed||plan.jobs.some(j=>j.state==='review'))follow(plan);
       const posted=t.auto&&st.tasks.some(x=>x.status==='queued'&&!x.go&&!x.hold),live=plans().filter(p=>!p.closed&&!p.paused);
-      const seen=last=posted||live.length||t.auto&&t.cards||plans().some(p=>p.report)||[...running.keys()].some(id=>st.tasks.some(x=>x.id===id&&x.auto&&onThisPc(x.provider,x.model)))?await look():last;
-      await settleAsks();
+      const seen=last=posted||live.length||t.auto&&t.cards||plans().some(p=>p.report)||st.tasks.some(t=>t.rest)||[...running.keys()].some(id=>st.tasks.some(x=>x.id===id&&x.auto&&onThisPc(x.provider,x.model)))?await look():last;
+      await settleAsks();await handOver(seen);
       for(const plan of live)for(const job of plan.jobs){
         if(job.state!=='waiting')continue;const w=jobWait(plan,job,{away:seen.away});if(w){job.why=w.why;continue;}if(full()){job.why='Waits for a free place.';continue;}
         if(await startJob(plan,job,seen))follow(plan);
@@ -157,5 +194,5 @@ export function createDispatch(app){
   }
   // After a restart, plans go on by themselves only where work may start by itself. Otherwise the person says so.
   function wake(){for(const p of plans()){if(!p.closed&&!team().auto&&p.jobs.some(j=>j.state==='waiting')){p.paused=true;p.restarted=true;}}timer=setInterval(()=>void tick(),15000);timer.unref();void tick();}
-  return {team,position,addPlan,moveJob,retryJob,dropJob,stopPlan,find,askColleague,acting,waitAt,cards:boardCards,tick,pause,wake,wait,seen:()=>last,look,kick:ms=>{const t=setTimeout(()=>void tick(),ms);t.unref();},stop(){off=true;clearInterval(timer);}};
+  return {team,position,addPlan,moveJob,retryJob,dropJob,stopPlan,find,askColleague,acting,coverFor,gone,waitAt,cards:boardCards,tick,pause,wake,wait,seen:()=>last,look,kick:ms=>{const t=setTimeout(()=>void tick(),ms);t.unref();},stop(){off=true;clearInterval(timer);}};
 }
