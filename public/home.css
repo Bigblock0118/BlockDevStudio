@@ -18,8 +18,8 @@ dialog{width:min(900px,calc(100% - 24px));max-width:none;max-height:92vh;padding
 .project button.text{border:0;background:none;color:var(--accent);padding:0;min-height:36px;font:inherit;text-decoration:underline;cursor:pointer}
 #d-close{height:44px}
 #held .note{margin:0 0 10px}
-#newer,#halted{width:min(var(--page),calc(100% - 32px));margin:0 auto 12px;padding:10px 16px;border-radius:10px;background:var(--picked);border:1px solid var(--picked-edge)}#newer a{color:var(--accent)}
-#halted{display:flex;margin-top:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px}#halted[hidden]{display:none}
+#newer,#halted,#stilled{width:min(var(--page),calc(100% - 32px));margin:0 auto 12px;padding:10px 16px;border-radius:10px;background:var(--picked);border:1px solid var(--picked-edge)}#newer a{color:var(--accent)}
+#halted,#stilled{display:flex;margin-top:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px}#halted[hidden],#stilled[hidden]{display:none}
 #flow{display:grid;gap:10px}#flow[hidden],#flow-set[hidden]{display:none}#flow .line{display:flex;gap:10px;align-items:flex-start;font-size:15px;cursor:pointer}#ask #flow-on{width:20px;height:20px;min-height:0;flex:none;margin:1px 0 0;accent-color:var(--accent)}#flow-set{display:flex;flex-wrap:wrap;gap:12px;padding-left:30px}#flow-set label{flex:0 1 230px;display:grid;gap:4px;font-size:14px;color:var(--paper-muted)}@media(max-width:620px){#flow-set{padding-left:0}#flow-set label{flex:1 1 100%}}
 /* Widescreen: the task form, the tasks and the projects stand side by side. */
 @media(min-width:1700px){main{grid-template-columns:minmax(500px,1fr) minmax(0,1.35fr) 360px;gap:28px;align-items:start}#columns{display:contents}dialog{width:min(1280px,calc(100% - 64px))}.md>:is(p,ul,ol){max-width:90ch}}

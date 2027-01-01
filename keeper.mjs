@@ -86,7 +86,7 @@ export function createKeeper({getState,save,buildSetup,levelFor,barred,startOrLi
       if(!set(p).watch||!getState().projects.includes(p))break;const t=at(p,x.number);
       if(t){if(t.pull.do==='look'&&openPost(t)&&t.status==='completed'&&['ready','unchecked'].includes(x.state)&&!holdOf(x,set(p))){await sendAllowed(t);if(!openPost(t))break;}continue;} // One merge at a time: the others are read again against the new version.
       const step=nextStep(x,held(p,x.number),levels(p));if(step.do==='none')continue;
-      const off=paused(agent);if(off){first||=off+' Nothing new is started until then.';continue;}
+      const off=paused(agent,p.id);if(off){first||=off+' Nothing new is started until then.';continue;}
       const left=resting(agent);if(left){first||=restText(agent,left);continue;}
       try{await start(p,x,step.do,step.why);if(getState().pullRest?.[agent])break;}catch(e){first||=e.status?e.message:'An agent could not be started: '+e.message;if(e.status!==409)break;}
     }
