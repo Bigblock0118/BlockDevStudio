@@ -112,7 +112,7 @@ function result(x){
 }
 function make(x){
   const t=x.task,c=x.chat,b=el('article','m '+x.kind),files=x.files?.length?[Attach.show((t||c).id,x.files)]:[];
-  if(x.kind==='note'){if(x.more){const d=el('details','c-note');d.dataset.k='more';d.append(el('summary','',x.text),el('p','',x.more));b.append(d);}else b.append(el('p','c-note',x.text));}
+  if(x.kind==='note'){if(x.more){const d=el('details','c-note');d.dataset.k='more';d.append(el('summary','',x.text),el('p','',x.more));b.append(d);}else {b.append(el('p','c-note',x.text));for(const k of x.cards||[])b.append(Chat.card(k,{act:choice=>tell('/api/chats/'+c.id+'/card',{at:x.said,card:k.id,choice})}));}}
   else if(x.kind==='you'){
     const h=el('div','m-top'),to=t?Stream.nameOf(t):Stream.whoIs(c);h.append(el('span','',(x.via?'Through the '+x.via.toLowerCase()+', to ':'To ')+to+(t?.projectId&&!sel.project&&!sel.thread?' · '+projectName(t.projectId):'')+(x.first&&t.edit?' · may change files':x.first&&t.direct?' · may change your real files':'')),el('time','',time(x.ms)));
     const w=el('div','c-msg you',x.text.length>1600&&!whole.has(x.key)?x.text.slice(0,1500).trimEnd()+'…':x.text);if(w.textContent!==x.text){const m=button('Show all of it',()=>{whole.add(x.key);m.remove();w.firstChild.textContent=x.text;},'inside');w.append(m);}w.append(...files);b.append(h,w);
@@ -231,8 +231,9 @@ function drawHead(){
   const t=sel.thread&&taskOf(sel.thread),c=sel.chat&&chatOf(sel.chat),agent=sel.agent&&(ready().find(a=>Stream.keyOf(a)===sel.agent)||{provider:sel.agent.split('|')[0],model:sel.agent.split('|').slice(1).join('|')});
   $('where').textContent=t?t.title:c&&!Stream.OFFICE[c.role]?c.title:sel.role?Stream.OFFICE[sel.role]||'New conversation':agent?Stream.nameOf(agent):'All agents';
   $('about').textContent=t?[Stream.nameOf(t),projectName(t.projectId),stateOf(t)].filter(Boolean).join(' · '):c?Stream.nameOf(c):agent?sel.project?projectName(sel.project):'Every project':sel.role?'':'Every project and conversation';
-  $('up').hidden=!sel.thread;$('rename').hidden=$('remove').hidden=!c;const need=Stream.tree(now).needs;document.title=(need?'('+need+') ':'')+'Chat';$('show-right').textContent='Threads';
+  $('up').hidden=!sel.thread;$('rename').hidden=$('remove').hidden=!c;$('to-task').hidden=!c||c.role!=='chat'||!c.messages.some(m=>m.from!=='note');const need=Stream.tree(now).needs;document.title=(need?'('+need+') ':'')+'Chat';$('show-right').textContent='Threads';
 }
+$('to-task').onclick=()=>{const c=chatOf(sel.chat);if(!c)return;try{sessionStorage.setItem('home-after',c.id);if(c.place?.project)store('project',c.place.project);}catch{}goTo('/');};
 $('rename').onclick=()=>{const h=$('where'),i=el('input','edit'),c=chatOf(sel.chat);if(!c)return;i.value=c.title;i.maxLength=120;i.setAttribute('aria-label','Name of this conversation');h.replaceChildren(i);i.focus();i.select();let done=false;const end=async save=>{if(done)return;done=true;if(save&&i.value.trim())await call('/api/chats/'+c.id+'/rename',{title:i.value.trim()}).catch(()=>{});drawHead();};i.onblur=()=>end(true);i.onkeydown=e=>{if(e.key==='Enter')end(true);if(e.key==='Escape')end(false);};};
 let sure=0;$('remove').onclick=async()=>{const b=$('remove');if(Date.now()-sure>4000){sure=Date.now();b.textContent='Click again to delete';setTimeout(()=>b.textContent='Delete',4000);return;}sure=0;b.textContent='Delete';const c=chatOf(sel.chat);try{await call('/api/chats/'+c.id+'/remove',{});go(Stream.OFFICE[c.role]?{role:c.role}:{agent:Stream.keyOf(c),project:''});}catch(e){alert(e.message);}};
 

@@ -435,7 +435,7 @@ test('the app runs an edit task in a copy, takes feedback, and adds or throws aw
 ${APP_SERVER}const fs=require('fs'),a=process.argv.slice(2);let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{
 const write=a[a.indexOf('--sandbox')+1]==='workspace-write',out=t=>{console.log(JSON.stringify({type:'thread.started',thread_id:'${session}'}));console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:t}}));};
 if(write&&!p.includes('separate copy'))process.exit(5);
-if(p.includes('LIMIT')){out('Half an answer');console.error('user me@home.example sk-abcdefghijklmnopqrstuv');console.log(JSON.stringify({type:'turn.failed',error:{message:'You have hit your usage limit, me@home.example'}}));return;}
+if(p.includes('LIMIT')){out('Half an answer');console.error('user me@home.example sk-abcdefghijklmnopqrstuv');console.log(JSON.stringify({type:'turn.failed',error:{message:'Please log in again, me@home.example'}}));return;}
 if(p.includes('BREAK')){fs.writeFileSync('half.txt','half');process.exit(3);}
 if(a.includes('resume')){if(!p.includes('Answer: make it 7'))process.exit(6);fs.writeFileSync('player.gd','speed = 7\\njump = 2\\n');}
 else if(p.includes('Check it independently')){if(write||!p.includes('+speed = 7')||fs.readFileSync('player.gd','utf8')!=='speed = 7\\njump = 2\\n')process.exit(7);out('looks good');return;}
@@ -461,7 +461,7 @@ out('Done in '+process.cwd());});
     // Half-finished work of a failed agent is kept and shown.
     const half=await until(await make('BREAK'),'failed');assert.equal((await call('/api/tasks/'+half.id+'/changes')).files[0].path,'half.txt');
     // An answer that was cut off is a failure even when the program ends normally, and the log keeps no account details.
-    const cut=await until(await make('LIMIT',false),'failed');assert.match(cut.log,/plan has nothing left/);assert.match(cut.log,/\[address hidden\]/);assert.doesNotMatch(cut.log,/home\.example|abcdefghij/);
+    const cut=await until(await make('LIMIT',false),'failed');assert.match(cut.log,/sign in again/);assert.match(cut.log,/\[address hidden\]/);assert.doesNotMatch(cut.log,/home\.example|abcdefghij/);
     // Two changes to one file, and unsaved work in it, are pointed out before anything is added.
     const one=await until(await make('EDIT one'),'review'),two=await until(await make('EDIT two'),'review');let near=(await call('/api/tasks/'+one.id+'/changes')).near;assert.deepEqual([near.others.map(o=>[o.id,o.files]),near.mine],[[[two.id,['player.gd']]],[]]);
     await writeFile(path.join(dir,'player.gd'),'speed = 5\n');near=(await call('/api/tasks/'+two.id+'/changes')).near;assert.deepEqual(near.mine,['player.gd']);g('checkout','-q','--','player.gd');

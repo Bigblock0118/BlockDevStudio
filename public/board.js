@@ -110,7 +110,7 @@ $('c-close').onclick=leave;$('card').oncancel=e=>{e.preventDefault();leave();};$
 $('c-gone').onclick=async()=>{if(!confirm('Remove “'+open.title+'” from the board for everyone?'))return;try{await api('/api/board/'+open.projectId+'/card',{id:open.id,change:{gone:true}});$('card').close();await load();}catch(e){failed(e.message);}};
 $('say-form').onsubmit=async e=>{e.preventDefault();const text=$('say').value.trim();if(!text)return;try{await api('/api/board/'+open.projectId+'/card',{id:open.id,say:text});$('say').value='';await load();}catch(x){failed(x.message);}};
 $('c-agent').onclick=async()=>{const c=open;if(!await save())return;const v=values(),text=v.title+(v.about?'\n\n'+v.about:'')+(v.goal?'\n\nDone when:\n'+v.goal:'')+(v.places.length?'\n\nFiles and systems this is about:\n'+v.places.map(p=>'- '+p).join('\n'):'');
-  try{sessionStorage.setItem('draft',JSON.stringify({text:text.slice(0,24000),edit:false,project:project(c.projectId).name,card:c.id}));}catch{}goTo('/');};
+  try{sessionStorage.setItem('draft',JSON.stringify({text:text.slice(0,24000),edit:false,project:project(c.projectId).name,projectId:c.projectId,card:c.id}));}catch{}goTo('/');};
 $('new').onclick=()=>show(null);$('mine').onchange=()=>render();
 $('who-form').onsubmit=async e=>{e.preventDefault();say('');try{await api('/api/settings',{myName:$('my-name').value.trim()});await load();}catch(x){say(x.message);}};
 (async()=>{

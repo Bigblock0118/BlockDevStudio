@@ -110,6 +110,12 @@
 - [x] Research page: Steam games, YouTube channels and videos, TikTok videos and accounts, with notes per project.
 - [ ] Try the Research page against the real sites.
 - [ ] Search inside code files.
+- [x] New Project page: agents brainstorm, one writes a brief, and the app makes the project from a preview.
+- [x] Pause tasks while an agent is out of usage, and go on by themselves.
+- [x] Stop all tasks, also right before an update.
+- [x] Go on from an earlier task, from chats of other agents' apps, and from pasted conversations.
+- [x] Connect a project to GitHub, or add one from its address through the secretary.
+- [ ] Try these with real agents and a real update on Windows.
 
 ## Milestone 4 — distribution
 - [x] Desktop app with a Windows installer and import of older data.

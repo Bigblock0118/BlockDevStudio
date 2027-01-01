@@ -31,7 +31,13 @@ function create(box,{area,fail=()=>{},changed=()=>{},store={list:[]}}){
   area.addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files')){e.preventDefault();area.classList.add('drop');}});area.addEventListener('dragleave',()=>area.classList.remove('drop'));
   area.addEventListener('drop',e=>{area.classList.remove('drop');if(e.dataTransfer.files.length){e.preventDefault();void take(e.dataTransfer.files);}});
   draw();box.replaceChildren(row);
-  return {get ids(){return store.list.filter(f=>f.id).map(f=>f.id);},get busy(){return store.list.some(f=>!f.id);},clear(){store.list=[];draw();}};
+  return {
+    get files(){return store.list.filter(f=>f.id).map(({id,name})=>({id,name}));},
+    get ids(){return store.list.filter(f=>f.id).map(f=>f.id);},
+    get busy(){return store.list.some(f=>!f.id);},
+    restore(files){store.list=Array.isArray(files)?files:[];draw();},
+    clear(){store.list=[];draw();}
+  };
 }
 return {create,show};
 })();

@@ -9,7 +9,7 @@ import {above,currentTeam,colleaguePrompt,dueAt,hoursText,onShift,passedOn,seatO
 
 const fail=(message,status=409)=>Object.assign(Error(message),{status}),REPORTS=8,ASKS=3,now=()=>new Date().toISOString();
 export function createDispatch(app){
-  const {getState,save,running,full,startTask,holdBack,barred,getLimits,append,reach,tellTask,tell,nameFor,facts,sendOn,talkToSupervisor,talking,boardCards=async()=>[],missing=async()=>''}=app;
+  const {getState,save,running,full,startTask,holdBack,barred,getLimits,append,reach,tellTask,tell,nameFor,facts,sendOn,talkToSupervisor,talking,boardCards=async()=>[],missing=async()=>'',resting=()=>'',halted=()=>false}=app;
   let last={away:null,gpu:null};const look=async()=>last=await facts();
   const team=()=>currentTeam(getState().team),position=id=>team().positions.find(p=>p.id===id),plans=()=>getState().plans||=[];
   const localWorking=()=>[...running.keys()].filter(id=>!running.get(id).paused&&[...getState().tasks,...getState().chats||[]].some(t=>t.id===id&&onThisPc(t.provider,t.model))).length;
@@ -18,7 +18,7 @@ export function createDispatch(app){
     const no=barred(agent,what,projectId)||await missing(agent,model);if(no)return no;
     if(isLocal(agent))return onThisPc(agent,model)?localWait(team().local,{...seen,working:localWorking()}):'';
     const l=(await getLimits())[agent];if(l){const o=outOfUsage(l.windows);if(o.out)return nameFor(agent)+' is out of usage'+(o.until?' until '+new Date(o.until).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'}):'')+'.';}
-    return holdBack(agent);
+    return resting(agent)||holdBack(agent);
   }
   // The same for a position, which can have working hours. Only work that starts by itself keeps to them.
   const waitAt=async(p,more,seen)=>onShift(p.hours)?wait({agent:p.agent,model:p.model,...more},seen):p.title+' works '+hoursText(p.hours)+'.';
@@ -44,7 +44,7 @@ export function createDispatch(app){
   function stopPlan(planId){const {plan}=find(planId);for(const j of plan.jobs)if(['waiting','stuck'].includes(j.state)){delete j.taskId;j.state='dropped';j.why='';}plan.stopped=true;plan.closed=ended(plan);}
 
   async function begin(task){
-    const st=getState();st.tasks.unshift(task);try{await startTask(task);return '';}catch(e){if(task.status==='queued')st.tasks=st.tasks.filter(t=>t!==task);else return '';if(e.later)return 'later';return e.message;}
+    const st=getState();st.tasks.unshift(task);try{await startTask(task);return '';}catch(e){if(task.status==='queued')st.tasks=st.tasks.filter(t=>t!==task);else return '';if(e.later||e.rest)return 'later';return e.message;}
   }
   async function startJob(plan,job,seen){
     let p=position(job.position);if(!p){job.state='stuck';job.why='Its position is no longer on the chart.';return true;}
@@ -126,14 +126,14 @@ export function createDispatch(app){
       if(full())return;if(t.status!=='queued'||t.go||t.hold||t.checkOf||!t.colleague&&Date.now()-Date.parse(t.createdAt)<8000)continue; // A task that is being started by hand is left alone.
       const own=team().positions.filter(p=>t.position?p.id===t.position:p.agent===t.provider&&(p.agent!=='ollama'||p.model===t.model)),shift=own.length&&!own.some(p=>onShift(p.hours));
       let why=shift?own[0].title+' works '+hoursText(own[0].hours)+'.':await wait({agent:t.provider,model:t.model,projectId:t.projectId,what:t.edit||t.direct?'edit':'task'},seen);if(t.status!=='queued'||t.go||t.hold)continue;
-      if(!why){t.auto=true;try{await startTask(t);delete t.wait;continue;}catch(e){if(e.later||t.status!=='queued')continue;t.hold=true;why='It could not start by itself: '+e.message;if(t.colleague)t.status='failed';}}
+      if(!why){t.auto=true;try{await startTask(t);delete t.wait;continue;}catch(e){if(e.later||e.rest||t.status!=='queued')continue;t.hold=true;why='It could not start by itself: '+e.message;if(t.colleague)t.status='failed';}}
       t.wait=why;
     }
   }
   let busy=false,again=false,off=false,timer=null;
   const mark=()=>JSON.stringify([getState().plans,getState().tasks.map(t=>[t.status,t.wait,t.hold,t.ask?.helper]),getState().seenCards,getState().routines]);
   async function tick(){
-    if(off)return;if(busy){again=true;return;}busy=true;
+    if(off||halted())return;if(busy){again=true;return;}busy=true;
     try{do{again=false;const was=mark(),t=team(),st=getState();if(t.auto)repeat();for(const plan of plans())if(!plan.closed||plan.jobs.some(j=>j.state==='review'))follow(plan);
       const posted=t.auto&&st.tasks.some(x=>x.status==='queued'&&!x.go&&!x.hold),live=plans().filter(p=>!p.closed&&!p.paused);
       const seen=last=posted||live.length||t.auto&&t.cards||plans().some(p=>p.report)||[...running.keys()].some(id=>st.tasks.some(x=>x.id===id&&x.auto&&onThisPc(x.provider,x.model)))?await look():last;

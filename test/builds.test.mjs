@@ -5,7 +5,8 @@ import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {expected,checkState,draftPr,goodBranch,makeBranch,openPr,readBuilds,repoOf,updatesOf} from '../builds.mjs';
+import {cloneGithub,cloneRepo,expected,checkState,draftPr,githubCloneUrl,githubRepo,goodBranch,makeBranch,openPr,readBuilds,repoOf,updatesOf} from '../builds.mjs';
+import {existsSync} from 'node:fs';
 import {keepNote,layOut,notesFor,shareProject} from '../hub.mjs';
 const id=n=>String(n).padStart(40,'0'),who={block:{login:'block'},kyle:{login:'kyle'}};
 const commit=(n,message,parents,by='block')=>({sha:id(n),commit:{message,author:{name:by,date:'2026-12-29T01:00:00Z'},committer:{date:'2026-12-29T0'+(n%10)+':00:00Z'}},author:who[by],parents:parents.map(p=>({sha:id(p)}))});
@@ -27,7 +28,19 @@ const where={branch:'playtest',main:'main'};
 test('only the owner and name are taken from a GitHub address',()=>{
   for(const r of ['https://github.com/o/r.git','https://user:SECRET@github.com/o/r','git@github.com:o/r.git','ssh://git@github.com/o/r\n'])assert.equal(repoOf(r),'o/r',r);
   for(const r of ['','https://github.com.evil.test/o/r','https://gitlab.com/o/r','https://github.com/o','https://evil.test/github.com/o/r'])assert.equal(repoOf(r),null,r);
+  for(const r of ['o/r','o/r.git','https://github.com/o/r','https://github.com/o/r.git','https://github.com/o/r/tree/main','git@github.com:o/r.git','ssh://git@github.com/o/r'])assert.equal(githubRepo(r),'o/r',r);
+  for(const r of ['','https://user:SECRET@github.com/o/r','http://github.com/o/r','https://gitlab.com/o/r','o/r/extra','../r'])assert.equal(githubRepo(r),null,r);
+  assert.equal(githubCloneUrl('o/r'),'https://github.com/o/r.git');assert.equal(githubCloneUrl('git@github.com:o/r.git'),'git@github.com:o/r.git');assert.equal(githubCloneUrl('ssh://git@github.com/o/r'),'ssh://git@github.com/o/r.git');assert.equal(githubCloneUrl('https://user:SECRET@github.com/o/r'),null);
   for(const b of ['playtest','a/b-1','v1.2'])assert.ok(goodBranch(b));for(const b of ['-x','a..b','a b','a/','/a','x?y','x.lock','a//b','',null])assert.ok(!goodBranch(b),String(b));
+});
+test('a repository is cloned into a new folder, and GitHub linking refuses anything else',async()=>{
+  const home=await mkdtemp(path.join(os.tmpdir(),'forge-clone-')),origin=path.join(home,'origin'),dest=path.join(home,'game');
+  try{
+    await mkdir(origin);execFileSync('git',['init','-q','-b','main'],{cwd:origin});execFileSync('git',['config','user.name','T'],{cwd:origin});execFileSync('git',['config','user.email','t@t.invalid'],{cwd:origin});await writeFile(path.join(origin,'readme.txt'),'game\n');execFileSync('git',['add','.'],{cwd:origin});execFileSync('git',['commit','-qm','one'],{cwd:origin});
+    await cloneRepo('git',origin,dest);assert.ok(existsSync(path.join(dest,'.git')));assert.match(await readFile(path.join(dest,'readme.txt'),'utf8'),/^game\r?\n$/);
+    await assert.rejects(cloneRepo('git',origin,dest),/already|could not be cloned/);assert.match(await readFile(path.join(dest,'readme.txt'),'utf8'),/^game\r?\n$/);
+    await assert.rejects(cloneGithub('git','https://gitlab.com/o/r',path.join(home,'nope')),/GitHub repository/);
+  }finally{await rm(home,{recursive:true,force:true});}
 });
 test('updates follow the test branch and name who added each one',()=>{
   assert.deepEqual(updatesOf(commits,id(16)).map(u=>[u.title,u.by,u.kind]),[['Newest thing','kyle','update'],['Fix <b>rain</b> @everyone','kyle','update'],['Caught up with the main version','block','sync'],['Bigger broom','block','update']]);

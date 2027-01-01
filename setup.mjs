@@ -98,6 +98,12 @@ export async function agentStates({env=process.env,exec=run,launch=launchOf,mode
 }
 const slow=(file,args)=>new Promise(resolve=>execFile(file,args,{cwd:os.homedir(),timeout:40000,maxBuffer:8e6,windowsHide:true,shell:false},(e,out='')=>resolve({ok:!e,out}))); // Claude tries every connector before it answers.
 export const codeMap=(o={})=>graphifyStates(o.launch||launchOf,o.run||slow);
+// Brings a cloud session of Claude Code to this PC, with Claude Code's own command, in the folder of its project.
+export function cloudSession(link){const m=/^(?:https:\/\/claude\.ai\/code\/)?(session_[A-Za-z0-9]{10,60})\/?(?:[?#]\S*)?$/.exec(String(link||'').trim());return m?m[1]:null;}
+export function openCloudSession(link,cwd,{launch=launchOf}={}){
+  const id=cloudSession(link),go=id&&launch('claude');if(!go||process.platform!=='win32')return false;
+  return inTerminal([go.command,...go.prefix,'--teleport',id],cwd);
+}
 // Opens a visible terminal, so the person sees and controls the install or sign-in.
 export function terminalArgs(id,step,{launch=launchOf}={}){
   let command;
@@ -105,16 +111,21 @@ export function terminalArgs(id,step,{launch=launchOf}={}){
   const map=step.match(/^graphify-(add|login)$/)?.[1];if(map&&Object.hasOwn(graphifySteps,id)){const go=launch(id);if(go)command=[go.command,...go.prefix,...graphifySteps[id][map]];}
   if(step==='program'&&canInstall(id))command=['winget','install','--exact','--id',programs[id],'--source','winget'];
   if(step==='signin'&&Object.hasOwn(signIns,id)){const go=launch(id);if(go)command=[go.command,...go.prefix,...signIns[id]];}
-  if(!command)return null;
+  return command?inWindow(command):null;
+}
+export function inWindow(command){
   if(command.some(c=>/["&|<>^%!\r\n]/.test(c)))return null; // cmd would read these as instructions.
   // The title needs its space: start takes only a quoted first word as the window title.
   return ['/d','/c','start','BlockDevStudio setup','cmd.exe','/d','/k',...command];
 }
 export function openTerminal(id,step){
   if(process.platform!=='win32')return false;
-  const args=terminalArgs(id,step);if(!args)return false;
+  const args=terminalArgs(id,step);return !!args&&showWindow(args,os.homedir());
+}
+const inTerminal=(command,cwd)=>{const args=inWindow(command);return !!args&&showWindow(args,cwd);};
+function showWindow(args,cwd){
   const cmd=path.join(process.env.SystemRoot||'C:\\Windows','System32','cmd.exe');if(!existsSync(cmd))return false;
-  const child=spawn(cmd,args,{cwd:os.homedir(),windowsHide:true,stdio:'ignore',shell:false,detached:true});child.on('error',()=>{});child.unref();return true;
+  const child=spawn(cmd,args,{cwd,windowsHide:true,stdio:'ignore',shell:false,detached:true});child.on('error',()=>{});child.unref();return true;
 }
 
 // ---- The building's look.

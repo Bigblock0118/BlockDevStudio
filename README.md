@@ -51,7 +51,7 @@ With **Add to test version**, later jobs use the local test changes. Under **Hom
    ```
 
 3. Open **Settings > Agents** to connect a provider. For local use, start Ollama at its default address, `127.0.0.1:11434`. Run `node check-providers.mjs` from the repository root to check discovery. Detection alone does not verify sign-in or billing.
-4. Under **Settings > Projects**, add a trusted Git repository. On Home, select the project and agent, leave editing off, and enter a request such as "Summarize how this project starts and where its tests live." Choose **Start**. Open **Guide** for step-by-step help.
+4. Under **Settings > Projects**, add a trusted Git repository, or link one from GitHub. On Home, select the project and agent, leave editing off, and enter a request such as "Summarize how this project starts and where its tests live." Choose **Start**. Open **Guide** for step-by-step help. If the studio vault is already there, linking also makes that project's notes folder and library.
 
 The window starts its own local server. Closing it stops the server and any running task. Cloud providers may receive prompts, code, and shared notes. Check your account, billing, and tool permissions before use. Read-only mode does not guarantee that file access is confined to the project. Keep secrets out of prompts.
 

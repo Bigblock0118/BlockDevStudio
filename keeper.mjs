@@ -6,12 +6,36 @@ import {holdOf,lookPrompt,marksLeft,mergePull,nextStep,noteTry,pullCopy,readFail
 
 const fail=(message,status=409)=>Object.assign(Error(message),{status});
 export const KEEPERS=Object.freeze(['claude','codex','copilot','grok']);
+// After a failed try the next one waits: 15 minutes, half an hour, and so on up to 6 hours.
+export const restAfter=fails=>fails>0?Math.min(6*3600e3,15*60e3*2**(fails-1)):0;
 const BUSY=['queued','running','cancelling','answered','waiting'];
-export function createKeeper({getState,save,buildSetup,levelFor,barred,startOrLine,sendAllowed,nameFor,work,append}){
+export function createKeeper({getState,save,buildSetup,levelFor,barred,startOrLine,sendAllowed,nameFor,work,append,paused=()=>'',now=()=>Date.now()}){
   const reads=new Map(),files=new Map(),problems=new Map();
   const set=p=>({watch:false,agent:'claude',release:false,special:getState().settings?.guard?.acts!=='auto',...p.pulls,seen:p.pulls?.seen||{}});
   const note=(p,n,change)=>{const {special,...was}=set(p);p.pulls={...was,seen:{...set(p).seen,[n]:{...set(p).seen[n],...change}}};};
   const levels=(p,agent=set(p).agent)=>({repair:levelFor(agent,'repair'),merge:levelFor(agent,'merge')});
+  // Counted per agent, because a missing sign-in stops every project alike. Your own press never waits for it.
+  const resting=agent=>{const r=getState().pullRest?.[agent];if(!r)return 0;return Math.max(0,r.at+restAfter(r.fails)-now());};
+  const restText=(agent,left)=>{const r=getState().pullRest[agent];return nameFor(agent)+' stopped with an error '+(r.fails===1?'last time':r.fails+' times in a row')+'. The next try by itself is around '+new Date(now()+left).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'})+'. You can start it yourself at any time.';};
+  function countTry(task,ended){
+    const st=getState(),rest=st.pullRest||={};
+    if(ended==='failed')rest[task.provider]={fails:(rest[task.provider]?.fails||0)+1,at:now()};
+    else if(['completed','review','waiting'].includes(ended))delete rest[task.provider];
+  }
+  // Looks that failed and were tried again say nothing more, so only the newest of them stays.
+  function dropOldLooks(p){
+    const st=getState(),seen=new Set();
+    st.tasks=st.tasks.filter(t=>{
+      if(t.projectId!==p.id||t.pull?.do!=='look')return true;
+      const again=seen.has(t.pull.number);seen.add(t.pull.number);
+      return !(again&&t.status==='failed'&&!t.answer&&!t.spare&&!t.posts?.length);
+    });
+  }
+  // A paused task for a version that is gone would only waste usage later.
+  function dropOutdated(p,d){
+    if(d.more)return;const st=getState();
+    st.tasks=st.tasks.filter(t=>!(t.rest&&t.status==='queued'&&t.projectId===p.id&&t.pull&&!t.work&&!t.posts?.length&&d.list.find(x=>x.number===t.pull.number)?.head!==t.pull.head));
+  }
   const project=id=>getState().projects.find(p=>p.id===id);
   const openPost=t=>(t.posts||[]).find(x=>x.state==='open');
   // The newest work on one pull request that is still going on or waits for you.
@@ -54,12 +78,14 @@ export function createKeeper({getState,save,buildSetup,levelFor,barred,startOrLi
     if(d.more)return;for(const t of getState().tasks)if(t.projectId===p.id&&t.pull?.do==='look')for(const x of t.posts||[])if(x.state==='open'&&d.list.find(y=>y.number===x.number)?.head!==x.head)x.state='old';
   }
   async function round(p){
-    const d=await read(p,true);clear(p,d);let first='';
+    const d=await read(p,true);clear(p,d);dropOldLooks(p);dropOutdated(p,d);let first='';const agent=set(p).agent;
     for(const x of d.list){
       if(!set(p).watch||!getState().projects.includes(p))break;const t=at(p,x.number);
       if(t){if(t.pull.do==='look'&&openPost(t)&&t.status==='completed'&&['ready','unchecked'].includes(x.state)&&!holdOf(x,set(p))){await sendAllowed(t);if(!openPost(t))break;}continue;} // One merge at a time: the others are read again against the new version.
       const step=nextStep(x,set(p).seen[x.number],levels(p));if(step.do==='none')continue;
-      try{await start(p,x,step.do,step.why);}catch(e){first||=e.status?e.message:'An agent could not be started: '+e.message;if(e.status!==409)break;}
+      const off=paused(agent);if(off){first||=off+' Nothing new is started until then.';continue;}
+      const left=resting(agent);if(left){first||=restText(agent,left);continue;}
+      try{await start(p,x,step.do,step.why);if(getState().pullRest?.[agent])break;}catch(e){first||=e.status?e.message:'An agent could not be started: '+e.message;if(e.status!==409)break;}
     }
     if(first)problems.set(p.id,first);else problems.delete(p.id);await save();
   }
@@ -71,7 +97,7 @@ export function createKeeper({getState,save,buildSetup,levelFor,barred,startOrLi
   let soon=null;const again=()=>{clearTimeout(soon);soon=setTimeout(()=>void tick(),20e3);soon.unref();}; // GitHub needs a moment to work out what a change means for the others.
   // The agent is done. A repair or a merge becomes one request, which goes out by itself only where you chose that.
   async function done(task,ended,git){
-    const p=project(task.projectId),u=task.pull;if(!p)return;const kept=(task.posts||[]).filter(x=>x.state==='done'),post=(kind,more)=>{task.posts=[...kept,{id:randomUUID().slice(0,8),kind,number:u.number,state:levelFor(task.provider,kind)==='never'?'refused':'open',...more}];};
+    countTry(task,ended);const p=project(task.projectId),u=task.pull;if(!p)return;const kept=(task.posts||[]).filter(x=>x.state==='done'),post=(kind,more)=>{task.posts=[...kept,{id:randomUUID().slice(0,8),kind,number:u.number,state:levelFor(task.provider,kind)==='never'?'refused':'open',...more}];};
     if(u.do==='repair'){
       if(ended!=='review')return;const left=await marksLeft(git,task.work);if(left.length){task.posts=kept;append(task,'Not sent: conflicts are left in '+left.join(', ')+'.\n');task.answer+='\n\nConflicts are left in: '+left.join(', ')+'. Send it back to be finished.';return;}
       post('repair',{});await sendAllowed(task);return;

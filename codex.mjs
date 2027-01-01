@@ -8,6 +8,7 @@ import {limit,ruled} from './guardrails.mjs';
 import {isSession} from './asks.mjs';
 import {reason} from './failures.mjs';
 import {killTree} from './processes.mjs';
+import {codexWindows,outOfUsage} from './limits.mjs';
 import {decide,leave,talk} from './talk.mjs';
 
 const on=(able,w)=>!!able?.[w]&&able[w]!=='never';
@@ -50,9 +51,10 @@ export function weighCodex(method,p,{able,cwd,changes,edit=true,own=null}){
 }
 const TYPES={commandExecution:'command_execution',fileChange:'file_change',agentMessage:'agent_message',collabAgentToolCall:'collab_tool_call',webSearch:'web_search'},TOOLS={spawnAgent:'spawn_agent'};
 const plain=i=>({...i,type:TYPES[i?.type]||i?.type,tool:TOOLS[i?.tool]||i?.tool,receiver_thread_ids:i?.receiverThreadIds,agents_states:i?.agentsStates&&Object.fromEntries(Object.entries(i.agentsStates).map(([k,v])=>[k,{...v,status:v?.status==='notFound'?'not_found':v?.status}]))});
-export async function runCodex(exe,cwd,prompt,signal,{able,edit=true,own=null,connectors=[],approve,pictures=[],use=null,resume=null,progress=()=>{},answer=()=>{},item=()=>{},usage=()=>{},session=()=>{}},{env=process.env,spawn=start,stop=killTree}={}){
+export async function runCodex(exe,cwd,prompt,signal,{able,edit=true,own=null,connectors=[],approve,pictures=[],use=null,resume=null,textOnly=false,progress=()=>{},answer=()=>{},item=()=>{},usage=()=>{},session=()=>{}},{env=process.env,spawn=start,stop=killTree}={}){
   if(resume&&!isSession(resume))throw Error('This Codex conversation cannot be continued.');if(signal.aborted)return;
-  const child=spawn(exe.command,[...exe.prefix,'app-server',...codexAbilityArgs(able,connectors)],{cwd,env:withoutGitHub(env,path.join(os.tmpdir(),'blockdevstudio-no-github')),windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
+  const quiet=textOnly?['-c','features.shell_tool=false','-c','features.image_generation=false','-c','features.memory_tool=false']:[];
+  const child=spawn(exe.command,[...exe.prefix,'app-server',...codexAbilityArgs(able,connectors),...quiet],{cwd,env:withoutGitHub(env,path.join(os.tmpdir(),'blockdevstudio-no-github')),windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false});
   let noise='';child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{noise=(noise+s).slice(-1500);}); // Read for the reason only, never saved.
   let me='',said='',why='',finish,failed;const files=new Map(),ended=new Promise((r,j)=>{finish=r;failed=j;});void ended.catch(()=>{});
   const tell=(method,p)=>{
@@ -60,6 +62,7 @@ export async function runCodex(exe,cwd,prompt,signal,{able,edit=true,own=null,co
     if(method==='item/started'||method==='item/completed'){
       const i=p.item||{};if(i.type==='fileChange')files.set(i.id,i.changes);
       if(p.threadId!==me)return; // A subagent's words are for its own agent.
+      if(textOnly&&!['userMessage','reasoning','agentMessage','plan'].includes(i.type)){failed(Error('This brainstorm allows text only. Codex attempted a tool and was stopped.'));stop(child);return;}
       if(i.type==='userMessage'||i.type==='reasoning'&&method==='item/started')return;
       item(method==='item/started',plain(i));
       if(method==='item/completed'&&i.type==='agentMessage'&&i.text){said=(said+'\n'+i.text).trim();answer(said);}
@@ -70,7 +73,7 @@ export async function runCodex(exe,cwd,prompt,signal,{able,edit=true,own=null,co
     if(method==='turn/completed'){const t=p.turn||{};if(t.status==='completed')finish();else failed(Error(t.error?.message||why||'stopped'));}
   };
   const asked=async(method,p)=>{
-    const verdict=await decide(weighCodex(method,p,{able,cwd,edit,own,changes:files.get(p.itemId)}),approve).catch(()=>({ok:false,why:''})),ok=verdict.ok&&!signal.aborted;
+    const verdict=textOnly?{ok:false}:await decide(weighCodex(method,p,{able,cwd,edit,own,changes:files.get(p.itemId)}),approve).catch(()=>({ok:false,why:''})),ok=verdict.ok&&!signal.aborted;
     if(verdict.why)progress('Refused: '+(unwrap(p.command).replace(/\s+/g,' ').slice(0,200)||p.message||'a step')+'. '+verdict.why+'\n');
     switch(method){
       // Only ever for this one step. "For this session" and saved rules are not used.
@@ -85,15 +88,22 @@ export async function runCodex(exe,cwd,prompt,signal,{able,edit=true,own=null,co
   const abort=()=>stop(child);signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();
   try{
     await line.ask('initialize',{clientInfo:{name:'blockdevstudio',title:'BlockDevStudio',version:'1'}});line.say('initialized');
+    if(textOnly){
+      const {account}=await line.ask('account/read',{refreshToken:false});
+      if(account?.type!=='chatgpt'||/usage_based|consumption/.test(account.planType||''))throw Error('This brainstorm needs Codex signed in to a ChatGPT subscription.');
+      const snapshot=(await line.ask('account/rateLimits/read')).rateLimits,windows=codexWindows(snapshot);
+      if(!windows.length||outOfUsage(windows).out)throw Error('Codex has no verified plan usage left for this brainstorm.');
+      if(snapshot?.credits?.hasCredits||snapshot?.credits?.unlimited)throw Error('Codex has paid credits enabled. This brainstorm uses the plan only.');
+    }
     // Asked as untrusted, the copy's own Codex settings and rules do not count. An agent could have written them.
-    const policy={cwd,approvalPolicy:able.commands==='auto'&&!strict(own)||!edit?'on-request':'untrusted',approvalsReviewer:'user',...(use?.model?{model:use.model}:{})};
-    const about={...policy,sandbox:edit?'workspace-write':'read-only',config:{projects:{[cwd]:{trust_level:'untrusted'}}}};
+    const policy={cwd,approvalPolicy:textOnly?'never':able.commands==='auto'&&!strict(own)||!edit?'on-request':'untrusted',approvalsReviewer:'user',...(use?.model?{model:use.model}:{})};
+    const about={...policy,sandbox:edit?'workspace-write':'read-only',...(textOnly?{ephemeral:true}:{}),config:{projects:{[cwd]:{trust_level:'untrusted'}}}};
     const made=resume?await line.ask('thread/resume',{threadId:resume,...about}):await line.ask('thread/start',about);me=made.thread?.id;if(!isSession(me))throw Error('Codex gave its conversation no name.');session(me);
     await line.ask('turn/start',{threadId:me,...policy,...(use?.effort?{effort:use.effort}:{}),sandboxPolicy:edit?{type:'workspaceWrite',writableRoots:[],networkAccess:false,excludeTmpdirEnvVar:true,excludeSlashTmp:true}:{type:'readOnly',networkAccess:false},
       input:[...pictures.map(p=>({type:'localImage',path:p})),{type:'text',text:prompt,text_elements:[]}]});
     await ended;if(!said)throw Error('Codex finished without a response. Check its sign-in and the events above.');
   }catch(e){
-    if(signal.aborted)return;if(/^Codex (?:finished|gave|sent)/.test(e.message))throw e;
+    if(signal.aborted)return;if(textOnly||/^Codex (?:finished|gave|sent)/.test(e.message))throw e;
     throw Error(reason('Codex',why||e.message)||reason('Codex',noise)||'Codex stopped before it was done. The technical log may say why. If this happens every time, update Codex.');
   }finally{signal.removeEventListener('abort',abort);if(signal.aborted)stop(child);else await leave(child,stop);}
 }
