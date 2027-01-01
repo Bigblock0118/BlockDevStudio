@@ -2,13 +2,13 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
-import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
 test('linking refuses a repository that is not on GitHub, keeps an existing folder, and can clone, share notes and register the project',async()=>{
-  const home=await mkdtemp(path.join(os.tmpdir(),'forge-link-')),origin=path.join(home,'origin'),parent=path.join(home,'games'),taken=path.join(parent,'Taken');
+  const home=await realpath(await mkdtemp(path.join(os.tmpdir(),'forge-link-'))),origin=path.join(home,'origin'),parent=path.join(home,'games'),taken=path.join(parent,'Taken');
   await mkdir(origin);await mkdir(parent);await mkdir(taken);await writeFile(path.join(taken,'keep.txt'),'stay\n');
   execFileSync('git',['init','-q','-b','main'],{cwd:origin});execFileSync('git',['config','user.name','T'],{cwd:origin});execFileSync('git',['config','user.email','t@t.invalid'],{cwd:origin});
   await writeFile(path.join(origin,'readme.txt'),'game\n');execFileSync('git',['add','.'],{cwd:origin});execFileSync('git',['commit','-qm','one'],{cwd:origin});
