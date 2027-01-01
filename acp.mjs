@@ -77,7 +77,7 @@ const KINDS={
   grok:{name:'Grok',signIn:'Grok Build needs you to sign in again. Open Settings, then Agents.'}
 };
 const tagged=o=>o?._meta?.['github.com/copilot']?.agentId;
-export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,own:rules=null,connectors=[],keepOut=[],approve,roots=[],pictures=[],use=null,resume=null,trusted=false,kit='',files=true,progress=()=>{},answer=()=>{},activity=()=>{},usage=()=>{},session=()=>{},crew=()=>{}},{env=process.env,spawn=start,stop=killTree,ready=roomy}={}){
+export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,own:rules=null,connectors=[],keepOut=[],approve,roots=[],pictures=[],use=null,resume=null,trusted=false,kit='',files=true,textOnly=false,progress=()=>{},answer=()=>{},activity=()=>{},usage=()=>{},session=()=>{},crew=()=>{}},{env=process.env,spawn=start,stop=killTree,ready=roomy}={}){
   const mineToo=isLocal(id),{name,signIn}=mineToo?{name:LOCALS[id],signIn:LOCALS[id]+' asked for a sign-in, which it does not need here. Check that Ollama is running, then try again.'}:KINDS[id];
   if(!mineToo&&paidRoute[id](env))throw Error(name+' is set up with a key or another provider, which can cost money per use. BlockDevStudio only runs it on your own plan.');
   if(resume&&!isSession(resume))throw Error('This '+name+' conversation cannot be continued.');if(signal.aborted)return;
@@ -105,6 +105,7 @@ export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,o
       if(agent||id==='copilot'&&!u.messageId||u.content?.type!=='text')return;said+=u.content.text;show();activity('write','a response');return;
     }
     if(u.sessionUpdate!=='tool_call'&&u.sessionUpdate!=='tool_call_update')return;
+    if(textOnly){broken=Error(name+' attempted a tool during a text-only brainstorm and was stopped.');stop(child);return;}
     if(own)u={...u,locations:u.locations||[]};const was=calls.get(u.toolCallId),c=merged(u);if(grok)unasked(u.toolCallId,c);if(!was)names.set(u.toolCallId,String(u.title||''));
     const step=read(c)[0],what=step?.[0],done=['completed','failed'].includes(c.status);
     if(!was&&!agent&&said.trim()){last=said.trim();said='';}
@@ -123,7 +124,7 @@ export async function runLive(id,executable,cwd,prompt,signal,{able,edit=false,o
   };
   const permission=async p=>{
     const call=join(calls.get(p.toolCall?.toolCallId),p.toolCall||{}),pick=k=>(p.options||[]).find(o=>o.kind===k)?.optionId;
-    if(!live||broken)return {outcome:{outcome:'cancelled'}}; // Stopping takes a moment on Windows, and no more questions may come up meanwhile.
+    if(textOnly||!live||broken)return {outcome:{outcome:'cancelled'}}; // Stopping takes a moment on Windows, and no more questions may come up meanwhile.
     // Grok Build 2 asks about a search for files as if it read a folder, and leaves the pattern out. The step itself said it, so both count.
     const was=calls.get(call.toolCallId),listing=grok&&was?.rawInput?.variant==='ListDir'&&call.rawInput?.variant==='ReadFile',found=listing?read(was):[];
     const steps=listing?found.length?[...(call.rawInput.target_file===''?[]:read(call)),...found]:[]:read(call);

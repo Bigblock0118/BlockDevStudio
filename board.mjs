@@ -74,13 +74,24 @@ function checked(change){
 }
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 // Makes a card (no id), changes one, or adds a comment. Only fields that differ are written.
-export async function saveCard(place,me,{id,change={},say='',note=''},{copy,now=Date.now()}={}){
+export async function saveCard(place,me,{id,change={},say='',note=''},{copy,now=Date.now(),newCardId}={}){
   const next=checked(change);if(typeof say!=='string'||say.length>2000)throw fail('Keep a comment under 2000 letters.');say=say.trim();
   return inTurn(keyOf(place),async()=>{
     const {writers}=await writersOf(place,me.id,copy),cards=merge(writers),old=id&&cards.find(c=>c.id===id);if(id&&!old)throw fail('That card is no longer on the board.',404);if(!id&&!next.title)throw fail('Give the card a title.');
+    if(newCardId&&(!ID.test(newCardId)||id))throw fail('That new card ID could not be read.');
+    if(newCardId){
+      const writer=writers.find(w=>w.cards[newCardId]?.f.title);
+      if(writer){
+        if(copy&&writer.id===me.id){
+          const dir=await inside(place.root,place.rel);
+          if(!dir||!await lstat(path.join(dir,me.id+'.json')).catch(e=>{if(e.code!=='ENOENT')throw e;}))await store(place,me,writer,copy);
+        }
+        return {id:newCardId};
+      }
+    }
     if(next.after?.includes(id))throw fail('A card cannot wait for itself.');
     const mine=writers.find(w=>w.id===me.id)||{cards:{}},notes=[],diff=Object.fromEntries(Object.entries(next).filter(([k,v])=>!same(v,old?old[k]:BLANK[k])));
-    if(!old){id=randomUUID();diff.made=new Date(now).toISOString();notes.push({text:'Added this card'});}
+    if(!old){id=newCardId||randomUUID();diff.made=new Date(now).toISOString();notes.push({text:'Added this card'});}
     else for(const k of Object.keys(diff))if(k!=='agent')notes.push({text:k==='gone'?'Removed this card':k==='column'?'Moved it to '+COLUMN_NAMES[diff[k]]:'Changed the '+NAMES[k]});
     if(note)notes.push({text:note});if(say)notes.push({text:say,said:true});
     if(notes.length){apply(mine,writers,id,diff,notes,now);await store(place,me,mine,copy);}

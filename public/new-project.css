@@ -1,0 +1,60 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,'Segoe UI',system-ui,sans-serif}
+header,main,#notice{width:min(var(--page),100%);margin-inline:auto;padding-inline:max(16px,2.5vw)}
+header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;padding-block:24px 14px}
+h1{margin:0;font-size:32px;line-height:1.1;letter-spacing:-1px}
+h2{margin:0 0 12px;font-size:20px}
+h3{margin:14px 0 7px;font-size:16px}
+p{margin:8px 0}
+main,.planning{display:grid;align-items:start;gap:16px;min-width:0}
+main{grid-template-columns:minmax(180px,1fr) minmax(0,3fr);padding-bottom:28px}
+.sheet{min-width:0;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow-wrap:anywhere}
+#setup{grid-column:2}
+form,fieldset,#github-fields{display:grid;gap:7px;min-width:0}
+fieldset{margin:0;padding:0;border:0}
+fieldset+fieldset,#github-fields,#job-fields{margin-top:8px}
+legend,label{font-weight:600}
+label:not(.tick){margin-top:4px}
+input,textarea,select,button,output{min-width:0;font:inherit;color:inherit}
+input:not([type=checkbox]),textarea,select,output{width:100%;padding:9px 10px;border:1px solid var(--edge);border-radius:8px;background:var(--field)}
+input,select,button,output{min-height:44px}
+input[type=checkbox]{min-height:auto;width:18px;height:18px;margin:0;accent-color:var(--accent);flex:none}
+textarea{resize:vertical}
+output{background:var(--sunk);overflow-wrap:anywhere}
+button{border:1px solid var(--edge);padding:7px 12px;border-radius:8px;background:var(--btn);cursor:pointer;overflow-wrap:anywhere}
+button:hover:not(:disabled){background:var(--btn-hover)}
+button:disabled{opacity:.62;cursor:default}
+button.go{background:var(--go);border-color:var(--go);color:white;font-weight:650}
+button.go:hover:not(:disabled){background:var(--go-hover)}
+button[aria-current]{background:var(--picked);border-color:var(--picked-edge)}
+a{color:var(--accent)}
+.actions,.folder-input{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.folder-input input{flex:1 0 min(100%,240px)}
+.tick{display:flex;align-items:center;gap:9px;min-height:44px;font-weight:500}
+.note{color:var(--muted)}
+#notice,.bad{color:var(--red)}
+#sessions,#agents,#jobs{display:grid;gap:5px}
+#sessions:not(:empty){margin-top:10px}
+#sessions button{text-align:left}
+#agents{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+#agents small{display:block;color:var(--muted)}
+#refresh-agents,#check-github,#preview{justify-self:start}
+#rounds .answer,#preview-content details{border-top:1px solid var(--line);padding:4px 0}
+details summary{display:list-item;align-content:center;min-height:44px;cursor:pointer;font-weight:600}
+.answer .answer-text,#preview-content pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 8px}
+#preview-content pre{background:var(--paper-code);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:24rem;overflow:auto}
+#create-steps:empty{display:none}
+#creation{margin-top:14px;border-top:1px solid var(--line)}
+ul,ol{padding-inline-start:24px}
+
+@media(max-width:680px){
+  main{grid-template-columns:minmax(0,1fr)}
+  #setup{grid-column:auto}
+  .sheet{padding:12px}
+}
+@media(min-width:1700px){
+  main{grid-template-columns:minmax(180px,1fr) minmax(0,3fr) minmax(0,3fr)}
+  #setup{grid-column:auto}
+  .answer-text,#preview-content pre{max-width:90ch}
+}

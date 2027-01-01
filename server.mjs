@@ -1,7 +1,7 @@
 import http from 'node:http';
 import {phoneView,studioView,change} from './desktop/phone-view.mjs';
 import {phoneAction} from './desktop/phone-actions.mjs';
-import { readFile, writeFile, mkdir, realpath, rm, stat } from 'node:fs/promises';
+import { readFile, writeFile, lstat, mkdir, mkdtemp, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { createReadStream, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +25,7 @@ import {createPresence} from './presence.mjs';
 import {moving,next,note,passOn,readFlow,verdict,VERDICT_RULES} from './flow.mjs';
 import {outsideAgents} from './outside.mjs';
 import {codexConnectors,copilotConnectors,findSkills,projectConnectors} from './addons.mjs';
-import {abilitiesFor,abilityOf,abilityRules,ABILITY_WORDS,ASKED_FIRST} from './abilities.mjs';
+import {abilitiesFor,abilityOf,abilityRules,ABILITY_WORDS,ASKED_FIRST,withoutGitHub} from './abilities.mjs';
 import {claim,forget,packed,paths,receive,shownPicture,sweep} from './files.mjs';
 import {ownFor,ownWords,ruled,setGuard,wordFor} from './guardrails.mjs';
 import {commitRuleFile,readRuleFiles,saveRuleFile} from './rulefiles.mjs';
@@ -50,7 +50,7 @@ import {createComfy,fillWorkflow,readWorkflow} from './comfy.mjs';
 import {findGames,KEEP,lookUp,newItem,NOTE,pageOf,readChannel,readGame as readSteam} from './research.mjs';
 import {decide,inspect,LICENSES,STATUSES} from './assets.mjs';
 import {RULES_FILE} from './rules.mjs';
-import {badName,EVERYONE,keepNote,layOut,notesFor,shareProject} from './hub.mjs';
+import {badName,EVERYONE,PROJECTS,keepNote,layOut,notesFor,shareProject} from './hub.mjs';
 import {checkFolder,saveBuild,saved} from './testfolder.mjs';
 import {AREAS,cleanAreas,cleanName,cleanReport,dropReport,readAreas,readReports,saveAreas,saveReport} from './playtests.mjs';
 import {plan,undo} from './rollback.mjs';
@@ -66,6 +66,9 @@ import {canInstall,checkTogether,MAX_TOGETHER,savedTogether,codeMap,agentStates,
 import {findConnectors,freeSpace,marketPlugins,pulling,startPull,stopPull} from './finds.mjs';
 import {acquireLock,releaseLock,replaceFile} from './storage.mjs';
 import { detect, findCommand, nativeExecutable, getModels, OLLAMA, ownModel, resolveCodexLaunch,findProviderExecutable,providers } from './providers.mjs';
+import {approvePreview,canPreview,createBrainstormRunner,interruptBrainstorms,newBrainstorm,previewToken} from './brainstorm.mjs';
+import {githubOwners,projectPreview} from './project-preview.mjs';
+import {cloneProject,createProject} from './project-create.mjs';
 const exec=promisify(execFile);
 const base=path.dirname(fileURLToPath(import.meta.url));
 const dataDir=process.env.FORGE_DATA_DIR||path.join(base,'.forge-data');
@@ -97,6 +100,7 @@ async function initialize() {
     else{delete task.go;if(task.status==='answered')unsend(task);} // Never start work on its own after a restart.
   for(const task of state.tasks)if(moving(task)&&!(task.flow.state==='build'&&task.status==='queued'))stopFlow(task,'BlockDevStudio was closed before this was finished.');
   for(const c of state.chats||[]){if(['running','queued'].includes(c.status)){c.status='failed';c.error='BlockDevStudio was closed before this was answered.';}for(const m of c.messages)for(const x of m.cards||[])if(x.status==='busy')x.status='open';}
+  interruptBrainstorms(state.brainstorms||[]);
   await recoverTrials(state.tasks,copyGit,append);
   for(const play of state.testPlays||[])await cleanPlay(play);
   for(const task of state.tasks)if(task.spare)try{await dropSpare(await copyGit(),task);}catch{} // Left behind when the app was closed mid-task.
@@ -115,7 +119,7 @@ async function body(req,max=128000){
 }
 function textField(v,max=10000){if(typeof v!=='string'||!v.trim()||v.length>max)throw error('Invalid text field');return v.trim();}
 // Starts tracking a folder. It changes no project files and makes no commit.
-async function gitStart(dir){const git=findCommand(['git']);if(!nativeExecutable(git))throw error('Git is not installed, so agents cannot work here yet.',409);try{await exec(git,['-C',dir,'init'],{timeout:15000,windowsHide:true});}catch{throw error('Git could not be started in that folder.',409);}}
+async function gitStart(dir,{emptyTemplate=false}={}){const git=findCommand(['git']);if(!nativeExecutable(git))throw error('Git is not installed, so agents cannot work here yet.',409);try{await exec(git,['-C',dir,'init',...(emptyTemplate?['--template=']:[])],{timeout:15000,windowsHide:true});}catch{throw error('Git could not be started in that folder.',409);}}
 const projectAt=cwd=>{const norm=p=>process.platform==='win32'?path.resolve(p).toLowerCase():path.resolve(p);return cwd?state.projects.filter(p=>{const r=path.relative(norm(p.path),norm(cwd));return !r.startsWith('..')&&!path.isAbsolute(r);}).sort((a,b)=>b.path.length-a.path.length)[0]:null;};
 async function gitInfo(dir){
   const git=findCommand(['git']);
@@ -712,7 +716,7 @@ const carryOn=task=>task.ask.helper?colleagueReply(task.ask,task.reply):task.ask
 // The app's own words for agents, as they stand until the person rewrites them. The ones an answer is read by are shown but stay fixed.
 const WORDS={read:RULES.trim(),edit:EDIT_RULES,direct:DIRECT_RULES,local:LOCAL_RULES,project:READ_RULES.trim(),ask:ASK_WHEN,...ABILITY_WORDS};
 // Runs one turn of one agent. A chat brings its own words. A task uses the review rules.
-async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,prompt='',files=false,messages=null,notes='',edit=false}){
+async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,prompt='',files=false,messages=null,notes='',edit=false,textOnly=false}){
   const added=await addedFiles(task,{chat,files,resume,cwd,edit}),extra=added?.text||'';if(added?.dir&&task.provider!=='gemini')dirs=[...dirs,added.dir];
   const pictures=(added?.pictures||[]).map(p=>p.name?path.join(filesDir,task.id,p.name):p),reply=resume&&!chat?extra+carryOn(task):'';
   const use=chat?useFor(control(task.provider),task.ran?.model?task.ran:undefined):task.ran||{}; // A task uses exactly what was checked and recorded when it started.
@@ -729,7 +733,13 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
   const asksLive=!chat&&!!able&&able.addons!=='never'&&connectors.length>0; // Only then does reading need questions in the middle.
   if(able&&!resume&&task.provider!=='ollama')notes=abilityRules(able,edit,task.provider,state.settings?.guard?.words)+'\n\n'+notes;
   const live={able,own,use,pictures,resume:resume?task.session:null,session:id=>{task.session=id;},progress:m=>append(task,m),approve:step=>askStep(task,step,controller.signal),usage:u=>{if(u.total)task.usage=task.usageBefore;addUsage(task,u);}};
-  if(task.provider==='codex'&&(edit||asksLive)){
+  const quietEnv=textOnly?withoutGitHub(process.env,path.join(dataDir,'no-github')):process.env;
+  if(task.provider==='codex'&&textOnly){
+    const quiet={commands:'never',web:'never',helpers:'never',addons:'never'};
+    const listed=await codexConnectors(exe);
+    if(!listed)throw Error('Codex could not verify that its connectors can be switched off.');
+    await runCodex(exe,cwd,prompt,controller.signal,{...live,able:quiet,edit:false,connectors:listed,textOnly:true,answer:m=>{task.answer=m.slice(-MAX_LOG);}});
+  } else if(task.provider==='codex'&&(edit||asksLive)){
     if(edit)await savedCard(task,'codex',cwd,controller.signal);
     await runCodex(exe,cwd,(edit?EDIT+'\n\n':READ)+(resume?reply:PROJECT+ASK+'\n\n'+extra+notes+task.prompt),controller.signal,{...live,edit,connectors,answer:m=>{task.answer=m.slice(-MAX_LOG);append(task,'Assistant response received.\n');},
       item:(starts,i)=>{if(starts)codexActivity(task,i);else setActivity(task,'think');codexCrew(task,i);append(task,(starts?'item.started · ':'item.completed · ')+(i.type||'event')+'\n');},usage:u=>live.usage({...u,total:true})}); // Codex reports the whole conversation so far, not one turn.
@@ -771,13 +781,13 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
       resume:resume?task.session:null,session:id=>{task.session=id;},
       progress:message=>append(task,message),answer:message=>{task.answer=message.slice(-MAX_LOG);},
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>addUsage(task,u),crew:(id,change)=>setCrew(task,id,change),limit:noteClaudeLimit
-    });
-  } else if(task.provider==='grok'){
+    },quietEnv);
+  } else if(task.provider==='grok'||textOnly&&task.provider==='gemini'){
     // Every run goes through the live questions, also one that only reads, since Grok has no read-only mode that holds by itself.
     const of=task.checkOf&&state.tasks.find(t=>t.id===task.checkOf),hooks=!chat||files?await projectHooks('grok',(task.work||task.spare||of?.work)?.dir||cwd,cwd):[];
     if(hooks.length)throw Error('Grok cannot work in this project, because its hooks could run without asking you: '+hooks.join(', ')+'. Use Claude or Codex here, or remove the hooks from the project.');
     const words=chat?extra+prompt:resume?reply:extra+notes+task.prompt;
-    await runLive('grok',exe,cwd,chat?words:edit?EDIT+'\n\n'+(resume?'':ASK+'\n\n')+words:(resume?'':READ+ASK+'\n\n')+words,controller.signal,{...live,edit,files:!chat||files,kit:path.join(dataDir,'grok'),roots:edit?added?.dir?[added.dir]:[]:dirs,
+    await runLive(task.provider,exe,cwd,chat?words:edit?EDIT+'\n\n'+(resume?'':ASK+'\n\n')+words:(resume?'':READ+ASK+'\n\n')+words,controller.signal,{...live,edit,textOnly,files:!chat||files,kit:path.join(dataDir,'grok'),roots:edit?added?.dir?[added.dir]:[]:dirs,
       ...(chat?{approve:async()=>({ok:false})}:{}), // A chat has no card to ask on, so what needs a yes is refused there.
       answer:m=>{task.answer=plainPaths(m,cwd).slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),crew:(id,change)=>setCrew(task,id,change)});
   } else if(isLocal(task.provider)){
@@ -793,13 +803,15 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
     await runLive(task.provider,exe,cwd,edit?EDIT+'\n\n'+(resume?'':ASK+'\n\n')+words:(resume?'':READ+ASK+'\n\n')+words,controller.signal,{...live,edit,connectors,keepOut:task.provider==='copilot'?await projectConnectors(task.work?.dir||cwd,cwd):[],roots:edit?added?.dir?[added.dir]:[]:dirs,trusted:!!task.trusts,
       answer:m=>{task.answer=plainPaths(m,cwd).slice(-MAX_LOG);},activity:(kind,detail)=>setActivity(task,kind,detail),crew:(id,change)=>setCrew(task,id,change)});
   } else if(reviewer(task.provider)){
+    const blockedConnectors=textOnly?await copilotConnectors(exe):[];
+    if(!blockedConnectors)throw Error('Copilot could not verify that its connectors can be switched off.');
     await runReviewer(task.provider,exe,cwd,chat?extra+prompt:resume?reply:(task.spare?await copyFiles(cwd):'')+extra+notes+task.prompt,controller.signal,{
-      ...(chat?{intro:'',files}:{}),words:{read:READ,ask:ASK},dirs,use,pictures,resume:resume?task.session:null,session:id=>{task.session=id;},progress:message=>append(task,message),answer:message=>{task.answer=(task.spare?plainPaths(message,cwd):message).slice(-MAX_LOG);},
+      ...(chat?{intro:'',files}:{}),blockedConnectors,words:{read:READ,ask:ASK},dirs,use,pictures,resume:resume?task.session:null,session:id=>{task.session=id;},progress:message=>append(task,message),answer:message=>{task.answer=(task.spare?plainPaths(message,cwd):message).slice(-MAX_LOG);},
       activity:(kind,detail)=>setActivity(task,kind,detail),usage:u=>{if(u.total)task.usage=task.usageBefore;addUsage(task,u);}
-    });
+    },{env:quietEnv});
   } else {
     const at=modelPlace(task.model,machines());if(chat&&at.machine&&!(await machineModels(at.machine)).some(m=>m.name===at.model))throw Error(at.machine.name+' does not have the model '+at.model+' any more.');
-    const pc=!task.phone&&everyFile(task.model)&&(chat?task.role==='chat':!localTest(task)),direct=!chat&&!!task.direct,root=chat?files?cwd:pc?os.homedir():null:cwd||(pc?os.homedir():null),tools=!!root&&await canUseTools(at.model,at);if(at.machine&&!chat)append(task,'The model runs on '+at.machine.name+'. What it reads goes there over your network.\n');
+    const pc=!textOnly&&!task.phone&&everyFile(task.model)&&(chat?task.role==='chat':!localTest(task)),direct=!chat&&!!task.direct,root=chat?files?cwd:pc?os.homedir():null:cwd||(pc?os.homedir():null),tools=!!root&&await canUseTools(at.model,at);if(at.machine&&!chat)append(task,'The model runs on '+at.machine.name+'. What it reads goes there over your network.\n');
     if(!tools&&(edit||direct||chat&&files))throw Error(task.model+' cannot open files, because it has no support for tools. Choose another model under Get more, Models.');
     const pics=added?.pictures.length?{images:added.pictures.map(p=>p.data)}:{},words=(edit||direct)&&able?abilityRules(able,true,'ollama',state.settings?.guard?.words)+'\n\n':'';
     if(tools&&!resume&&!chat)append(task,direct?'It may use every file on this PC, starting in '+root+'.\n':pc&&!edit?'It may read every file on this PC, starting in '+root+'.\n':'It works in the project’s folder.\n');
@@ -998,6 +1010,7 @@ async function startWaiting(){
     }
   }while(again);}finally{filling=false;}
   if(mendFlows())await save().catch(()=>{});
+  brainstorm.kick();
 }
 // Sends an answer on now, or leaves it in line when no place is free.
 async function sendOn(task,undo){try{await startTask(task);}catch(e){if(task.status!=='answered')return;if(e.later){await save();return;}undo();throw e;}}
@@ -1065,6 +1078,161 @@ async function teamView(){
 // The agents that are ready here and what each may do: for tasks, or for conversations.
 async function agentList(tasks){
   const [own,others]=await Promise.all([getModels().catch(()=>[]),seeMachines()]),models=[...own.map(m=>({name:m.name,label:m.name+' (on this PC)'})),...others.flatMap(o=>(o.models||[]).map(m=>({name:m.name+'@'+o.id,label:m.name+' (on '+o.name+')',machine:o.name})))],offered=await choices(),handy=new Map(await Promise.all(models.map(async m=>{const at=modelPlace(m.name,machines());return [m.name,await canUseTools(at.model,at)];}))),onOther=new Map(models.map(m=>[m.name,m.machine]));return [...(nativeExecutable(findProviderExecutable(providers.find(p=>p.id==='claude')))?[{provider:'claude',model:null,name:'Claude'}]:[]),...(resolveCodexLaunch()?[{provider:'codex',model:null,name:'Codex'}]:[]),...['gemini','copilot','grok'].filter(id=>nativeExecutable(findProviderExecutable(providers.find(p=>p.id===id)))).map(id=>({provider:id,model:null,name:NAMES[id]+(tasks&&!allowed(id,'edit')?' (reads only)':'')})),...models.map(m=>({provider:'ollama',model:m.name,name:m.label})),...Object.keys(LOCALS).filter(id=>offered[id].models.length&&findLocal(id)).map(id=>({provider:id,model:null,name:LOCALS[id]+' (on this PC)',free:true,web:abilityOf(state.settings?.agents,id,'web')!=='never'}))].filter(a=>tasks?allowed(a.provider,'task'):ROLES.some(r=>allowed(a.provider,r))).map(a=>({...a,...(a.provider==='ollama'?{tools:handy.get(a.model),reach:everyFile(a.model)?'pc':'project',...(onOther.get(a.model)?{machine:onOther.get(a.model)}:{})}:{}),edit:allowed(a.provider,'edit')&&(a.provider!=='ollama'||handy.get(a.model)),check:allowed(a.provider,'check'),roles:ROLES.filter(r=>allowed(a.provider,r)),keepOut:control(a.provider).keepOut||[]})).map(a=>a.provider==='ollama'?a:{...a,offered:offered[a.provider],now:{...useFor(control(a.provider)),...(a.free?{model:chosenModel(a.provider,offered[a.provider].models,useFor(control(a.provider)).model,state.tasks)}:{})}});
+}
+
+const brainstormProviders=['claude','codex','gemini','copilot','grok'];
+const brainstormExe=id=>id==='codex'?resolveCodexLaunch():findProviderExecutable(providers.find(p=>p.id===id));
+async function brainstormBlocked(agent){
+  const id=agent.provider;
+  const bar=barred(id,'chat');if(bar)return bar;
+  if(id!=='ollama'&&!(id==='codex'?brainstormExe(id):nativeExecutable(brainstormExe(id))))return notHere(id);
+  if(id==='ollama'&&!agent.model)return 'Ollama is not running or has no installed model. Check Settings, Agents.';
+  if(paidRoute[id]?.(process.env))return 'This agent is set up with a paid route. Switch it to your subscription first.';
+  const wait=await holdBack(id);if(wait)return wait;
+  const limit=id==='codex'||id==='grok'?(await getLimits())[id]:limits[id];
+  if(limit&&outOfUsage(limit.windows).out)return nameFor(id)+' is out of usage. Try it after its plan resets.';
+  if(id==='grok'&&limit?.extra)return 'Grok has paid use past its plan enabled. Switch it off in your Grok account to join.';
+  return barred(id,'chat');
+}
+async function brainstormAgents(){
+  const [models,others]=await Promise.all([getModels().catch(()=>[]),seeMachines()]);
+  const locals=[...models.map(m=>({model:m.name,name:m.name+' (on this PC)'})),
+    ...others.flatMap(o=>(o.models||[]).map(m=>({model:m.name+'@'+o.id,name:m.name+' (on '+o.name+')'})))];
+  const configs=[
+    ...brainstormProviders.map(provider=>({id:provider,provider,name:NAMES[provider],cloud:true})),
+    ...(locals.length?locals:[{model:'',name:'Ollama'}]).map(a=>({...a,id:'ollama:'+a.model,provider:'ollama',cloud:false})),
+    ...Object.entries(LOCALS).map(([provider,name])=>({id:provider,provider,name,cloud:false}))
+  ];
+  return Promise.all(configs.map(async a=>({...a,reason:await brainstormBlocked(a)})));
+}
+const brainstorm=createBrainstormRunner({
+  save,
+  reserve(id,controller){
+    if(full())return null;
+    running.set(id,newRun(id,{controller}));
+    showBusy();
+    return ()=>{
+      running.delete(id);
+      showBusy();
+      void startWaiting();
+    };
+  },
+  async run(agent,prompt,controller,id){
+    const task={id,provider:agent.provider,model:agent.model,role:'brainstorm',messages:[],answer:'',log:''};
+    let cwd;
+    try{
+      const reason=await brainstormBlocked(agent);if(reason)throw error(reason,409);
+      if(task.provider==='ollama'&&!await isHere(task.provider,task.model))throw error(notHere(task.provider,task.model),409);
+      const rooms=path.join(dataDir,'brainstorm-rooms');
+      await mkdir(rooms,{recursive:true});
+      cwd=await mkdtemp(path.join(rooms,'run-'));
+      const exe=task.provider==='ollama'?null:brainstormExe(task.provider);
+      const bar=barred(task.provider,'chat');if(bar)throw error(bar,409);
+      if(controller.signal.aborted)return '';
+      await runAgent(task,{cwd,exe,controller,chat:true,textOnly:true,prompt,messages:[{role:'user',content:prompt}]});
+      return hide(task.answer);
+    }catch(e){throw Error(hide(e.message).slice(0,600));}
+    finally{
+      if(limits[task.provider]&&['codex','grok'].includes(task.provider))limits[task.provider].checkedAt=null;
+      if(cwd)await rm(cwd,{recursive:true,force:true}).catch(()=>{});
+    }
+  }
+});
+
+const brainstormAction=new Set();
+let creatingBrainstorm=false;
+function brainstormChat(id){
+  if(!id)return null;
+  const chat=state.chats?.find(c=>c.id===id);
+  if(!chat)throw error('That saved chat is no longer here. Choose another or write an idea.',404);
+  return chat;
+}
+function brainstormGithub(){
+  const gh=findCommand(['gh']);
+  return nativeExecutable(gh)?{gh,api:ghApi(gh,{host:'github.com'})}:{gh:null,api:null};
+}
+async function brainstormGodotVersion(){
+  const exe=await godotProgram();
+  if(!nativeExecutable(exe))return '';
+  const fromName=path.basename(exe).match(/v?(\d+\.\d+)/i)?.[1];
+  if(fromName)return fromName;
+  try{return (await exec(exe,['--version'],{timeout:4000,windowsHide:true})).stdout.trim();}
+  catch{return '';}
+}
+async function brainstormPlan(form,brief){
+  if(!form||typeof form!=='object'||Array.isArray(form))throw error('The preview form could not be read.');
+  return projectPreview(form,brief,{git:nativeExecutable(findCommand(['git'])),github:form.github?brainstormGithub().api:null,
+    vault:hub(),godotVersion:form.type==='empty'?'':await brainstormGodotVersion(),projects:state.projects,me:state.me||null});
+}
+const projectForCreation=job=>{
+  const p=state.projects.find(p=>p.id===job.projectId);
+  if(!p)throw error('The project was removed from the app during setup.',409);
+  return p;
+};
+async function registerBrainstormProject(plan,job){
+  const known=state.projects.find(p=>p.id===job.projectId);
+  if(known?.path===plan.path)return;
+  if(known||state.projects.some(p=>!path.relative(p.path,plan.path)))throw error('This folder is already registered as a different project.',409);
+  state.projects.push({id:job.projectId,name:plan.form.name,path:plan.path,createdAt:now(),builds:{branch:'playtest',main:'main'}});
+  await save();
+}
+async function shareBrainstormProject(plan,job){
+  const p=projectForCreation(job),vault=hub(),name=plan.form.name;
+  if(p.name!==name||p.path!==plan.path||state.projects.some(q=>q!==p&&q.notes?.toLowerCase()===name.toLowerCase()))throw error('The project or its notes name changed. Restore it before trying again.',409);
+  await checkBrainstormVault(plan,vault);
+  const root=path.join(plan.vaultPath,PROJECTS),notes=path.join(root,name);
+  if(!plan.vaultParentIdentity&&!job.vaultParent){
+    try{await mkdir(root);}catch(e){if(e.code!=='EEXIST')throw e;}
+    job.vaultParent=await directoryId(root);
+    await save();
+  }
+  if(!sameDirectory(await directoryId(root),plan.vaultParentIdentity||job.vaultParent))
+    throw error('The Projects folder of the studio vault changed. Restore it before trying again.',409);
+  if(!job.notesFolder){
+    try{await mkdir(notes);}
+    catch(e){if(e.code==='EEXIST')throw error('A shared notes folder already uses that name. Move it aside before trying again.',409);throw e;}
+    job.notesFolder=await directoryId(notes);
+    await save();
+  }
+  if(!sameDirectory(await directoryId(notes),job.notesFolder))throw error('The shared notes folder changed. Restore it before trying again.',409);
+  await shareProject(plan.vaultPath,name);
+  for(const file of plan.vaultFiles){
+    try{await writeFile(file.path,file.content,{flag:'wx'});}
+    catch(e){
+      if(e.code!=='EEXIST')throw e;
+      if(!(await lstat(file.path)).isFile()||await readFile(file.path,'utf8')!==file.content)throw error('A shared note already exists with different content. Move it aside before trying again.',409);
+    }
+  }
+  p.notes=name;
+  await save();
+}
+async function directoryId(dir){
+  const info=await lstat(dir,{bigint:true});
+  if(!info.isDirectory()||info.isSymbolicLink())throw error('The folder leads somewhere else. Restore the chosen folder before trying again.',409);
+  return {dev:String(info.dev),ino:String(info.ino)};
+}
+const sameDirectory=(a,b)=>a.dev===b?.dev&&a.ino===b?.ino;
+async function checkBrainstormVault(plan,vault){
+  if(!vault||vault.id!==plan.vaultId||await realpath(vault.path)!==plan.vaultPath||!sameDirectory(await directoryId(plan.vaultPath),plan.vaultIdentity))
+    throw error('The chosen studio vault changed. Restore it before trying again.',409);
+}
+async function addBrainstormCard(plan,job,{id,title}){
+  const p=projectForCreation(job),me=boardMe();
+  if(me.id!==plan.boardPerson||p.path!==plan.path||p.notes!==(plan.form.share?plan.form.name:undefined))
+    throw error('The Board person or project changed. Restore it before trying again.',409);
+  if(plan.form.share){
+    await checkBrainstormVault(plan,hub());
+    if(!sameDirectory(await directoryId(path.join(plan.vaultPath,PROJECTS,p.notes)),job.notesFolder))
+      throw error('The shared notes folder changed. Restore it before trying again.',409);
+  }
+  await saveCard(boardOf(p),me,{change:{title,column:'later',branch:'playtest'}},{copy:boardCopy(p),newCardId:id});
+}
+async function createBrainstormProject(s){
+  const {gh,api}=brainstormGithub();
+  if(s.preview.plan.form.github&&!gh)throw error('The GitHub CLI was not found. Restore it and try again.',409);
+  const git=await copyGit();
+  return createProject(s,{save,api,git,gitStart:dir=>gitStart(dir,{emptyTemplate:true}),clone:(repo,dir)=>cloneProject(gh,repo,dir),
+    register:registerBrainstormProject,share:shareBrainstormProject,card:addBrainstormCard});
 }
 // Makes a task from what the person filled in, or from a prompt the secretary passes on. It does not start it.
 async function makeTask(b,phone=false){
@@ -1198,6 +1366,7 @@ async function undoStep(chat,card){
 const TOOLS_PAGE={'/tools':['tools.html','text/html; charset=utf-8'],'/tools.css':['tools.css','text/css; charset=utf-8'],'/tools.js':['tools.js','text/javascript; charset=utf-8']};
 const staticRoutes={'/pulls':['pulls.html','text/html; charset=utf-8'],'/pulls.css':['pulls.css','text/css; charset=utf-8'],'/pulls.js':['pulls.js','text/javascript; charset=utf-8'],'/search.js':['search.js','text/javascript; charset=utf-8'],'/search.css':['search.css','text/css; charset=utf-8'],'/stream.js':['stream.js','text/javascript; charset=utf-8'],'/changes.css':['changes.css','text/css; charset=utf-8'],'/flow.js':['flow.js','text/javascript; charset=utf-8'],'/studio':['studio.html','text/html; charset=utf-8'],'/studio.css':['studio.css','text/css; charset=utf-8'],'/studio.js':['studio.js','text/javascript; charset=utf-8'],'/vendor/three.js':['vendor/three.js','text/javascript; charset=utf-8'],'/guide':['guide.html','text/html; charset=utf-8'],'/guide.js':['guide.js','text/javascript; charset=utf-8'],'/guide.css':['guide.css','text/css; charset=utf-8'],'/more':['more.html','text/html; charset=utf-8'],'/more.css':['more.css','text/css; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/theme.css':['theme.css','text/css; charset=utf-8'],'/settings':['setup.html','text/html; charset=utf-8'],'/changes.js':['changes.js','text/javascript; charset=utf-8'],'/attach.js':['attach.js','text/javascript; charset=utf-8'],'/steps.js':['steps.js','text/javascript; charset=utf-8'],'/posts.js':['posts.js','text/javascript; charset=utf-8'],'/builds':['builds.html','text/html; charset=utf-8'],'/builds.css':['builds.css','text/css; charset=utf-8'],'/builds.js':['builds.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/home.css':['home.css','text/css; charset=utf-8'],'/nav.css':['nav.css','text/css; charset=utf-8'],'/nav.js':['nav.js','text/javascript; charset=utf-8'],'/live':['live.html','text/html; charset=utf-8'],'/live.css':['live.css','text/css; charset=utf-8'],'/office.js':['office.js','text/javascript; charset=utf-8'],'/toolbox':['toolbox.html','text/html; charset=utf-8'],'/toolbox.css':['toolbox.css','text/css; charset=utf-8'],'/toolbox.js':['toolbox.js','text/javascript; charset=utf-8'],'/chats':['chats.html','text/html; charset=utf-8'],'/chats.css':['chats.css','text/css; charset=utf-8'],'/chats.js':['chats.js','text/javascript; charset=utf-8'],'/chat.css':['chat.css','text/css; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],'/markdown.js':['markdown.js','text/javascript; charset=utf-8'],'/vault':['vault.html','text/html; charset=utf-8'],'/vault.css':['vault.css','text/css; charset=utf-8'],'/vault.js':['vault.js','text/javascript; charset=utf-8'],'/setup':['setup.html','text/html; charset=utf-8'],'/setup.css':['setup.css','text/css; charset=utf-8'],'/setup.js':['setup.js','text/javascript; charset=utf-8'],'/live.js':['live.js','text/javascript; charset=utf-8']};
 Object.assign(staticRoutes,TOOLS_PAGE);
+Object.assign(staticRoutes,{'/newproject':['new-project.html','text/html; charset=utf-8'],'/new-project.css':['new-project.css','text/css; charset=utf-8'],'/new-project.js':['new-project.js','text/javascript; charset=utf-8']});
 Object.assign(staticRoutes,{'/godot':['godot.html','text/html; charset=utf-8'],'/godot.css':['godot.css','text/css; charset=utf-8'],'/godot.js':['godot.js','text/javascript; charset=utf-8']});
 for(const [name,type] of [['team.js','text/javascript'],['team.css','text/css']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];Object.assign(staticRoutes,{'/team':['team.html','text/html; charset=utf-8']});
 for(const [name,type] of [['limits.js','text/javascript'],['limits.css','text/css'],['rules.js','text/javascript'],['rules.css','text/css'],['give.js','text/javascript'],['give.css','text/css'],['panel.js','text/javascript'],['panel.css','text/css'],['rooms.js','text/javascript'],['rooms.css','text/css'],['review.js','text/javascript'],['make.js','text/javascript'],['synth.js','text/javascript']])staticRoutes['/'+name]=[name,type+'; charset=utf-8'];
@@ -1235,9 +1404,65 @@ const server=http.createServer(async(req,res)=>{
       const found=await shownPicture(filesDir,added[1],url.searchParams.get('name'));if(!found)throw error('File not found',404);return sendFile(req,res,found);
     }
     if(req.method==='GET'&&!route.startsWith('/api/')&&String(req.headers.accept||'').includes('text/html')){res.writeHead(404,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});return res.end(await readFile(path.join(base,'public','missing.html')));}
-    if(req.method==='GET'&&route==='/api/bootstrap')return json(res,200,{token,state,running:[...running.keys()]});
+    if(req.method==='GET'&&route==='/api/bootstrap')return json(res,200,{token,state:{...state,brainstorms:undefined},running:[...running.keys()]});
     if(!route.startsWith('/api/')||req.headers['x-forge-token']!==token)throw error('Unauthorized',403);
-    if(req.method==='GET'&&route==='/api/state')return json(res,200,{state,running:Object.fromEntries([...running].map(([id,r])=>[id,{activity:r.activity,crew:[...r.crew.values()]}])),asks:[...running.values()].flatMap(r=>r.asks).map(({done,...a})=>a)});
+    if(req.method==='GET'&&route==='/api/state')return json(res,200,{state:{...state,brainstorms:undefined},running:Object.fromEntries([...running].map(([id,r])=>[id,{activity:r.activity,crew:[...r.crew.values()]}])),asks:[...running.values()].flatMap(r=>r.asks).map(({done,...a})=>a)});
+    if(route==='/api/brainstorm'){
+      if(req.method==='GET')return json(res,200,{sessions:(state.brainstorms||[]).map(({id,name,status})=>({id,name,status})),
+        chats:(state.chats||[]).filter(c=>c.messages?.some(m=>m.from==='you'||m.from==='agent')).map(({id,title})=>({id,title}))});
+      if(req.method==='POST'){
+        const b=await body(req),s=newBrainstorm(b,brainstormChat(b.chat));
+        (state.brainstorms||=[]).unshift(s);
+        await save();
+        return json(res,201,s);
+      }
+    }
+    if(req.method==='GET'&&route==='/api/brainstorm/agents')return json(res,200,{agents:await brainstormAgents()});
+    if(req.method==='GET'&&route==='/api/brainstorm/owners')return json(res,200,await githubOwners(brainstormGithub().api));
+    const inBrainstorm=route.match(/^\/api\/brainstorm\/([\da-f-]{36})(?:\/(start|stop|edit|revise|preview|create))?$/);
+    if(inBrainstorm){
+      const s=state.brainstorms?.find(s=>s.id===inBrainstorm[1]),action=inBrainstorm[2];
+      if(!s)throw error('That brainstorm was not found.',404);
+      if(req.method==='GET'&&!action)return json(res,200,s);
+      if(req.method==='POST'&&action){
+        const b=await body(req);
+        if(brainstormAction.has(s.id))throw error('Wait for the current step to finish.',409);
+        brainstormAction.add(s.id);
+        try{
+          if(action==='start'){
+            if(!Array.isArray(b.agents)||!b.agents.length||new Set(b.agents).size!==b.agents.length)throw error('Choose at least one agent.');
+            const known=await brainstormAgents(),chosen=b.agents.map(id=>known.find(a=>a.id===id));
+            if(chosen.some(a=>!a))throw error('An agent is no longer listed. Refresh the agent list and choose again.',409);
+            if(!chosen.some(a=>a.id===b.writer))throw error('Choose a brief writer from the selected agents.');
+            await brainstorm.start(s,chosen.map(({reason,...a})=>a),b.writer);
+          }
+          if(action==='stop')await brainstorm.stop(s);
+          if(action==='edit'){
+            if(Object.hasOwn(b,'brief'))await brainstorm.edit(s,b.brief);
+            else{
+              if(s.status!=='draft'||s.creation)throw error('The idea and saved chat are kept once you start a brainstorm.',409);
+              const {name,idea,chat,chatId,transcript}=newBrainstorm(b,brainstormChat(b.chat));
+              Object.assign(s,{name,idea,chat,chatId,transcript});
+              await save();
+            }
+          }
+          if(action==='revise')await brainstorm.revise(s,b);
+          if(action==='preview'){
+            canPreview(s);
+            s.preview={token:previewToken(),plan:await brainstormPlan(b,s.brief)};
+            delete s.previewChanged;
+            await save();
+          }
+          if(action==='create'){
+            if(creatingBrainstorm)throw error('Another project is being created. Wait until it finishes.',409);
+            creatingBrainstorm=true;
+            try{if(await approvePreview(s,b.token,brainstormPlan,save))await createBrainstormProject(s);}
+            finally{creatingBrainstorm=false;}
+          }
+          return json(res,200,s);
+        }finally{brainstormAction.delete(s.id);}
+      }
+    }
     if(req.method==='GET'&&route==='/api/limits')return json(res,200,await getLimits());
     if(req.method==='GET'&&route==='/api/presence')return json(res,200,presence.read());
     if(req.method==='GET'&&route==='/api/outside')return json(res,200,await getOutside());

@@ -9,9 +9,9 @@ export const PR_PREFIX='test-build/';
 // Only the owner and name leave this function, never a sign-in that is part of the address.
 export function repoOf(remote){const m=String(remote||'').trim().match(/^(?:https?:\/\/(?:[^@/\s]*@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i);return m&&NAME.test(m[1])&&NAME.test(m[2])?m[1]+'/'+m[2]:null;}
 // The CLI keeps its own sign-in. This app never reads it.
-export function ghApi(exe,{timeout=25000}={}){
+export function ghApi(exe,{timeout=25000,host}={}){
   return (route,send,{empty=false,text=false,method='POST'}={})=>new Promise((resolve,reject)=>{
-    const child=execFile(exe,['api',...(send?['-X',method,'--input','-']:[]),route],{timeout,maxBuffer:32*1024*1024,windowsHide:true,shell:false,env:{...process.env,GH_PROMPT_DISABLED:'1'}},(e,out,err)=>{
+    const child=execFile(exe,['api',...(host?['--hostname',host]:[]),...(send?['-X',method,'--input','-']:[]),route],{timeout,maxBuffer:32*1024*1024,windowsHide:true,shell:false,env:{...process.env,GH_PROMPT_DISABLED:'1'}},(e,out,err)=>{
       if(!e){if(text)return resolve(String(out));if(empty&&!String(out).trim())return resolve(null);try{resolve(JSON.parse(out));}catch{reject(fail('GitHub sent an answer that could not be read.',502));}return;}
       const code=Number(String(err).match(/HTTP (\d{3})/)?.[1])||0; // The raw message may name the account, so it is not passed on.
       reject(Object.assign(fail(code===404?'GitHub could not find that.':code===401||/auth login/.test(err)?'The GitHub CLI is not signed in. Run gh auth login in a terminal.':code===403||code===429?'GitHub refused this for now. The sign-in may lack access, or the hourly limit is used up.':code===422?'GitHub did not accept that. It may already exist.':'GitHub could not be reached.',502),{code}));

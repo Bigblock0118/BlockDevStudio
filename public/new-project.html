@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>New project</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="nav.css">
+  <link rel="stylesheet" href="new-project.css">
+</head>
+<body>
+  <nav class="top-nav"></nav>
+  <header><h1>New project</h1></header>
+  <p id="notice" role="alert" hidden></p>
+  <main>
+    <aside class="sheet" aria-labelledby="sessions-title">
+      <h2 id="sessions-title">Brainstorms</h2>
+      <button id="new-session" type="button">New brainstorm</button>
+      <div id="sessions"></div>
+    </aside>
+    <div class="planning">
+      <section class="sheet" aria-labelledby="idea-title">
+        <h2 id="idea-title">Brainstorm</h2>
+        <form id="brainstorm">
+          <fieldset id="idea-fields">
+            <label for="session-name">Session name</label>
+            <input id="session-name" maxlength="120" required>
+            <label for="idea">Your idea</label>
+            <textarea id="idea" rows="5" maxlength="24000" placeholder="What would you like to make?"></textarea>
+            <label for="chat">Start from a saved chat (optional)</label>
+            <select id="chat"><option value="">No saved chat</option></select>
+            <p id="chat-note" class="note" hidden>Your messages and the agent’s replies go to the agents you select.</p>
+          </fieldset>
+          <fieldset id="agent-fields">
+            <legend>Agents</legend>
+            <div id="agents"><p class="note">Checking your agents.</p></div>
+            <button id="refresh-agents" type="button">Check availability</button>
+            <label for="writer">Who writes the brief?</label>
+            <select id="writer"></select>
+          </fieldset>
+          <p id="run-count" class="note" aria-live="polite"></p>
+          <div class="actions">
+            <button id="save-session" type="button">Save session</button>
+            <button id="start" class="go" type="submit">Start</button>
+            <button id="stop" type="button" hidden>Stop</button>
+          </div>
+        </form>
+        <p id="brainstorm-status" class="note" role="status"></p>
+        <div id="rounds"></div>
+      </section>
+      <section id="brief-section" class="sheet" aria-labelledby="brief-title" hidden>
+        <h2 id="brief-title">Project brief</h2>
+        <form id="brief-form">
+          <label for="brief">Edit the brief</label>
+          <textarea id="brief" rows="15" maxlength="24000"></textarea>
+          <label for="comment">Comment for the next round</label>
+          <textarea id="comment" rows="3" maxlength="8000"></textarea>
+          <p id="extra-count" class="note"></p>
+          <div class="actions">
+            <button id="save-brief" type="button">Save brief</button>
+            <button id="revise" class="go" type="submit">Run another round</button>
+          </div>
+        </form>
+      </section>
+    </div>
+    <section id="setup" class="sheet" aria-labelledby="setup-title" hidden>
+      <h2 id="setup-title">Preview project</h2>
+      <form id="setup-form">
+        <fieldset id="setup-fields">
+          <label for="project-name">Project name</label>
+          <input id="project-name" maxlength="80" required>
+          <label for="parent-folder">Parent folder</label>
+          <div class="folder-input">
+            <input id="parent-folder" maxlength="2000" required>
+            <button id="browse" type="button" hidden>Choose folder</button>
+          </div>
+          <label for="full-folder">Full project path</label>
+          <output id="full-folder" for="project-name parent-folder"></output>
+          <label for="project-type">Project type</label>
+          <select id="project-type">
+            <option value="godot">Godot game</option>
+            <option value="empty">Empty project</option>
+          </select>
+          <label class="tick"><input id="github" type="checkbox"> Create a GitHub repository</label>
+          <div id="github-fields" hidden>
+            <label for="owner">GitHub owner</label>
+            <select id="owner"><option value="">Choose an account or organization</option></select>
+            <p id="owner-note" class="note" role="status"></p>
+            <button id="check-github" type="button">Check GitHub sign-in</button>
+            <label for="repo">Repository name</label>
+            <input id="repo" maxlength="100" spellcheck="false" autocomplete="off">
+            <label for="visibility">Visibility</label>
+            <select id="visibility"><option value="private">Private</option><option value="public">Public</option></select>
+          </div>
+          <fieldset id="job-fields">
+            <legend>First jobs to add to the Board</legend>
+            <div id="jobs"></div>
+          </fieldset>
+          <label class="tick"><input id="share" type="checkbox"> Share project notes in the studio vault</label>
+          <p id="share-note" class="note" hidden>Set up a studio vault under Settings, Shared notes first.</p>
+        </fieldset>
+        <button id="preview" type="submit">Check preview</button>
+        <p id="preview-hint" class="note" role="status" hidden></p>
+      </form>
+      <div id="creation" hidden>
+        <h3>What will be created</h3>
+        <div id="preview-content"></div>
+        <p id="create-status" class="note" role="status"></p>
+        <ol id="create-steps"></ol>
+        <button id="create" class="go" type="button">Create</button>
+        <button id="retry" class="go" type="button" hidden>Try again</button>
+        <a id="open-project" href="/settings#projects" hidden>Open project settings</a>
+      </div>
+    </section>
+  </main>
+  <script src="nav.js"></script>
+  <script src="new-project.js"></script>
+</body>
+</html>
