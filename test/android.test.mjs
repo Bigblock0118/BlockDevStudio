@@ -42,6 +42,7 @@ test('pairing link rules accept the desktop URI and reject unsafe values',()=>{
   assert.deepEqual(fields('10.0.0.8','443',pin.match(/../g).join(':'),code),{address:'10.0.0.8',port:443,pin,code});
   for(const bad of [
     uri.replace('192.168.1.34','8.8.8.8'),
+    uri.replace('192.168.1.34','100.64.0.1'),
     uri.replace('192.168.1.34','127.0.0.1'),
     uri.replace('port=9876','port=09876'),
     uri.replace(code,code.toUpperCase()),
@@ -50,6 +51,22 @@ test('pairing link rules accept the desktop URI and reject unsafe values',()=>{
     'blockdevstudio://pair?address=192.168.1.34&port=9876&sha256='+pin,
     'x'.repeat(193)
   ])assert.throws(()=>parsePairing(bad));
+});
+
+test('Android binds foreground and background requests to the selected network before TLS',async()=>{
+  const java='java/com/bigblock/blockdevstudio/companion/';
+  const client=await read(java+'DesktopConnection.java');
+  const activity=await read(java+'TaskListActivity.java');
+  assert.match(await read('AndroidManifest.xml'),/android.permission.ACCESS_NETWORK_STATE/);
+  assert.match(client,/request\(app, false, link.address, link.port, link.pin, "POST", "\/v1\/pair"/);
+  assert.match(client,/request\(app, pc.vpn, pc.address, pc.port, pc.pin/);
+  assert.match(client,/if \(!away\) candidates.add\(manager.getActiveNetwork\(\)\);\s*candidates.addAll\(Arrays.asList\(manager.getAllNetworks\(\)\)\);/);
+  assert.match(client,/for \(Network candidate : candidates\)[\s\S]*matchingLink\(manager, candidate, target, away, path\)[\s\S]*if \(match == null\) continue;[\s\S]*network = candidate;/);
+  assert.match(client,/TRANSPORT_VPN[\s\S]*route.matches\(target\)[\s\S]*!allowed\([\s\S]*network.bindSocket\(socket\)[\s\S]*socket.connect\(/);
+  assert.match(client,/connect\(app, plain, away[\s\S]*socket.startHandshake\(\)/);
+  assert.match(await read(java+'PhoneNotifications.java'),/DesktopConnection.send\(this, pc,/);
+  assert.match(await read(java+'PhoneStore.java'),/getBoolean\("vpn", false\)/);
+  assert.match(activity,/pc.pin, pc.key, vpn.isChecked\(\)/);
 });
 
 test('Android companion pins TLS 1.3 before pairing or reading tasks',async()=>{

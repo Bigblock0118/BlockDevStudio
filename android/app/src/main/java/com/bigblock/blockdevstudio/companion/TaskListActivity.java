@@ -193,11 +193,10 @@ public final class TaskListActivity extends Activity {
             PhoneStore.Session paired = null;
             int message;
             try {
-                DesktopConnection.Reply reply = DesktopConnection.send(
-                    link.address, link.port, link.pin, "POST", "/v1/pair", link.code, null);
+                DesktopConnection.Reply reply = DesktopConnection.pair(this, link);
                 String key = reply.status == 201 ? new JSONObject(reply.body).getString("key") : "";
                 if (key.matches("[A-Za-z0-9_-]{43}")) {
-                    paired = new PhoneStore.Session(link.address, link.port, link.pin, key);
+                    paired = new PhoneStore.Session(link.address, link.port, link.pin, key, false);
                     PhoneStore.save(this, paired);
                     message = R.string.paired;
                 } else {
@@ -241,17 +240,21 @@ public final class TaskListActivity extends Activity {
         EditText address = input(form, R.string.field_address, false);
         String current = "https://" + pc.address + ":" + pc.port;
         address.setText(current);
+        CheckBox vpn = new CheckBox(this);
+        vpn.setText(R.string.vpn_only);
+        vpn.setChecked(pc.vpn);
+        form.addView(vpn);
         new AlertDialog.Builder(this).setTitle(R.string.change_address).setView(form)
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.save, (dialog, which) -> {
-                String[] place = PairingLink.endpoint(text(address));
+                String[] place = PairingLink.endpoint(text(address), vpn.isChecked());
                 if (place == null) {
                     toast(R.string.link_invalid);
                     return;
                 }
                 // The fingerprint and key stay, so only the same PC can answer at the new address.
                 PhoneStore.Session moved =
-                    new PhoneStore.Session(place[0], Integer.parseInt(place[1]), pc.pin, pc.key);
+                    new PhoneStore.Session(place[0], Integer.parseInt(place[1]), pc.pin, pc.key, vpn.isChecked());
                 try {
                     PhoneStore.save(this, moved);
                     use(moved);
@@ -290,9 +293,9 @@ public final class TaskListActivity extends Activity {
         PhoneNotifications.schedule(this);
     }
 
-    static DesktopConnection.Reply tasks(PhoneStore.Session from)
+    private DesktopConnection.Reply tasks(PhoneStore.Session from)
             throws IOException, GeneralSecurityException {
-        return DesktopConnection.send(from.address, from.port, from.pin, "GET", "/v1/tasks", from.key, null);
+        return DesktopConnection.send(this, from, "GET", "/v1/tasks", null);
     }
 
     private boolean needsStudio() {
@@ -321,8 +324,7 @@ public final class TaskListActivity extends Activity {
                     if (more) {
                         // The tasks that arrived are shown, whatever becomes of this second question.
                         try {
-                            DesktopConnection.Reply second = DesktopConnection.send(
-                                from.address, from.port, from.pin, "GET", "/v1/studio", from.key, null);
+                            DesktopConnection.Reply second = DesktopConnection.send(this, from, "GET", "/v1/studio", null);
                             if (second.status == 200) {
                                 extra = new JSONObject(second.body);
                                 body += second.body;
@@ -411,8 +413,7 @@ public final class TaskListActivity extends Activity {
                         message = R.string.too_long;
                     } else {
                         message = R.string.unconfirmed;
-                        int status = DesktopConnection.send(
-                            to.address, to.port, to.pin, "POST", "/v1/action", to.key, body).status;
+                        int status = DesktopConnection.send(this, to, "POST", "/v1/action", body).status;
                         ok = status == 200;
                         message = ok ? R.string.sent : refusal(status);
                     }
@@ -522,7 +523,8 @@ public final class TaskListActivity extends Activity {
     }
 
     private void drawPc() {
-        content.addView(label(getString(R.string.pc_address, pc.address + ":" + pc.port), 15, MUTED));
+        content.addView(label(getString(pc.vpn ? R.string.vpn_address : R.string.pc_address,
+            pc.address + ":" + pc.port), 15, MUTED));
         if (feed != null) {
             content.addView(label(getString(canAct() ? R.string.role_act : R.string.role_look,
                 feed.optInt("phoneId")), 15, MUTED));
@@ -992,8 +994,7 @@ public final class TaskListActivity extends Activity {
         card.addView(label(getString(R.string.reading_change), 15, MUTED));
         network.execute(() -> {
             try {
-                DesktopConnection.Reply reply = DesktopConnection.send(from.address, from.port, from.pin,
-                    "GET", "/v1/change/" + id, from.key, null);
+                DesktopConnection.Reply reply = DesktopConnection.send(this, from, "GET", "/v1/change/" + id, null);
                 if (reply.status != 200) throw new IOException();
                 JSONObject response = new JSONObject(reply.body);
                 JSONObject change = response.getJSONObject("change");

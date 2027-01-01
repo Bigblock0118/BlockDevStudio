@@ -346,6 +346,10 @@ For a script-policy-friendly detection check, run `node check-providers.mjs` fro
 
 ## Android companion
 
+Pair at home with the phone VPN off. Connect your existing VPN and open **Settings > General > Android pairing**. Choose **Turn on WireGuard** for a direct tunnel or **Turn on Tailscale** and select your phone by its Tailscale address. Confirm on the PC. Only one away connection runs at a time. It starts off and expires after 23 hours or at shutdown. In **PC > Change PC address** on Android, enter the **Away** address and port, check **Use VPN only** and save. Restore the home address and clear the checkbox to switch back.
+
+Tailscale's own relays can forward encrypted traffic but cannot decrypt it. Pinned TLS runs inside the VPN. The app leaves Tailscale settings alone. Never forward ports or use public tunnels, Funnel, Serve, exit nodes or subnet routes. See [Phone pairing](Phone%20pairing.md) for checks and limits.
+
 In **Settings > General > Android pairing**, enable access on a trusted Private home network. Access starts off. Choose **Pair phone** and compare the address and fingerprint on both screens. Existing pairings start as **Look only**. Switch a trusted phone to **Can act** on the PC to allow work. Removing it cuts off new requests immediately.
 
 The app has four tabs. **Home** puts what needs you first, then work that is running, not started and finished. **Board** shows the cards of each project; open one and press **Give to an agent** to start its work with the card's text, which you can change first. **Agents** shows who is free, what each may do and how much usage is left, or that there is no reading. **PC** holds the connection. The project picked on Home also applies to the board. Cards, agents and their limits are changed on the PC.

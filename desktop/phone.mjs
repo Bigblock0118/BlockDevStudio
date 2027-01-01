@@ -18,6 +18,21 @@ export function homeNetwork(info){
   return {address:info.address,name:info.name,identity,broadcast,allows:ip=>ip!==info.address&&inside(ip)};
 }
 
+// Require individual on-link peer routes. A default route or a routed LAN
+// behind a VPN peer is not a list of phone addresses.
+export function wireGuardNetwork(info){
+  if(!info?.adapter||!info.name||info.service!=='WireGuardTunnel$'+info.name||
+    !/^WireGuard Tunnel( #\d+)?$/.test(info.description)||!privateIP(info.address)||!Array.isArray(info.routes))return null;
+  const peers=new Set();
+  for(const route of info.routes){
+    const ip=/^([\d.]+)\/32$/.exec(route)?.[1];
+    if(privateIP(ip)&&ip!==info.address)peers.add(ip);
+  }
+  if(!peers.size)return null;
+  return {vpn:true,name:info.name,address:info.address,allows:ip=>peers.has(ip),
+    identity:JSON.stringify(['WireGuard',info.adapter,info.address,[...peers].sort()])};
+}
+
 // Encode just the fixed X.509 template. Node generates and signs with an ephemeral P-256 key.
 function der(tag,...items){
   const b=Buffer.concat(items),n=b.length;
@@ -71,7 +86,7 @@ export function phoneAccess(snapshot,now=Date.now,grants=[],save=()=>{},lastId=0
       pending={hash:digest(code),expires:now()+120000,left:5,role};
       return {code,id:++serial};
     },
-    async request(req,host,check=()=>true){
+    async request(req,host,check=()=>true,active=()=>true){
       const h=req.headers,size=Number(h['content-length']??0);
       const act=req.method==='POST'&&req.url==='/v1/action';
       if(h.host!==host||h.origin!==undefined||h['transfer-encoding']!==undefined||!act&&size!==0)return [403];
@@ -103,13 +118,13 @@ export function phoneAccess(snapshot,now=Date.now,grants=[],save=()=>{},lastId=0
         if(h['content-type']!=='application/json'||h['content-encoding']!==undefined)return [415];
         try{action=await readAction(req,size);}catch{return [400];}
       }
-      if(!await check())return [503];
+      if(!await check()||!active())return [503];
       // A downgrade or removal during body upload or the network probe invalidates this grant.
       if(phones.get(hash)!==phone)return [403];
       // The desktop can spend 30 seconds applying an authenticated request.
       req.socket?.setTimeout(35000);
       if(act){
-        const result=await snapshot(action,phone.id,()=>phones.get(hash)===phone);
+        const result=await snapshot(action,phone.id,()=>active()&&phones.get(hash)===phone);
         return phones.get(hash)===phone?result:[403];
       }
       if(detail||studio){
@@ -145,14 +160,15 @@ export function announcePhone(network,port,active,open=createSocket){
   });
 }
 
-export async function listenPhone(network,probe,snapshot,saved={},save){
-  const {cert,key,pin}=saved.identity??identity(),access=phoneAccess(snapshot,Date.now,saved.grants,save,saved.lastId),sockets=new Set();
-  let checking,stopped=false,address,failures=0,reason='';
+export async function listenPhone(network,probe,snapshot,saved={},save,shared){
+  const {cert,key,pin}=saved.identity??identity(),access=shared??phoneAccess(snapshot,Date.now,saved.grants,save,saved.lastId),sockets=new Set();
+  let checking,stopped=false,address,failures=0,reason='',rebinding=false;
   const server=createServer({cert,key,minVersion:'TLSv1.3',handshakeTimeout:5000,headersTimeout:5000,maxHeaderSize:4096,requestTimeout:10000},async(req,res)=>{
     const socket=req.socket;
     if(!network.allows(socket.remoteAddress)||socket.localAddress!==network.address)return socket.destroy();
     try{
-      const [status,body]=await access.request(req,address,check);
+      const [status,body]=network.vpn&&req.url==='/v1/pair'?[403]:
+        await access.request(req,address,check,()=>!stopped&&!socket.destroyed);
       const json=JSON.stringify(body)??'';
       res.writeHead(status,{'Content-Type':'application/json','Content-Length':Buffer.byteLength(json),'Cache-Control':'no-store',Connection:'close'});
       res.end(json);
@@ -167,18 +183,22 @@ export async function listenPhone(network,probe,snapshot,saved={},save){
   function stop(message=''){
     if(stopped)return;
     reason=message;
-    stopped=true;clearInterval(timer);clearTimeout(expiry);access.clear();
+    stopped=true;clearInterval(timer);clearTimeout(expiry);
+    if(!shared)access.clear();
+    else if(!network.vpn)access.cancelPair();
     server.close();for(const s of sockets)s.destroy();
   }
   function missed(){
-    if(++failures>=3)stop('Could not verify the home network three times. Reconnect and turn access on again.');
+    // Away from home nobody can turn it on again, and phones sleep. So a lost VPN only pauses access: every request
+    // is refused until a check finds the very same adapter, addresses and phone.
+    if(++failures>=3&&!network.vpn)stop('Could not verify the home network three times. Reconnect and turn access on again.');
     return false;
   }
   function check(){
     return checking??=probe().then(async n=>{
       if(stopped)return false;
       if(!n)return missed();
-      failures=0;
+      const paused=failures;failures=0;
       if(n.identity!==network.identity)stop('The network changed. Turn access on again.');
       else if(n.address!==network.address){
         const port=server.address().port;
@@ -194,6 +214,12 @@ export async function listenPhone(network,probe,snapshot,saved={},save){
         }catch{stop('Could not move phone access to the new address. Turn access on again.');}
         return false;
       }
+      else if(network.vpn&&paused&&!sockets.size){
+        // Windows may have dropped the listener with the adapter.
+        rebinding=true;server.close();
+        try{await bind(Number(address.split(':')[1]));}catch{return missed();}finally{rebinding=false;}
+        if(stopped){server.close();return false;}
+      }
       return !stopped;
     }).catch(missed).finally(()=>{checking=null;});
   }
@@ -206,11 +232,11 @@ export async function listenPhone(network,probe,snapshot,saved={},save){
   let ticks=0;
   const timer=setInterval(()=>{
     try{
-      if(++ticks%6===0||failures||!Object.values(networkInterfaces()).flat().some(i=>i.address===network.address))
+      if(++ticks%6===0||failures&&!network.vpn||!Object.values(networkInterfaces()).flat().some(i=>i.address===network.address))
         void check().then(ok=>{if(ok&&!stopped&&access.list().length)announcePhone(network,server.address().port,()=>!stopped);});
     }catch{void check();}
   },10000),expiry=saved.resume?null:setTimeout(()=>stop('The 23-hour session ended. Turn access on again.'),23*3600000);
-  server.on('error',()=>stop('The phone listener failed. Check your connection and turn access on again.'));
+  server.on('error',()=>rebinding||stop('The phone listener failed. Check your connection and turn access on again.'));
   if(saved.grants?.length)announcePhone(network,server.address().port,()=>!stopped);
-  return {access,get address(){return address;},pin,stop,active:()=>!stopped,reason:()=>reason||(!stopped&&failures?'Access paused while checking the home network.':'')};
+  return {access,get address(){return address;},pin,stop,active:()=>!stopped,reason:()=>reason||(!stopped&&failures?network.vpn?'Paused until '+(network.tailscale?'Tailscale':'WireGuard')+' and the phone are connected.':'Access paused while checking the home network.':'')};
 }

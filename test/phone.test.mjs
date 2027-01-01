@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {spawn,execFileSync} from 'node:child_process';
 import {once,EventEmitter} from 'node:events';
 import {mkdir,mkdtemp,rm,rmdir,readFile} from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
 import tls from 'node:tls';
-import {announcePhone,bindPhone,homeNetwork,identity,listenPhone,phoneAccess,phoneView} from '../desktop/phone.mjs';
-import {phoneSettings,connectPhones,phoneStore} from '../desktop/phone-settings.mjs';
+import {announcePhone,bindPhone,homeNetwork,identity,listenPhone,phoneAccess,phoneView,wireGuardNetwork} from '../desktop/phone.mjs';
+import {phoneAction} from '../desktop/phone-actions.mjs';
+import {phoneSettings,connectPhones,phoneStore,vpnPolicy} from '../desktop/phone-settings.mjs';
 
 const info={category:'Private',physical:true,id:'home',adapter:'wifi',name:'Home',address:'192.168.1.34',prefix:25};
 const home=homeNetwork(info);
@@ -296,6 +297,154 @@ async function pinned(address,pin,request,body=''){
     return data;
   }finally{s.destroy();}
 }
+const tunnel={adapter:'guid',name:'Studio',service:'WireGuardTunnel$Studio',description:'WireGuard Tunnel',
+  address:'10.7.0.1',routes:['10.7.0.2/32','10.7.0.1/32','10.7.0.0/24','0.0.0.0/0','8.8.8.8/32']};
+test('Windows discovery keeps one WireGuard peer and rejects weak hosts and unrelated adapters',
+  {skip:process.platform!=='win32'},()=>{
+  // Exercise the actual Windows PowerShell serializer without querying this PC.
+  const script=String.raw`
+function Get-Service {
+  param($Name)
+  if ($Name -ne 'WireGuardTunnel$*') {throw 'service filter'}
+  '{"Name":"WireGuardTunnel$Studio","Status":"Running"}' | ConvertFrom-Json
+}
+function Get-NetIPAddress { '{"InterfaceIndex":3,"IPAddress":"10.7.0.1"}' | ConvertFrom-Json }
+function Get-NetIPInterface { $ip }
+function Get-NetAdapter { $adapter }
+function Get-NetRoute {
+  param($InterfaceIndex,$AddressFamily,$NextHop,$Protocol)
+  if ($InterfaceIndex -ne 3 -or $AddressFamily -ne 'IPv4' -or $NextHop -ne '0.0.0.0' -or $Protocol -ne 'NetMgmt') {throw 'route filter'}
+  '{"DestinationPrefix":"10.7.0.2/32"}' | ConvertFrom-Json
+}
+function Inspect-Tunnel {
+${vpnPolicy}
+}
+$ip='{"InterfaceIndex":3,"WeakHostReceive":"Disabled","WeakHostSend":"Disabled"}' | ConvertFrom-Json
+$adapter='{"Name":"Studio","Status":"Up","HardwareInterface":false,"ifIndex":3,"InterfaceDescription":"WireGuard Tunnel","InterfaceGuid":"guid"}' | ConvertFrom-Json
+Inspect-Tunnel
+$ip.WeakHostReceive='Enabled'
+if (Inspect-Tunnel) {throw 'weak receive'}
+$ip.WeakHostReceive='Disabled'
+$ip.WeakHostSend='Enabled'
+if (Inspect-Tunnel) {throw 'weak send'}
+$ip.WeakHostSend='Disabled'
+$adapter.HardwareInterface=$true
+if (Inspect-Tunnel) {throw 'physical'}
+$adapter.HardwareInterface=$false
+$adapter.Name='Other'
+if (Inspect-Tunnel) {throw 'unrelated'}
+`;
+  const output=execFileSync(path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe'),
+    ['-NoProfile','-NonInteractive','-Command',script],{encoding:'utf8',windowsHide:true,timeout:10000});
+  const info=JSON.parse(output);
+  assert.deepEqual(info,{...tunnel,routes:['10.7.0.2/32']});
+  assert.ok(wireGuardNetwork(info).allows('10.7.0.2'));
+});
+
+test('away requires the WireGuard driver, matching service and private individual peer routes',()=>{
+  for(const change of [{adapter:''},{service:'WireGuardTunnel$Other'},{description:'Tailscale Tunnel'},
+    {description:'Wi-Fi'},{address:'100.64.1.2'},{address:'8.8.8.8'},{address:'::1'},{routes:tunnel.routes.slice(1)}])
+    assert.equal(wireGuardNetwork({...tunnel,...change}),null);
+  const vpn=wireGuardNetwork(tunnel);
+  assert.ok(vpn.allows('10.7.0.2'));
+  for(const ip of [tunnel.address,'10.7.0.3','8.8.8.8','::ffff:10.7.0.2',home.address])assert.ok(!vpn.allows(ip));
+  for(const change of [{adapter:'another'},{address:'10.7.0.4'},{routes:['10.7.0.3/32']}])
+    assert.notEqual(vpn.identity,wireGuardNetwork({...tunnel,...change}).identity);
+  announcePhone(vpn,1234,()=>true,assert.fail);
+});
+
+test('away is independent, off at startup, cancellable and requires a grant and fresh desktop consent',async()=>{
+  let saved={grants:[]},consent=0,probes=0;
+  const vpn=wireGuardNetwork(tunnel),pending=Promise.withResolvers();
+  const app=phoneSettings(()=>consent,{},{load:()=>saved,save:s=>{saved=s;}},async away=>{
+    assert.ok(away);
+    return ++probes===2?pending.promise:[home,vpn];
+  },assert.fail);
+  await app.restore();
+  assert.equal((await settingsAction(app,'away-on')).away,null);
+  assert.equal(probes,0);
+  saved.grants=[['hash',1]];
+  assert.equal((await settingsAction(app,'away-on')).away,null);
+  assert.equal(probes,1);
+  consent=1;
+  const starting=settingsAction(app,'away-on');
+  await settingsAction(app,'away-off');
+  pending.resolve([vpn]);
+  await starting;
+  assert.equal((await settingsAction(app,'status')).away,null);
+  app.stop();
+});
+
+for(const mode of ['away-on','tailscale-on'])
+test('home and '+mode+' share TLS identity, roles, revocation and replay state, never pairing',async t=>{
+  const lan={address:'127.0.0.1',identity:'lan',allows:ip=>ip==='127.0.0.1'};
+  let vpn={...lan,vpn:true,tailscale:mode==='tailscale-on',identity:mode},saved={grants:[]},stops=0;
+  const state={tasks:[{id:'job'}]},ops={save(){},stop(){stops++;}};
+  const snapshot=(action,id,guard)=>action?phoneAction(state,ops,id,action,guard):state;
+  const app=phoneSettings(async()=>1,snapshot,{load:()=>saved,save:s=>{saved=s;}},async away=>away?[vpn]:[lan]);
+  t.after(app.stop);
+  const click=action=>settingsAction(app,action);
+  const {address}=await click('on');
+  const {pair:{pin,code}}=await click('pair');
+  const pairRequest=c=>'POST /v1/pair HTTP/1.1\r\nAuthorization: Bearer '+c;
+  const {key}=JSON.parse((await pinned(address,pin,pairRequest(code))).split('\r\n\r\n')[1]);
+  const {away}=await click(mode);
+  assert.ok(away);
+  const second=(await click('pair')).pair.code;
+  assert.match(await pinned(away,pin,pairRequest(second)),/^HTTP\/1.1 403/);
+  assert.equal((await click('status')).pair.code,second);
+  const get='GET /v1/tasks HTTP/1.1\r\nAuthorization: Bearer ';
+  await assert.rejects(pinned(away,'wrong',get+key),/wrong pin/);
+  assert.match(await pinned(away,pin,get+'wrong'),/^HTTP\/1.1 403/);
+  assert.match(await pinned(away,pin,get+key),/"role":"look"/);
+  const post=(where,action='stop')=>{
+    const body=JSON.stringify({sequence:1,action,taskId:'job'});
+    return pinned(where,pin,'POST /v1/action HTTP/1.1\r\nAuthorization: Bearer '+key+
+      '\r\nContent-Type: application/json\r\nContent-Length: '+body.length,body);
+  };
+  assert.match(await post(away),/^HTTP\/1.1 403/);
+  await click('act-1');
+  for(const action of ['merge','publish','github','settings']){
+    assert.match(await post(away,action),/^HTTP\/1.1 400/);
+    assert.match(await pinned(away,pin,get.replace('tasks',action)+key),/^HTTP\/1.1 404/);
+  }
+  assert.match(await post(away),/^HTTP\/1.1 200/);
+  assert.match(await post(address),/^HTTP\/1.1 409/);
+  assert.equal(stops,1);
+  assert.equal((await click('away-off')).on,true);
+  assert.match(await pinned(address,pin,get+key),/"nextSequence":2/);
+  await click('off');
+  const remote=(await click(mode)).away;
+  assert.equal((await click('pair')).pair,null);
+  assert.match(await pinned(remote,pin,get+key),/"role":"act"/);
+  await click('look-1');
+  assert.match(await post(remote),/^HTTP\/1.1 403/);
+  // Another adapter, address or phone is refused for as long as it lasts, also after three checks. The chosen one gets back in.
+  const chosen=vpn;vpn={...vpn,identity:'different'};
+  for(let i=0;i<4;i++)assert.match(await pinned(remote,pin,get+key),/^HTTP\/1.1 503/);
+  assert.match((await click('status')).awayError,/^Paused until (Tailscale|WireGuard) and the phone are connected/);
+  vpn=chosen;
+  assert.match(await pinned(remote,pin,get+key),/"role":"look"/);
+  const status=await click('status');
+  assert.deepEqual([status.away,status.awayError],[remote,'']);
+  assert.equal((await click('remove-1')).away,null);
+  assert.deepEqual(saved.grants,[]);
+});
+
+test('a lost VPN pauses, and the listener comes back on its port with the VPN',async t=>{
+  t.mock.timers.enable({apis:['setInterval']});
+  const vpn={address:'127.0.0.1',identity:'vpn',vpn:true,tailscale:true,allows:ip=>ip==='127.0.0.1'};
+  let found=null,probes=0;
+  const {access,address,pin,stop,active,reason}=await listenPhone(vpn,async()=>{probes++;return found;},async()=>({tasks:[]}),{grants:[['a'.repeat(64),1,'look']]});
+  t.after(stop);
+  const minute=async()=>{t.mock.timers.tick(60000);await new Promise(r=>setTimeout(r,60));};
+  for(let i=0;i<4;i++)await minute();
+  assert.ok(active());assert.match(reason(),/^Paused/);assert.equal(probes,4);
+  found=vpn;await minute();
+  assert.equal(reason(),'');assert.ok(active());assert.equal(access.list().length,1);
+  assert.match(await pinned(address,pin,'GET /v1/tasks HTTP/1.1\r\nAuthorization: Bearer x'),/^HTTP\/1.1 403/);
+});
+
 test('authenticated response can outlast the ten second idle timeout',{timeout:20000},async t=>{
   const local={address:'127.0.0.1',identity:'home',allows:ip=>ip==='127.0.0.1'};
   const {access,address,pin,stop}=await listenPhone(local,async()=>local,async()=>{
