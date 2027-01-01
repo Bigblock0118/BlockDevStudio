@@ -24,6 +24,17 @@ export async function canUseTools(model,{fetch:get=fetch,url=OLLAMA}={}){
   try{const r=await get(url+'/api/show',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model}),signal:AbortSignal.timeout(4000),redirect:'error'});if(!r.ok)return false;const yes=(await r.json()).capabilities?.includes('tools')===true;able.set(key,yes);return yes;}catch{return false;}
 }
 
+// How much a model may hold at once. 32K fits most graphics cards. A model that was set up with more keeps what it was given,
+// also because asking for another size makes Ollama load it again.
+export const SIZE=32768;
+export async function roomOf(model,{fetch:get=fetch,url=OLLAMA}={}){
+  try{
+    const r=await get(url+'/api/show',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model}),signal:AbortSignal.timeout(4000),redirect:'error'});if(!r.ok)return SIZE;
+    const d=await r.json(),set=Number(/^num_ctx\s+(\d+)\s*$/m.exec(String(d.parameters||''))?.[1])||0,most=Number(Object.entries(d.model_info||{}).find(([k])=>k.endsWith('.context_length'))?.[1])||Infinity;
+    return Math.max(SIZE,Math.min(set,most,262144));
+  }catch{return SIZE;}
+}
+
 // Every path must stay inside the folder, also after links are followed. With `all`, every file on this PC counts,
 // except keys, sign-ins and this app's own data.
 async function inside(root,name,{write=false,all=false,closed=[]}={}){
@@ -144,8 +155,8 @@ export function fit(messages,room=ROOM){
   for(const m of messages.slice(0,-4)){if(size<=room)break;for(const c of m.tool_calls||[])for(const k of ['content','old','new']){const v=c.function?.arguments?.[k];if(typeof v==='string'&&v.length>300){size-=v.length;c.function.arguments[k]='[Left out to save room.]';}}}
   return messages;
 }
-async function turn(model,messages,tools,{signal,get,write,url}){
-  const r=await get(url+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,messages,...(tools?{tools}:{}),stream:true,options:{num_ctx:32768}}),signal,redirect:'error'});
+async function turn(model,messages,tools,{room=SIZE,signal,get,write,url}){
+  const r=await get(url+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,messages,...(tools?{tools}:{}),stream:true,options:{num_ctx:room}}),signal,redirect:'error'});
   if(!r.ok)throw Error('Ollama returned '+r.status);
   let buffer='',end=null,content='';const calls=[],decoder=new TextDecoder(),line=l=>{if(!l.trim())return;const e=JSON.parse(l);if(e.error)throw Error(e.error);if(e.message?.content){content+=e.message.content;write(content);}if(Array.isArray(e.message?.tool_calls))calls.push(...e.message.tool_calls);if(e.done)end=e;};
   for await(const chunk of r.body){buffer+=decoder.decode(chunk,{stream:true});let i;while((i=buffer.indexOf('\n'))>=0){line(buffer.slice(0,i));buffer=buffer.slice(i+1);}}
@@ -165,10 +176,10 @@ async function helper(i,number,o,env){
   finally{o.crew(id,{state:'reporting'});}
 }
 // Works until the model answers without asking for another step. Changes `messages`, so the conversation can go on later.
-export async function runLocal({model,messages,skills=[],cwd=null,edit=false,able={},own=null,all=false,closed=[],before,after,approve=async()=>({ok:false}),signal,progress=()=>{},answer=()=>{},activity=()=>{},crew=()=>{},usage=()=>{},godot=null,pause=async()=>{},max=MAX_STEPS},{fetch:get=fetch,url=OLLAMA,find=findCommand,env=process.env,timeout}={}){
+export async function runLocal({model,messages,skills=[],cwd=null,edit=false,able={},own=null,all=false,closed=[],before,after,approve=async()=>({ok:false}),signal,progress=()=>{},answer=()=>{},activity=()=>{},crew=()=>{},usage=()=>{},godot=null,pause=async()=>{},max=MAX_STEPS,room=SIZE},{fetch:get=fetch,url=OLLAMA,find=findCommand,env=process.env,timeout}={}){
   const tools=cwd?toolList(edit,edit&&!!able.commands&&able.commands!=='never',skills,!!able.helpers&&able.helpers!=='never'):null,agreed=new Set();let sent=0,input=0,output=0,last='',same=0,did=0,nudged=false;
   for(let n=0;;n++){
-    await pause();if(signal?.aborted)throw Error('Stopped.');activity('write','a response');const last_=n>=max,{content,calls,end}=await turn(model,fit(messages),last_?null:tools,{signal,get,url,write:answer});
+    await pause();if(signal?.aborted)throw Error('Stopped.');activity('write','a response');const last_=n>=max,{content,calls,end}=await turn(model,fit(messages,Math.round(ROOM*room/SIZE)),last_?null:tools,{room,signal,get,url,write:answer});
     input+=end.prompt_eval_count||0;output+=end.eval_count||0;const asked=last_||!tools?[]:calls.filter(c=>c?.function?.name).slice(0,10);
     messages.push({role:'assistant',content,...(asked.length?{tool_calls:asked.map(c=>({function:{name:text(c.function.name,60),arguments:c.function.arguments&&typeof c.function.arguments==='object'?c.function.arguments:{}}}))}:{})});
     if(!asked.length){
@@ -180,7 +191,7 @@ export async function runLocal({model,messages,skills=[],cwd=null,edit=false,abl
       const key=JSON.stringify(f);same=key===last?same+1:0;last=key;const what=f.name.replaceAll('_',' '),on=text(f.arguments.path||f.arguments.text||f.arguments.folder||f.arguments.program||f.arguments.name,120);
       const [kind,standard]=DOING[f.name]||['think'];activity(kind,on||standard);let result,bad=false;
       if(same>=2)result='You asked for exactly this before and have the result. Go on with the next step, or give your answer.';
-      else if(f.name==='use_helper'&&able.helpers&&able.helpers!=='never')try{result=await helper(f.arguments,++sent,{model,cwd,able,own,all,closed,agreed,approve,signal,progress,crew,usage,pause},{fetch:get,url,find,env,timeout});}catch(e){if(signal.aborted)throw e;bad=true;result='That did not work. '+(e.plain?e.message:'The helper could not start.');}
+      else if(f.name==='use_helper'&&able.helpers&&able.helpers!=='never')try{result=await helper(f.arguments,++sent,{model,room,cwd,able,own,all,closed,agreed,approve,signal,progress,crew,usage,pause},{fetch:get,url,find,env,timeout});}catch(e){if(signal.aborted)throw e;bad=true;result='That did not work. '+(e.plain?e.message:'The helper could not start.');}
       else try{result=await doStep(f.name,f.arguments,{cwd,edit,able,own,all,closed,skills,agreed,...(before?{before,after}:{}),approve,signal,godot,find,env,...(timeout?{timeout}:{})});}catch(e){if(signal.aborted)throw e;bad=true;result='That did not work. '+(e.plain?e.message:'The file could not be used ('+(e.code||'unknown reason')+').');}
       if(!bad)did++;if(signal.aborted)throw Error('Stopped.');progress(what+(on?' · '+on:'')+(bad?' · did not work':'')+'\n');messages.push({role:'tool',tool_name:f.name,content:clip(String(result))});
     }

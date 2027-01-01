@@ -164,6 +164,17 @@ test('the best fit comes first: its work, its record and what it has in hand, an
   assert.equal(names({kind:'web'})[0],'Research lead');of(t,'Research lead').projects=['q'];assert.ok(!names({kind:'web'}).includes('Research lead'));
   const r=parseSteps('supervisor',steps({do:'plan',name:'D',jobs:[{title:'a',project:'Game',prompt:'b',kind:'build',edit:true},{title:'b',project:'Game',prompt:'b',kind:'check'}]}),state,null,{team:chart(),can:()=>true});assert.deepEqual(r.cards[0].jobs.map(j=>j.kind),['build','check']);assert.match(r.cards[0].more,/Lead programmer[\s\S]*Test and review lead/);
 });
+test('a model on another computer does full work, takes turns there, and covers changes too',async()=>{
+  const wide=(agent,model)=>agent==='ollama'&&String(model).endsWith('@k10'),far={agent:'ollama',model:'coder@k10'},made=suggestTeam([{provider:'claude'},{provider:'ollama',model:far.model}],newId,[far],wide);assert.deepEqual(of(made,'Free programmer').jobs,['build','small','read']);
+  const w=pretend({wide});w.state.team=setPosition(w.state.team,{newId:'far',title:'Far coder',...far},known);const names=(kind,o={})=>rankFit(w.state.team,{kind,projectId:'p',...o}).map(p=>p.title);
+  assert.ok(names('build',{wide}).includes('Far coder'));assert.ok(!names('build').includes('Far coder'));assert.ok(!names('web',{wide}).includes('Far coder'));assert.match(teamFacts({team:w.state.team,projects:state.projects,plans:[],tasks:[],wide}),/Far coder \| ollama coder@k10 \| free, full work/);
+  w.limits.claude=full;w.limits.codex=full;w.d.addPlan({name:'x',jobs:[job(w,'Lead programmer',{kind:'build',edit:true})]},'auto');w.d.addPlan({name:'y',jobs:[job(w,'Far coder',{kind:'build',edit:true})]},'auto');await w.d.tick();
+  assert.deepEqual(w.started.map(t=>[t.model,t.edit]),[['coder@k10',true]],'one at a time on that computer');w.end(w.started[0],'completed');await w.d.tick();assert.equal(w.started.length,2);
+});
+test('the supervisor tries a failed job once more, and then it waits for the person',async()=>{
+  const w=pretend(),plan=w.d.addPlan({name:'x',jobs:[job(w,'Lead programmer')]},'auto'),j=plan.jobs[0],fail=async()=>{await w.d.tick();w.end(w.started.at(-1),'failed',{log:'Broke\n'});await w.d.tick();assert.equal(j.state,'stuck');};
+  await fail();w.d.retryJob(plan.id,j.id,'auto');await fail();assert.throws(()=>w.d.retryJob(plan.id,j.id,'auto'),/on hold/);w.d.retryJob(plan.id,j.id);assert.equal(j.state,'waiting');
+});
 test('when an agent is out, the next best takes its job and its lead, and only real absence counts',async()=>{
   const w=pretend();for(const p of w.state.team.positions)p.backup='';w.limits.claude=full;
   const plan=w.d.addPlan({name:'x',jobs:[job(w,'Lead programmer',{kind:'build',edit:true,check:w.pos('Test and review lead')})]},'auto');await w.d.tick();

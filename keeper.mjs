@@ -6,8 +6,9 @@ import {holdOf,lookPrompt,marksLeft,mergePull,nextStep,noteTry,pullCopy,readFail
 
 const fail=(message,status=409)=>Object.assign(Error(message),{status});
 export const KEEPERS=Object.freeze(['claude','codex','copilot','grok']);
-// After a failed try the next one waits: 15 minutes, half an hour, and so on up to 6 hours.
-export const restAfter=fails=>fails>0?Math.min(6*3600e3,15*60e3*2**(fails-1)):0;
+// Work that failed is put on hold and never started again by itself. After a failure on one pull request the agent waits before it takes another,
+// and after three failures in a row it takes none until a task of its works again.
+export const FAILS=3,restAfter=fails=>fails>=FAILS?Infinity:fails>0?15*60e3*2**(fails-1):0;
 const BUSY=['queued','running','cancelling','answered','waiting'];
 export function createKeeper({getState,save,buildSetup,levelFor,barred,startOrLine,sendAllowed,nameFor,work,append,paused=()=>'',now=()=>Date.now()}){
   const reads=new Map(),files=new Map(),problems=new Map();
@@ -16,7 +17,7 @@ export function createKeeper({getState,save,buildSetup,levelFor,barred,startOrLi
   const levels=(p,agent=set(p).agent)=>({repair:levelFor(agent,'repair'),merge:levelFor(agent,'merge')});
   // Counted per agent, because a missing sign-in stops every project alike. Your own press never waits for it.
   const resting=agent=>{const r=getState().pullRest?.[agent];if(!r)return 0;return Math.max(0,r.at+restAfter(r.fails)-now());};
-  const restText=(agent,left)=>{const r=getState().pullRest[agent];return nameFor(agent)+' stopped with an error '+(r.fails===1?'last time':r.fails+' times in a row')+'. The next try by itself is around '+new Date(now()+left).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'})+'. You can start it yourself at any time.';};
+  const restText=(agent,left)=>{const r=getState().pullRest[agent];return nameFor(agent)+' stopped with an error '+(r.fails===1?'last time':r.fails+' times in a row')+'. '+(Number.isFinite(left)?'It takes the next pull request by itself around '+new Date(now()+left).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'})+'.':'Nothing new starts by itself, so that it does not fail again and again. Start one yourself. When that works, the rest goes on.');};
   function countTry(task,ended){
     const st=getState(),rest=st.pullRest||={};
     if(ended==='failed')rest[task.provider]={fails:(rest[task.provider]?.fails||0)+1,at:now()};
@@ -40,6 +41,8 @@ export function createKeeper({getState,save,buildSetup,levelFor,barred,startOrLi
   const openPost=t=>(t.posts||[]).find(x=>x.state==='open');
   // The newest work on one pull request that is still going on or waits for you.
   const at=(p,n)=>getState().tasks.find(t=>t.projectId===p.id&&t.pull?.number===n&&(BUSY.includes(t.status)||['open','review'].includes(t.work?.state)||openPost(t)));
+  // Work that failed stays on hold until the person starts it again. The task itself also counts, for failures from before this was noted.
+  const held=(p,n)=>{const s=set(p).seen[n]||{};return s.failed||getState().tasks.find(t=>t.projectId===p.id&&t.pull?.number===n)?.status==='failed'?{...s,failed:true}:s;};
   const last=(p,n,what)=>getState().tasks.find(t=>t.projectId===p.id&&t.pull?.number===n&&t.pull.do===what);
   async function read(p,fresh=false){
     const old=reads.get(p.id);if(old&&(old.busy||!fresh&&Date.now()-old.at<60e3))return old.result;
@@ -53,8 +56,8 @@ export function createKeeper({getState,save,buildSetup,levelFor,barred,startOrLi
   const settings=p=>{const s=set(p);return {watch:s.watch,agent:s.agent,release:s.release,problem:problems.get(p.id)||'',agents:KEEPERS.map(id=>({id,name:nameFor(id),...levels(p,id),bar:barred(id,'task',p.id)||barred(id,'check',p.id)||barred(id,'edit',p.id)}))};};
   async function view(p,fresh){
     const d=await read(p,fresh),s=set(p);
-    return {...settings(p),repo:d.repo,main:d.main,more:d.more,at:d.at,list:d.list.map(({body,...x})=>{const seen=s.seen[x.number]||{},t=at(p,x.number),look=last(p,x.number,'look'),bad=seen.looked===x.head&&seen.verdict==='fix',step=nextStep(x,seen,levels(p));
-      return {...x,skip:!!seen.skip,hold:['ready','unchecked'].includes(x.state)?holdOf(x,s):'',next:t?'busy':step.do,because:step.why,task:t?{id:t.id,do:t.pull.do,status:t.status,agent:t.provider,ask:!!openPost(t)}:null,looked:seen.looked===x.head?{verdict:seen.verdict,task:look?.id||''}:null,can:{repair:!t&&!x.fork&&!x.frozen&&!x.unstarted&&(bad||['conflicts','failed'].includes(x.state)),look:!t&&!x.fork&&['ready','unchecked'].includes(x.state)&&seen.looked!==x.head,merge:['ready','unchecked'].includes(x.state)}};})};
+    return {...settings(p),repo:d.repo,main:d.main,more:d.more,at:d.at,list:d.list.map(({body,...x})=>{const seen=held(p,x.number),t=at(p,x.number),look=last(p,x.number,'look'),bad=seen.looked===x.head&&seen.verdict==='fix',step=nextStep(x,seen,levels(p));
+      return {...x,skip:!!seen.skip,failed:!t&&!!seen.failed,hold:['ready','unchecked'].includes(x.state)?holdOf(x,s):'',next:t?'busy':step.do,because:step.why,task:t?{id:t.id,do:t.pull.do,status:t.status,agent:t.provider,ask:!!openPost(t)}:null,looked:seen.looked===x.head?{verdict:seen.verdict,task:look?.id||''}:null,can:{repair:!t&&!x.fork&&!x.frozen&&!x.unstarted&&(bad||['conflicts','failed'].includes(x.state)),look:!t&&!x.fork&&['ready','unchecked'].includes(x.state)&&seen.looked!==x.head,merge:['ready','unchecked'].includes(x.state)}};})};
   }
   function choose(p,b){
     const {special,...next}=set(p);if(b.agent!==undefined){if(!KEEPERS.includes(b.agent))throw fail('That agent cannot look after pull requests.',400);next.agent=b.agent;}
@@ -82,7 +85,7 @@ export function createKeeper({getState,save,buildSetup,levelFor,barred,startOrLi
     for(const x of d.list){
       if(!set(p).watch||!getState().projects.includes(p))break;const t=at(p,x.number);
       if(t){if(t.pull.do==='look'&&openPost(t)&&t.status==='completed'&&['ready','unchecked'].includes(x.state)&&!holdOf(x,set(p))){await sendAllowed(t);if(!openPost(t))break;}continue;} // One merge at a time: the others are read again against the new version.
-      const step=nextStep(x,set(p).seen[x.number],levels(p));if(step.do==='none')continue;
+      const step=nextStep(x,held(p,x.number),levels(p));if(step.do==='none')continue;
       const off=paused(agent);if(off){first||=off+' Nothing new is started until then.';continue;}
       const left=resting(agent);if(left){first||=restText(agent,left);continue;}
       try{await start(p,x,step.do,step.why);if(getState().pullRest?.[agent])break;}catch(e){first||=e.status?e.message:'An agent could not be started: '+e.message;if(e.status!==409)break;}
@@ -97,7 +100,7 @@ export function createKeeper({getState,save,buildSetup,levelFor,barred,startOrLi
   let soon=null;const again=()=>{clearTimeout(soon);soon=setTimeout(()=>void tick(),20e3);soon.unref();}; // GitHub needs a moment to work out what a change means for the others.
   // The agent is done. A repair or a merge becomes one request, which goes out by itself only where you chose that.
   async function done(task,ended,git){
-    countTry(task,ended);const p=project(task.projectId),u=task.pull;if(!p)return;const kept=(task.posts||[]).filter(x=>x.state==='done'),post=(kind,more)=>{task.posts=[...kept,{id:randomUUID().slice(0,8),kind,number:u.number,state:levelFor(task.provider,kind)==='never'?'refused':'open',...more}];};
+    countTry(task,ended);const p=project(task.projectId),u=task.pull;if(!p)return;if(ended!=='cancelled'&&(ended==='failed')!==!!set(p).seen[u.number]?.failed)note(p,u.number,{failed:ended==='failed'});const kept=(task.posts||[]).filter(x=>x.state==='done'),post=(kind,more)=>{task.posts=[...kept,{id:randomUUID().slice(0,8),kind,number:u.number,state:levelFor(task.provider,kind)==='never'?'refused':'open',...more}];};
     if(u.do==='repair'){
       if(ended!=='review')return;const left=await marksLeft(git,task.work);if(left.length){task.posts=kept;append(task,'Not sent: conflicts are left in '+left.join(', ')+'.\n');task.answer+='\n\nConflicts are left in: '+left.join(', ')+'. Send it back to be finished.';return;}
       post('repair',{});await sendAllowed(task);return;

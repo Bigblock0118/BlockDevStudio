@@ -71,7 +71,7 @@ test('the server keeps to every permission, and chats by Copilot and Gemini cann
     let r=await call('/api/tasks/'+early.id+'/run',{confirm:true});assert.equal(r.status,409);assert.match(r.data.error,/kept out of Game/);await set('codex',{project:{id:p.id,on:true}});
     await set('codex',{allow:{what:'task',on:false}});assert.equal((await task()).status,403);assert.ok(!(await call('/api/task-agents')).data.some(a=>a.provider==='codex'));
     for(const role of ['chat','secretary','designer','janitor']){await set('codex',{allow:{what:role,on:false}});r=await chat('codex',role);assert.equal(r.status,403);assert.match(r.data.error,/not allowed/);}
-    assert.equal((await set('ollama',{allow:{what:'check',on:true}})).status,400);assert.equal((await set('copilot',{allow:{what:'push',on:true}})).status,400);
+    assert.equal((await set('ollama',{allow:{what:'check',on:true}})).status,200);assert.equal((await set('goose',{allow:{what:'check',on:true}})).status,400);assert.equal((await set('copilot',{allow:{what:'push',on:true}})).status,400);
     assert.ok(!(await readFile(seen,'utf8').catch(()=>'')).split('\n').some(l=>l.includes('"exec"')),'nothing was started');
     assert.equal((await chat('gemini','chat',{project:p.id})).status,400);
     const done=async id=>{let c;for(let i=0;i<80;i++){c=(await call('/api/state')).data.state.chats.find(x=>x.id===id);if(!['queued','running'].includes(c.status))break;await new Promise(r=>setTimeout(r,50));}assert.equal(c.error,'');assert.equal(c.messages.at(-1).text,'Hello.');};

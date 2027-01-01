@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, `README.md` is the short introduction, and `docs/PAGES.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: January 1, 2027, for version 0.17.0._
+_Last updated: January 1, 2027, for version 0.18.0._
 
 ## What it is
 
@@ -57,7 +57,9 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - A question from work that started by itself goes to the agent's lead, then up, and then to the person. A lead's answer is information, not permission. Tasks the person started ask the person.
 - What agents are good and weak at is a starting text in `team.mjs`, from makers, published tests and small trials. It is not a measurement by this app; the results of the last 30 days are.
 - Taking over stays inside plans: a task that the person gave to one agent waits for that agent, because the person picked it. Every take-over passes the new agent's own permissions, stop points and limits, and never goes to a paid API.
-- The supervisor puts quality first, then saves paid usage by giving short, clear work to free local models.
+- The supervisor puts quality first, then saves paid usage by giving short, clear work to free local models on this PC, and normal programming with a clear goal to models on another computer, unless that computer is set to short work.
+- A task that stopped with an error is on hold. Nothing starts it again except a press, or the supervisor once for a job of its own plan.
+- A local model may check changes, but its approval never adds a change by itself, and it never looks after pull requests.
 - Local models that start by themselves follow the person's rules for this PC. One the person starts runs at once.
 - Only board cards that nobody else wrote on reach the supervisor by themselves, because text from others could steer an agent.
 - The building is the main hub: the desktop app starts there once there is a project (a setting can change that), and most tools and resources are reachable without leaving it.
@@ -103,6 +105,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - The Chat page with real agents, above all going on with a finished task in the same session, and on Windows. Only a stand-in for Claude was used.
 - The one chat with the real Claude, above all writing on in a finished thread. Local models and Goose were tried there on Windows, and so were the secretary passing work on, moving rooms and the task box.
 - Repairing and merging pull requests on the real GitHub with a real agent. Only reading the list was tried there. Conflicts, repairs and merges were tried with real Git and a stand-in for GitHub and the agent.
+- Full work on a model on another computer, its checks and its larger context, with a real model. Only stand-ins were used.
 - Ollama on a real second computer, its firewall steps, and downloading a model onto it. Only a stand-in was used, on one computer.
 - A full update from one installed version to the next through the button.
 - Gemini and Copilot looking at a picture you added, with a real account.
