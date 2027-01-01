@@ -5,7 +5,9 @@ const LOG=${JSON.stringify(log)};${reply('Claude')}
 const a=process.argv.slice(2),out=o=>console.log(JSON.stringify(o));
 if(a[0]==='auth'){out({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',subscriptionType:'max'});process.exit();}
 if(a[0]==='--version'){console.log('2.1.358');process.exit();}
-let p='';process.stdin.on('data',d=>p+=d).on('end',()=>{log({args:a,prompt:p});setTimeout(()=>out({type:'result',subtype:'success',is_error:false,session_id:'0a1b2c3d-1111-4222-8333-444455556666',result:answer(p)}),Number(process.env.SLOW)||0);});`;
+const go=p=>{log({args:a,prompt:p});setTimeout(()=>out({type:'result',subtype:'success',is_error:false,session_id:'0a1b2c3d-1111-4222-8333-444455556666',result:answer(p)}),Number(process.env.SLOW)||0);};
+if(a[a.indexOf('--input-format')+1]==='stream-json'){let on=false;require('readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l);if(m.type!=='user'||on)return;on=true;go(m.message.content.map(c=>c.text||'').join(''));}).on('close',()=>process.exit());}
+else{let p='';process.stdin.on('data',d=>p+=d).on('end',()=>go(p));}`;
 export const codex=(node,log)=>`#!${node}
 const LOG=${JSON.stringify(log)};${reply('Codex')}
 const out=o=>console.log(JSON.stringify(o)),id='0a1b2c3d-1111-4222-8333-444455556667';

@@ -161,6 +161,10 @@ async function recent(home,since){
   }
   const walk=async(dir,deep)=>{const list=await readdir(dir,{withFileTypes:true}).catch(()=>[]);await Promise.all(list.map(e=>e.isDirectory()?deep<3&&walk(path.join(dir,e.name),deep+1):ID.test(e.name)&&look(out,path.join(dir,e.name),since,{provider:'codex',id:ID.exec(e.name)[1]})));};
   await walk(path.join(home,'.codex','sessions'),0);
+  await others(home,since,out);return out.sort((a,b)=>b.at-a.at);
+}
+// The sessions of the agents that keep one folder for each: Copilot, Cursor, Grok Build and Gemini.
+async function others(home,since,out){
   const pilot=path.join(home,'.copilot','session-state');
   await Promise.all((await readdir(pilot).catch(()=>[])).filter(n=>ID.test(n+'.jsonl')).map(n=>look(out,path.join(pilot,n,'events.jsonl'),since,{provider:'copilot',id:n})));
   const dirs=async d=>(await readdir(d,{withFileTypes:true}).catch(()=>[])).filter(e=>e.isDirectory()).map(e=>e.name),named=n=>/^[\w-]{8,80}$/.test(n);
@@ -175,7 +179,12 @@ async function recent(home,since){
     const top=path.join(home,'.gemini',app);
     await Promise.all((await dirs(path.join(top,'brain'))).filter(named).map(async n=>{const logs=path.join(top,'brain',n,'.system_generated','logs'),mine=[];for(const f of ['transcript.jsonl','transcript_full.jsonl'])if(!mine.length)await look(mine,path.join(logs,f),since,{provider:'gemini',id:n,top});out.push(...mine);}));
   }
-  return out.sort((a,b)=>b.at-a.at);
+}
+export async function otherSessions(home){const out=[];await others(home,0,out);return out;}
+// The folder one of those sessions worked in, where it can be told.
+export async function folderOf(f,projects=[]){
+  const h=f.provider==='copilot'?await copilotHead(f):f.bare?await cursorHead(f,projects):f.form?await grokHead(f):await geminiHead(f);
+  return h?.cwd||(f.provider==='gemini'?(await read(f)).cwd:'')||'';
 }
 // Cursor and Grok Build name a project's folder after its path, with every other sign turned into a dash.
 // Different paths can get the same name, so every folder on the disk that fits is looked up, and one of your projects goes first.

@@ -29,5 +29,7 @@ const WHY=[
   [/overloaded|\b5(?:00|02|03|29)\b|service unavailable|internal server error/i,name=>name+'’s service is busy or down. Try again in a few minutes.'],
   [/ENOTFOUND|ECONN|ETIMEDOUT|network|timed? ?out|could not resolve|connection|offline|dns/i,name=>name+' could not reach the internet, or the connection dropped.']
 ];
+// The sentence an agent stops with when its plan has nothing left. A task that ends with it is paused, not failed.
+export const outOfPlan=text=>/plan has nothing left right now/.test(String(text||''));
 // Only the reason leaves here, never the text it was read from.
 export function reason(name,text){const hit=WHY.find(([find])=>find.test(String(text||'')));return hit?hit[1](name):'';}

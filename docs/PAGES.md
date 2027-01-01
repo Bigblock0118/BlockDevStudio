@@ -45,9 +45,21 @@ The launcher accepts native CLI executables or the official Codex npm JavaScript
 ## Home page
 
 If a card or another page sends a task while you have words or files in the Home form, the incoming task waits above the prompt. Finish the current draft, dismiss the incoming task, or open it and confirm replacement. Each task starts with its own attachments. Home remembers the draft within the current window, including files that finished uploading.
-Describe a task, pick a project and an agent, then choose **Start** or **Save for later**. By default, up to three agents work at the same time. In **Settings, General**, you can choose a limit from one to twelve. A task started when every place is taken waits its turn. After a restart, nothing starts by itself. Below are the tasks that need you, the ones running, and finished answers. Every page has the same menu at the top.
+Describe a task, pick a project and an agent, then choose **Start** or **Save for later**. By default, up to three agents work at the same time. In **Settings, General**, you can choose a limit from one to twelve. A task started when every place is taken waits its turn. After a restart, nothing starts by itself, except tasks that were paused because their agent was out of usage. Below are the tasks that need you, the ones running, and finished answers. Every page has the same menu at the top.
 
 Use **Filter tasks by project** to narrow the task lists. Home remembers the filter and keeps the studio-wide **Needs you** count visible while filtered. Press that count to return to all projects. Beside the form controls, the selected agent's usage shows the last reported reading and when its limits reset. If a stop point pauses starts, you can still save the task.
+
+**When an agent is out of usage**, its tasks are paused and not failed. The task that ran into the limit keeps what it did, and everything else waiting for that agent waits with it. One task tries again after 15 minutes, then half an hour, then every hour, or as soon as the plan says it resets. When that one works, the others follow. This also holds after a restart. **Try now** tries at once. A stop point you set pauses tasks in the same way. Looking after pull requests, plans and posted tasks start nothing for an agent that is out.
+
+**Stop all tasks**, next to **Working now**, ends every run, keeps the work so far, and starts nothing until you press **Go on**, also after a restart or an update. Tasks, chats, brainstorms and test runs all count. Settings, About has **Stop all tasks and update**, which does the same first and then installs the new version.
+
+**Go on from** gives a new task an earlier task or a chat as background. The agent gets what was asked and answered there, up to 24,000 characters, marked as information and not as an instruction. A task keeps to its own project. A chat without a project can be used anywhere.
+
+## New Project page
+
+**New Project** in the menu plans a game with several agents before anything exists. Write an idea or pick a saved chat, tick the agents and choose who writes the brief. Each agent first suggests its own direction without seeing the others, then comments on all of them, and the writer turns it into a brief with a name, a pitch, a first milestone and first jobs. You can edit the brief, or comment and let them go over it again. Agents only think here: they get no files, no commands and no GitHub.
+
+Then you fill in the form for the project. The preview lists the folder, the files, the repository with its owner and visibility, the branches, the notes folder and the board cards. **Create** makes exactly that preview, and a changed one has to be looked at again. The app does this, never an agent. A step that was interrupted goes on where it stopped and makes nothing twice. A folder or repository that this session did not make is never taken over. Sessions are kept until you delete them, and deleting one leaves its project alone.
 
 ## Board
 **Board** (http://127.0.0.1:4317/board) is one list of work across your projects: backlog, working on it, in review, playtesting, done. A card has a person, priority, date, files and systems it touches, a branch or pull request, what it waits for, comments and history. **Give it to an agent** opens the home page with the task filled in, and the card moves along when the agent starts.
@@ -153,7 +165,9 @@ Every page has a light and a dark mode. It follows your computer until you choos
 - **Link a GitHub repository**: give `owner/name` or a plain GitHub address, and a folder to clone into. The app uses Git and your existing Git sign-in. It does not keep a key or a sign-in from the address. A project from GitHub can also get the shared `playtest` branch, as below. If the studio vault is already there, linking also makes `Projects/<name>` and its library.
 - **Projects**: pick a folder (desktop app), paste a path, or add one of the projects found on this computer: Git folders, and Godot, Unity, Unreal and GameMaker folders that are not in Git yet. Agents need Git, so those get a **Start using Git** button, which changes no files. It looks next to the folders Claude Code and Codex already use and in common places such as Documents. Several copies of one repository are grouped, newest first. **Change folder** points a project at another copy and keeps its tasks. Removing a project never touches its folder.
 - **Agents**: each card shows whether the agent is connected. **Install** and **Sign in** open a visible terminal with the official command, and the card updates by itself. Sign-in status comes from the official CLIs; account details are not kept. An agent that uses an API key is marked as not using your subscription.
-- **Bring in your chats**: lists conversations saved by Claude Code and Codex in your home folder and copies one to Chat. The original is only read. When you carry on, the copied words are sent to the agent as a new conversation.
+- **Bring in your chats**: lists conversations saved by Claude Code, Codex, Copilot, Gemini, Grok Build and Cursor in your home folder and copies one to Chat. The original is only read. When you carry on, the copied words are sent to the agent as a new conversation.
+  A Cursor chat goes on with Claude or the first agent that is ready, because Cursor cannot chat here. What the app ran itself is left out. A conversation from a website or the cloud can be pasted in as text. A Claude Code cloud session can be moved here with `claude --teleport`, which opens in a terminal in the folder of its project. It needs a clean folder, the same repository and a pushed branch. Project threads on claude.ai have no such link, so paste those.
+- **Connect to GitHub**, on a project's card, adds the address of a repository to a project that has none. It changes nothing on GitHub and never replaces an address. A card also says when its folder is gone.
 - **Characters**: change the manager (name, skin, hair, beard, glasses, hat, outfit, colors, desk and chair), the secretary, the janitor, and each agent's color and head.
 - **Your own designs**: describe a room style or a sky, and Claude, Codex or a local model draws it. A design is only a name, colors and rectangles. You see it before you keep it.
 - **Room labels**: every room has a standard name until you type your own, for the whole building or for one project. Clear the box to go back.
@@ -162,7 +176,7 @@ Every page has a light and a dark mode. It follows your computer until you choos
 
 ## When a task fails
 
-A failed task says why in plain words when the agent gave a known reason: no usage left, signed out, a model it cannot use, a setting it does not accept, or no connection. Keys and email addresses are taken out of saved logs. This catches common forms, not every secret, so do not paste passwords into tasks. An answer that was cut off counts as failed.
+A failed task says why in plain words when the agent gave a known reason: signed out, a model it cannot use, a setting it does not accept, or no connection. Keys and email addresses are taken out of saved logs. This catches common forms, not every secret, so do not paste passwords into tasks. An answer that was cut off counts as failed.
 
 ## Free agents on your PC
 

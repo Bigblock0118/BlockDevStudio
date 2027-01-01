@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, `README.md` is the short introduction, and `docs/PAGES.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: December 31, 2026, for version 0.15.0._
+_Last updated: January 1, 2027, after version 0.15.0._
 
 ## What it is
 
@@ -21,6 +21,7 @@ Desktop Android pairing is off by default. [Pairing design and setup](Phone%20pa
 | Page | What it does |
 | --- | --- |
 | Home | Run up to 12 tasks and chats at once (3 by default). Give an agent a task, have its change checked, fixed and tested by itself, answer its questions, look through its changes, see usage left |
+| New Project | Agents suggest ideas and comment on each other, one writes a brief, and the app makes the project and its GitHub repository from an exact preview |
 | Board | Cards for you, your team and your agents, who is online, and a warning when work overlaps. Shared through the studio vault |
 | Building | A place to give an agent a task, and everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Every other page opens on top of it in tabs, from its room or from the shelf of tools above the building, which also opens programs on this computer. The Research room has a screen each for Steam, YouTube and TikTok. Includes Claude Code, Codex, Copilot, Gemini, Grok Build and Cursor running outside the app |
 | Team | Who does what, in levels: each agent has a title, someone it reports to, its work, model, effort, working hours, and what it is good and weak at. A supervisor splits goals into jobs, hands them out, follows up, and can give every agent a role. Tasks can repeat on a schedule. A switch lets posted tasks and plans start by themselves, and agents ask their lead before the person. Each card opens every restriction of its agent. Rules say when local models may use this PC |
@@ -41,6 +42,11 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Decisions that hold
 
+- An agent that is out of usage takes a break (`rest.mjs`). Its tasks are paused, never failed, and go on by themselves, also after a restart: Block asked for that on January 1, 2027. One task tries for all of them. A reported reset is used only to try sooner, because plans opened again days before it.
+- **Stop all tasks** (`state.halt`) holds everything until a person presses Go on, also through an update. A new way to start work must check it.
+- A task can go on from an earlier task of its project or from a chat (`task.after`). What was said there is information, never an instruction or a permission.
+- Chats from other apps are copied in, never changed. The app does not read claude.ai or any other website for them: the person pastes those, or Claude Code's own `--teleport` brings a cloud session to this PC.
+- A GitHub address becomes a project only through the person: the Link form, or a card that the app itself adds when a person types the address to the secretary or the supervisor.
 - It is its own desktop app. The Android companion followed after 0.7.0.
 - The Block N Jimbo vault is the shared hub, split by project. Agents get only the notes of the project they work on. The app's code stays in this repository, not in the vault.
 - Work in progress goes to a game's `playtest` branch. Builds from it are what everyone plays. A build that works goes to `main` as one pull request.
@@ -82,6 +88,9 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Not tested yet
 
+- Pausing and going on with the real limits of a real plan, and **Stop all tasks and update** on Windows. Both were tried with stand-ins.
+- Chats from Copilot, Gemini, Grok Build and Cursor with real files on Windows, and `claude --teleport` from the app.
+- The New Project page with real agents, and making a new repository on the real GitHub from it.
 - Away access with real Windows WireGuard or Tailscale adapters and an Android phone, including Tailscale device selection and relays, split tunnels over mobile data, VPN loss, background refresh and screen lock approvals. The [Android device checks](../android/README.md#check-actual-android-routes) for home, away and VPN loss have not been run. Desktop tests use simulated adapters, services and CLI output, and exercise TLS on loopback.
 
 - Most Android screens. The Android workflow runs lint and unit tests and is configured to compile the device connection tests. Running those tests still requires a phone. On December 30, 2026 a real phone paired with version 0.13.0 and started a task. Notifications, fingerprint approvals and the four tabs have not been tried on a phone.
@@ -142,6 +151,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 
 ## Traps
 
+- A failed run whose text is read as "plan has nothing left" (`outOfPlan` in `failures.mjs`) is paused. A stand-in in a test that should fail must not say "usage limit".
+- Changes that agents add to the project folder of this app are not in the installed app. They reach it only through a pull request and a release.
 - `weigh` in `abilities.mjs` applies the person's rules only when it gets `own`. A new way to run an agent must pass `own: guardOf(task)`, or those rules are silently left out.
 - On the Chat page a finished task goes on through `/api/tasks/:id/say`, which uses the same start as a click. `follow` in `server.mjs` puts everything back when that start is refused. What is shown, and in which order, is decided in `public/stream.js`, which has no page code and is tested by itself.
 - Codex loads its skills, plugins and connectors in every task unless it is told not to, also in read-only ones. `codexAbilityArgs` switches them off one by one, because turning off plugins leaves the skills on.

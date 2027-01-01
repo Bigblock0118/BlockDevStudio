@@ -25,7 +25,7 @@ class Element extends EventTarget {
 }
 
 async function home(session=new Map(),{local=new Map(),work=[],limits={}}={}){
-  const elements=new Map(),selects=new Set(['project','work-project','agent','effort','flow-check','flow-rounds','flow-tests']);
+  const elements=new Map(),selects=new Set(['project','work-project','agent','effort','after','flow-check','flow-rounds','flow-tests']);
   const node=id=>{
     if(!elements.has(id)){
       const e=new Element();

@@ -21,7 +21,7 @@ const drafts=new Map(),trays=new Map();
 function cardBox(k,{act:run,preview=null,resized=()=>{}}){
   const b=el('div','c-card '+k.status),row=el('div','c-do');b.append(el('b','',k.label));if(k.design&&preview)b.append(preview(k));if(k.detail)b.append(el('p','',k.detail));if(k.why&&k.status==='open')b.append(el('p','','It did not go out by itself: '+k.why));
   if(k.more){const d=el('details');d.append(el('summary','',['new_task','plan','repeat'].includes(k.do)?'Read the instructions':k.do==='answer_task'?'Read the answer':'See the list'),el('pre','',k.more));d.ontoggle=resized;b.append(d);}
-  const act=choice=>button(({do:({plan:'Start this plan',set_position:'Change the team',set_team:'Change the team',repeat:'Repeat this',stop_repeat:'Stop it',new_task:'Start it',answer_task:'Send it',stop_task:'Stop it',clear_tasks:'Put away',move_files:'Move them',bin_files:'Put in the bin',add_style:'Keep it',add_sky:'Keep it'})[k.do]||'Do it',skip:'No thanks',undo:'Undo'})[choice],async e=>{for(const x of row.children)x.disabled=true;await run(choice);},choice==='do'?'go':'quiet');
+  const act=choice=>button(({do:({plan:'Start this plan',set_position:'Change the team',set_team:'Change the team',repeat:'Repeat this',stop_repeat:'Stop it',link_repo:'Add it',new_task:'Start it',answer_task:'Send it',stop_task:'Stop it',clear_tasks:'Put away',move_files:'Move them',bin_files:'Put in the bin',add_style:'Keep it',add_sky:'Keep it'})[k.do]||'Do it',skip:'No thanks',undo:'Undo'})[choice],async e=>{for(const x of row.children)x.disabled=true;await run(choice);},choice==='do'?'go':'quiet');
   if(k.status==='open')row.append(act('do'),act('skip'));else{row.append(el('span','',k.status==='skipped'?'Skipped':k.status==='busy'?'Working on it':k.result||'Done'));if(k.status==='done'&&k.undo)row.append(act('undo'));}
   b.append(row);return b;
 }
@@ -37,9 +37,9 @@ function create(box,{call,data,resized=()=>{},opened=()=>{},preview=null}){
     const open=new Set([...log.querySelectorAll('details[open]')].map(d=>d.dataset.k)),stay=log.scrollHeight-log.scrollTop-log.clientHeight>60&&log.childElementCount;
     log.replaceChildren();if(!c){log.append(el('p','c-about',about[role]));const s=el('div','c-start');for(const t of starters[role])s.append(button(t.trim().replace(/:$/,''),()=>{if(!t.endsWith(' '))return send(t);const a=foot.querySelector('textarea');a.value=t;a.focus();}));if(s.children.length)log.append(s);}
     for(const m of c?.messages||[]){
-      if(m.from==='note'){log.append(el('p','c-note',m.text));continue;}
+      if(m.from==='note'){log.append(el('p','c-note',m.text));if(!m.cards)continue;}
       if(m.from==='app'){const d=el('details','c-note');d.dataset.k=m.at;d.open=open.has(m.at);d.append(el('summary','','The app told the supervisor what happened'),el('p','',m.text));log.append(d);continue;}
-      const b=el('div','c-msg '+m.from);if(m.from==='you'){b.textContent=m.text;if(m.files?.length){const keep=log.scrollHeight-log.scrollTop-log.clientHeight<60;b.append(Attach.show(c.id,m.files,()=>{if(keep)log.scrollTop=log.scrollHeight;}));}}else b.append(Markdown(m.text,plain));log.append(b);
+      const b=m.from==='note'?null:el('div','c-msg '+m.from);if(!b){}else if(m.from==='you'){b.textContent=m.text;if(m.files?.length){const keep=log.scrollHeight-log.scrollTop-log.clientHeight<60;b.append(Attach.show(c.id,m.files,()=>{if(keep)log.scrollTop=log.scrollHeight;}));}}else b.append(Markdown(m.text,plain));if(b)log.append(b);
       for(const k of m.cards||[]){const x=cardBox(k,{preview,resized,act:async choice=>{await tell('/api/chats/'+id+'/card',{at:m.at,card:k.id,choice});logKey='';show();}}),d=x.querySelector('details');if(d){d.dataset.k=m.at+k.id;d.open=open.has(d.dataset.k);}log.append(x);}
       if(m.dropped)log.append(el('p','c-note',m.dropped===1?'One suggestion was left out because it is not allowed here or no longer fits.':m.dropped+' suggestions were left out because they are not allowed here or no longer fit.'));
     }

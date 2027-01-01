@@ -61,7 +61,15 @@ function projects(){
     const up=button('Move earlier',()=>go('/api/projects/'+p.id+'/move',{by:-1})),down=button('Move later',()=>go('/api/projects/'+p.id+'/move',{by:1}));up.disabled=!i;down.disabled=i===state.projects.length-1;
     const other=button('Change folder',async()=>{if(!setup?.desktop){const v=prompt('Paste the full path of the folder this project should use.',p.path);if(v?.trim())await change({path:v.trim().replace(/^"|"$/g,'')});return;}const r=await go('/api/projects/pick',{});if(r?.path)await change({path:r.path});});
     tools.append(up,down,other,button('Remove',()=>{if(confirm('Remove '+p.name+' from BlockDevStudio? Its folder and files stay where they are.'))go('/api/projects/'+p.id+'/remove',{}).then(find);}));
-    box.append(name,el('small','',p.path));if(gitless.get(p.id)){const g=el('div','nogit'),b=button('Start using Git',async()=>{if(await go('/api/projects/'+p.id+'/git',{confirm:true})){gitless.delete(p.id);gitCheck();}},'go');g.append(el('p','','Agents only work in folders that use Git. This starts it here and changes none of your files.'),b);box.append(g);}
+    box.append(name,el('small','',p.path));const where=folderOf.get(p.id);
+    if(where?.missing)box.append(el('p','gone-folder','This folder is not there any more, so agents cannot work on this project. Use Change folder to point to where it is now. Its tasks stay.'));
+    else if(where?.repo)box.append(el('small','','On GitHub: '+where.repo));
+    else if(where?.available){
+      const d=el('details','to-github'),f=el('form'),i=el('input'),b=el('button','','Connect');b.type='submit';i.required=true;i.maxLength=200;i.placeholder='owner/name';i.setAttribute('aria-label','GitHub repository for '+p.name);i.dataset.key='gh'+p.id;
+      f.append(i,b);f.onsubmit=async e=>{e.preventDefault();b.disabled=true;if(await go('/api/projects/'+p.id+'/github',{repo:i.value.trim(),confirm:true})){gitless.delete(p.id);await gitCheck();}b.disabled=false;};
+      d.append(el('summary','','Connect to GitHub'),el('p','note','For a repository that already exists. This saves its address in the folder. Nothing is sent or downloaded.'),f);box.append(d);
+    }
+    if(gitless.get(p.id)){const g=el('div','nogit'),b=button('Start using Git',async()=>{if(await go('/api/projects/'+p.id+'/git',{confirm:true})){gitless.delete(p.id);gitCheck();}},'go');g.append(el('p','','Agents only work in folders that use Git. This starts it here and changes none of your files.'),b);box.append(g);}
     const setting=el('label','set'),words=el('div'),automatic=el('select'),current=p.autoAdd===true?p.testOnly?'test':'project':'wait';
     for(const [value,label] of [['wait','Wait for me'],['test','Add to test version'],['project','Add to project']])automatic.append(new Option(label,value));
     automatic.value=current;
@@ -91,10 +99,18 @@ function hits(){
 }
 let past=null;
 async function history_(){try{past=await api('/api/history');pastList();}catch{$('h-list').replaceChildren(el('p','note','Could not read saved chats.'));}}
+async function elsewhere(){
+  let list=[];try{list=(await api('/api/chat-agents')).filter(a=>a.roles?.includes('chat'));}catch{}
+  const fill=(id,options)=>{const was=$(id).value;$(id).replaceChildren(...options.map(([v,t])=>new Option(t,v)));if(options.some(o=>o[0]===was))$(id).value=was;},mine=state.projects.map(p=>[p.id,p.name]);
+  fill('hp-project',[['','No project'],...mine]);fill('hc-project',mine);fill('hp-agent',list.map(a=>[a.provider+'|'+(a.model||''),a.name]));
+}
+$('h-elsewhere').ontoggle=()=>{if($('h-elsewhere').open)void elsewhere();};
+$('h-paste').onsubmit=async e=>{e.preventDefault();const [agent,...model]=$('hp-agent').value.split('|'),x=await go('/api/history/paste',{text:$('hp-text').value,title:$('hp-title').value,projectId:$('hp-project').value||null,agent:agent||'claude',model:model.join('|')||null});if(x?.id){$('hp-text').value='';if(!window.SetupSample)goTo('/chats#'+x.id);}};
+$('h-cloud').onsubmit=async e=>{e.preventDefault();if(!confirm('Claude Code opens in a terminal and switches the project’s folder to the branch of that session. Go on?'))return;if(await go('/api/history/cloud',{link:$('hc-link').value.trim(),projectId:$('hc-project').value,confirm:true})){$('hc-link').value='';say('A terminal opened. When the session is there, it shows up in this list.');}};
 let pastShown=12;
 function pastList(){
   if(!past)return;const q=$('h-filter').value.trim().toLowerCase(),list=past.filter(h=>!q||(h.title+' '+h.cwd+' '+h.project).toLowerCase().includes(q));
-  $('h-list').replaceChildren(...list.slice(0,pastShown).map(h=>{const r=el('div','hit past'),face=el('canvas'),w=el('div');Office.portrait(face,h.provider);face.setAttribute('aria-hidden','true');w.append(el('b','',h.title),el('small','',[h.project||baseName(h.cwd||''),new Date(h.updated).toLocaleDateString([],{month:'short',day:'numeric',year:'numeric'})].filter(Boolean).join(' · ')));
+  $('h-list').replaceChildren(...list.slice(0,pastShown).map(h=>{const r=el('div','hit past'),face=el('canvas'),w=el('div');Office.portrait(face,h.provider);face.setAttribute('aria-hidden','true');w.append(el('b','',h.title),el('small','',[h.from,h.project||baseName(h.cwd||''),new Date(h.updated).toLocaleDateString([],{month:'short',day:'numeric',year:'numeric'})].filter(Boolean).join(' · ')));
     let end;if(h.here)end=el('span','note','In Chat');else end=button('Bring in',async()=>{end.disabled=true;const x=await go('/api/history/bring',{id:h.id});if(x?.id){if(!window.SetupSample)goTo('/chats#'+x.id);else{h.here=true;pastList();}}else end.disabled=false;});r.append(face,w,end);return r;}));
   if(!list.length)$('h-list').append(el('p','note',q?'Nothing matches.':'No saved chats found.'));if(list.length>pastShown)$('h-list').append(button('Show more',()=>{pastShown+=30;pastList();},'more'));
 }
@@ -103,9 +119,9 @@ $('fresh').onsubmit=async e=>{e.preventDefault();const r=await go('/api/projects
 $('new-pick').onclick=async()=>{const r=await go('/api/projects/pick',{});if(r?.path)$('new-parent').value=r.path;};
 $('from-github').onsubmit=async e=>{e.preventDefault();const name=$('gh-name').value.trim(),r=await go('/api/projects/link',{repo:$('gh-repo').value.trim(),parent:$('gh-parent').value.trim().replace(/^"|"$/g,''),testBranch:$('test-branch').checked,...(name?{name}:{})});if(r){$('gh-repo').value='';$('gh-name').value='';await find();$('branch-said').textContent=r.name+': linked '+r.repo+'.'+branchSaid(r.branch)+vaultSaid(r.vault);}};
 $('gh-pick').onclick=async()=>{const r=await go('/api/projects/pick',{});if(r?.path)$('gh-parent').value=r.path;};
-const gitless=new Map();
+const gitless=new Map(),folderOf=new Map();
 // Agents only work in Git folders, so say when a project is not one yet.
-async function gitCheck(){let changed=false;for(const p of state.projects)if(!gitless.has(p.id))try{gitless.set(p.id,!(await api('/api/project-status?id='+encodeURIComponent(p.id))).available);changed=true;}catch{}if(changed)projects();}
+async function gitCheck(){let changed=false;for(const p of state.projects)if(!gitless.has(p.id))try{const s=await api('/api/project-status?id='+encodeURIComponent(p.id));folderOf.set(p.id,s);gitless.set(p.id,!s.available&&!s.missing);changed=true;}catch{}if(changed)projects();}
 async function find(){try{found=await api('/api/projects/find');hits();}catch{$('found').replaceChildren(el('p','note','Could not look for projects. Paste the folder path instead.'));}}
 const says={away:'On your other computers',ready:'Connected',unchecked:'Installed',signin:'Needs sign-in',missing:'Not installed',other:'Not using your subscription',found:'Installed',empty:'Running, no models yet'};
 const why={
@@ -252,7 +268,8 @@ async function updates(look=''){
   const f=d.found,go=d.fetching&&!d.fetching.error;
   now.textContent=go?d.fetching.percent>=100?'Downloaded. BlockDevStudio closes and opens again by itself.':'Downloading version '+f.version+', '+d.fetching.percent+'%.':d.fetching?.error?d.fetching.error:f.newer?'Version '+f.version+' is ready'+(f.at?', from '+f.at:'')+'. You have '+d.version+'.':f.problem||'You have the newest version, '+d.version+'.';
   $('u-notes').replaceChildren(...(f?.newer&&f.notes?[el('pre','note',f.notes.replace(/^#+\s*/gm,'').replace(/^[*-] /gm,'• '))]:[]));
-  row.replaceChildren(...(go?[]:[...(f?.newer?[d.installed?button('Update and restart',async()=>{say('');try{await api('/api/update',{confirm:true});updates('no');}catch(e){say(e.message);}},'go'):el('p','note','This copy was not installed, so it cannot replace itself. Get the newest code with Git, or use the installer.')]:[]),again]));
+  row.replaceChildren(...(go?[]:[...(f?.newer?[d.installed?button('Update and restart',async()=>{say('');try{await api('/api/update',{confirm:true});updates('no');}catch(e){say(e.message);}},d.working?'':'go'):el('p','note','This copy was not installed, so it cannot replace itself. Get the newest code with Git, or use the installer.')]:[]),...(f?.newer&&d.installed&&d.working?[button('Stop all tasks and update',async()=>{if(!confirm('Stop all tasks and update? Agents keep what they have done so far. They go on after you press Go on in the new version.'))return;say('');now.textContent='Stopping the agents.';try{await api('/api/update',{confirm:true,stop:true});updates('no');}catch(e){say(e.message);updates('no');}},'go')]:[]),again,button(d.halted?'Go on with all tasks':'Stop all tasks',async()=>{if(!d.halted&&!confirm('Stop all tasks? Agents keep what they have done so far, and nothing starts until you press Go on.'))return;say('');try{await api('/api/halt',d.halted?{on:false}:{on:true,confirm:true});updates('no');}catch(e){say(e.message);}})]));
+  if(d.halted&&!go)row.append(el('p','note','All tasks are stopped. Nothing starts until you go on, also after an update.'));
   if(go)updateTimer=setTimeout(()=>updates('no'),1000);
 }
 // ---- Programs for making the game.
