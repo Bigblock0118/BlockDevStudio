@@ -2,6 +2,7 @@
 <body><nav id="back" class="top-nav"></nav><header><h1>Team</h1></header>
 <p id="notice" role="alert" hidden></p><p id="status" class="note" role="status">Opening the team.</p>
 <main id="team" hidden>
+<section id="lead" hidden><h2>Who directs the work</h2><p class="note">Press another agent to let it take over, such as when this one is out of usage. The plans, the team and your conversation stay.</p><div id="leads"></div></section>
 <section id="chart"><div class="top"><h2>Who does what</h2><div class="acts"><button id="again" type="button" class="plain">Start over</button><button id="setup" type="button">Let the supervisor set it up</button><button id="add" type="button" class="go">Add an agent</button></div></div><div id="tree"></div><div id="log" hidden></div>
 <label class="line" id="start"><input id="auto" type="checkbox"><span><b>Work starts by itself</b> <small id="auto-says"></small></span></label></section>
 <div id="desk"><section id="boss"><h2>Tell the supervisor what to do</h2><p id="acting" class="note" hidden></p><div id="chat"></div></section>
@@ -12,6 +13,7 @@
 <label><span class="note">For work that starts by itself. When you start a local model yourself, it starts at once.</span><select id="when" aria-label="When local models may work"><option value="away">When I am away from the PC</option><option value="hours">Between two times</option><option value="either">Between two times, and when I am away</option><option value="always">Any time</option><option value="never">Only when I start them</option></select></label>
 <div id="hours"><label>From<input id="from" type="time"></label><label>Until<input id="to" type="time"></label></div>
 <label class="line"><input id="games" type="checkbox"> <span>Wait while a game uses the graphics card</span></label><p id="local-now" class="note"></p></section>
+<section id="cover-box"><h2>When an agent cannot work</h2><label class="line"><input id="cover" type="checkbox"> <span>Others take over its work until it can work again</span></label><p class="note">For work of plans and for directing the work. The agent that fits best takes over, within its own permissions and limits. Tasks you gave to one agent yourself wait for that agent.</p></section>
 <section id="follow-box"><h2>What the supervisor does by itself</h2><label class="line"><input id="follow" type="checkbox"> <span>Reads the results and says what comes next</span></label><label class="line"><input id="cards" type="checkbox"> <span>Plans the cards you put in the Backlog on the board</span></label><p class="note">Both use the supervisor’s plan, and only while work starts by itself.</p></section>
 <section id="talks"><h2>Questions between agents</h2><div id="talk-list"></div></section></details>
 </main>
@@ -25,7 +27,7 @@
 <label>Who takes over when it cannot start<select id="e-backup"></select></label>
 <fieldset><legend>Only for these projects. None ticked means all.</legend><div id="e-projects"></div></fieldset>
 <label>Anything the supervisor should know<textarea id="e-note" rows="2" maxlength="600" placeholder="Such as: knows our shaders well"></textarea></label></details><p id="e-error" class="bad" role="alert" hidden></p>
-<div class="do"><button id="e-gone" type="button" class="plain">Remove from the team</button><button class="go" type="submit">Save</button></div></form></dialog>
+<div class="do"><button id="e-role" type="button">Give it another role</button><button id="e-gone" type="button" class="plain">Remove from the team</button><button class="go" type="submit">Save</button></div></form></dialog>
 <dialog id="limits" aria-labelledby="l-head"><div class="top"><h2 id="l-head"></h2><button id="l-close" class="x" type="button" aria-label="Close">×</button></div><p id="l-says" class="note"></p><div id="l-list"></div></dialog>
 <dialog id="routine" aria-labelledby="r-head"><form id="r-form"><div class="top"><h2 id="r-head"></h2><button id="r-close" class="x" type="button" aria-label="Close">×</button></div>
 <label>Name<input id="r-title" maxlength="120" required placeholder="Such as: Nightly check"></label><label>What should be done<textarea id="r-prompt" rows="4" maxlength="12000" required></textarea></label>

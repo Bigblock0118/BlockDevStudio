@@ -64,9 +64,9 @@ function select(id){
 }
 // The chat bubble over an agent that is waiting for you.
 let everybody=[],reload=async()=>render();
-const roomDesk=Rooms.workspace({dialog:$('room'),pick:id=>{if(selected!==id||!open)select(id);},give:id=>Give.open(id),arrange:()=>arrange.open(true),data:()=>({projects:model.projects,look:model.look,tasks:model.tasks,chats:model.chats,main:everybody,doing,names})});
+const roomDesk=Rooms.workspace({dialog:$('room'),pick:id=>{if(selected!==id||!open)select(id);},give:id=>Give.open(id),team:b=>b?chatCall('/api/team',b):teamNow(),arrange:()=>arrange.open(true),data:()=>({projects:model.projects,look:model.look,tasks:model.tasks,chats:model.chats,main:everybody,doing,names})});
 const arrange=Rooms.arranger({building,stage:$('stage'),bar:$('rooms-bar'),list:$('rooms-list'),toggle:$('arrange'),call:(...a)=>chatCall(...a),changed:()=>reload(),data:()=>model});
-let act=async()=>{},chatCall=async()=>{},chatBox=null;
+let act=async()=>{},teamNow=async()=>null,chatCall=async()=>{},chatBox=null;
 function talk(){
   const box=$('talk'),t=model.tasks.find(x=>x.id===open),c=chatOf(open);building.held=open==='janitor';
   if(c){
@@ -219,6 +219,7 @@ async function boot(){
   else{
     let token='',was='';const get=async url=>{const res=await fetch(url,{headers:{'X-Forge-Token':token}});if(res.status===403)token='';if(!res.ok)throw Error();return res.json();};
     act=async(id,what,body)=>{const res=await fetch('/api/tasks/'+id+'/'+what,{method:'POST',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)});if(!res.ok)throw Error((await res.json()).error);await load();};
+    teamNow=()=>get('/api/team');
     chatCall=async(url,body)=>{const res=await fetch(url,{method:'POST',headers:{'X-Forge-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)}),data=await res.json();if(!res.ok)throw Error(data.error);await load();return data;};
     const load=async()=>{
       if(!token)token=(await (await fetch('/api/bootstrap')).json()).token;

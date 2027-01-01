@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, `README.md` is the short introduction, and `docs/PAGES.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: January 1, 2027, for version 0.16.0._
+_Last updated: January 1, 2027, for version 0.17.0._
 
 ## What it is
 
@@ -24,7 +24,7 @@ Desktop Android pairing is off by default. [Pairing design and setup](Phone%20pa
 | New Project | Agents suggest ideas and comment on each other, one writes a brief, and the app makes the project and its GitHub repository from an exact preview |
 | Board | Cards for you, your team and your agents, who is online, and a warning when work overlaps. Shared through the studio vault |
 | Building | A place to give an agent a task, and everyone at work, as pixel characters in rooms per project. Rooms can be moved and switched off, and each opens its page or a workspace. Every other page opens on top of it in tabs, from its room or from the shelf of tools above the building, which also opens programs on this computer. The Research room has a screen each for Steam, YouTube and TikTok. Includes Claude Code, Codex, Copilot, Gemini, Grok Build and Cursor running outside the app |
-| Team | Who does what, in levels: each agent has a title, someone it reports to, its work, model, effort, working hours, and what it is good and weak at. A supervisor splits goals into jobs, hands them out, follows up, and can give every agent a role. Tasks can repeat on a schedule. A switch lets posted tasks and plans start by themselves, and agents ask their lead before the person. Each card opens every restriction of its agent. Rules say when local models may use this PC |
+| Team | Who does what, in levels: each agent has a title, someone it reports to, its work, model, effort, working hours, and what it is good and weak at. A supervisor splits goals into jobs, hands them out, follows up, and can give every agent a role. One press lets another agent take over as supervisor, there or in the building's office. When an agent cannot work, the best fit takes over its plan jobs and its lead until it can (`coverFor`, `handOver` and `acting` in `dispatch.mjs`). One agent can hold several positions. Tasks can repeat on a schedule. A switch lets posted tasks and plans start by themselves, and agents ask their lead before the person. Each card opens every restriction of its agent. Rules say when local models may use this PC |
 | Chat | One window for every agent: agents, their projects and conversations on the left, the conversation in the center, threads and files on the right. Give work, go on with finished work, allow steps, answer questions and look through changes there. Also plain chats, plus a secretary that passes your prompts and answers on to agents, and a janitor |
 | Run and test | Play a Godot project from this computer, run its own tests or some of them, export it, and hand an error to an agent |
 | Test builds | Builds from the shared `playtest` branch: checks, a playtest report per person, save to a synced folder, take an update out or go back to an earlier build, one pull request when a build works |
@@ -56,6 +56,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Work starts by itself only after the person switches it on once, on the Team page. It then follows the same permissions, stop points and limits as a click. The supervisor may then also change the team (titles, levels, model, effort, hours) and add repeating tasks; each change of the team is kept with an undo. It can never change what an agent may do, who the supervisor is, or remove a position. Changes to a project wait for a person unless the person switched on adding approved ones.
 - A question from work that started by itself goes to the agent's lead, then up, and then to the person. A lead's answer is information, not permission. Tasks the person started ask the person.
 - What agents are good and weak at is a starting text in `team.mjs`, from makers, published tests and small trials. It is not a measurement by this app; the results of the last 30 days are.
+- Taking over stays inside plans: a task that the person gave to one agent waits for that agent, because the person picked it. Every take-over passes the new agent's own permissions, stop points and limits, and never goes to a paid API.
 - The supervisor puts quality first, then saves paid usage by giving short, clear work to free local models.
 - Local models that start by themselves follow the person's rules for this PC. One the person starts runs at once.
 - Only board cards that nobody else wrote on reach the supervisor by themselves, because text from others could steer an agent.
@@ -113,6 +114,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - Claude's commands, web, subagents and add-ons in a real task, and posting on the real GitHub.
 - File reviews with real art in a real Godot project, and reviews synced between two computers. If two people review the same file at once, the sync tool keeps both notes and the app reads only the first.
 - **Fix this error** on the Run and test page with a real agent. Play, tests, a found error and an export work with Godot 4.8 on Windows.
+- Taking over from an agent that is out of usage, and best fit, with real agents. They were tested with stand-ins.
 - The supervisor setting up a whole team, repeating tasks, working hours and helpers of a local model, with real models and on Windows. They were tested with stand-ins.
 - Pausing a local model when a person really comes back to the PC; it was tried on Windows with a pretend idle time. The supervisor, its plans and the rules for local models were tried there with qwen3.5:9b.
 - The board between two real computers through Syncthing, and its pull request check on the real GitHub. Two copies sharing one folder on one computer work.
