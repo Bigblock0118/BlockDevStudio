@@ -24,5 +24,7 @@ export function createGpu({exec=run,find=()=>findCommand(['nvidia-smi']),get=fet
   }
   let going=null;return {async read(){if(Date.now()-last.at>every)going||=look().then(value=>{last={at:Date.now(),value};}).finally(()=>{going=null;});await going;return last.value;}};
 }
+// Whether a model fits on this card as a whole, with room for what it reads. Only then is it fast.
+export const fitsCard=(size,total)=>size>0&&total>0&&size/1048576*1.15+1536<=total;
 // Asks Ollama to let go of a model, so a game gets the memory back.
 export const unload=(model,get=fetch)=>get(OLLAMA+'/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,keep_alive:0}),signal:AbortSignal.timeout(5000),redirect:'error'}).then(()=>{},()=>{});

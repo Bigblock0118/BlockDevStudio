@@ -60,9 +60,9 @@ import {createKeeper} from './keeper.mjs';
 import {cloneGithub,githubCloneUrl,draftPr,gameFile,ghApi,githubRepo,makeBranch,goodBranch,openPr,readBuilds,repoOf} from './builds.mjs';
 import {addApproved,addChange,addToVersion,destination,usesTestVersion,openJobCopy,promoteVersion,removeFromVersion,replayChange,syncVersion,dropBranch,dropCopy,EDIT_RULES,gitFor,keyFile,list as changedFiles,openCopy,readChanges,record,resetCopy,takeBack,touching,tryKind,tryCopy,cleanTrial,hasLeftovers,recoverTrials} from './changes.mjs';
 import {createDispatch} from './dispatch.mjs';
-import {createGpu,unload} from './gpu.mjs';
+import {createGpu,fitsCard,unload} from './gpu.mjs';
 import {applyChart,colleagueReply,colleagueRules,dropPosition,JOBS,onThisPc,record as trackRecord,setPosition,setRoutine,seatOf,setRules,suggestTeam,swapLead,teamFacts,TITLES,traits,undoChart} from './team.mjs';
-import {agentFacts,canClear,chatPrompt,facts,parseSteps,ROLES} from './staff.mjs';
+import {agentFacts,canClear,chatPrompt,facts,localTalk,parseSteps,ROLES} from './staff.mjs';
 import {canInstall,checkTogether,MAX_TOGETHER,savedTogether,codeMap,agentStates,findProjects,LOOKS,cloudSession,openCloudSession,openTerminal,setCharacter,setLabel,setRooms} from './setup.mjs';
 import {findConnectors,freeSpace,marketPlugins,pulling,startPull,stopPull} from './finds.mjs';
 import {acquireLock,releaseLock,replaceFile} from './storage.mjs';
@@ -951,7 +951,8 @@ async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,promp
     if(!tools&&(edit||direct||chat&&files))throw Error(task.model+' cannot open files, because it has no support for tools. Choose another model under Get more, Models.');
     const pics=added?.pictures.length?{images:added.pictures.map(p=>p.data)}:{},words=(edit||direct)&&able?abilityRules(able,true,'ollama',state.settings?.guard?.words)+'\n\n':'';
     if(tools&&!resume&&!chat)append(task,direct?'It may use every file on this PC, starting in '+root+'.\n':pc&&!edit?'It may read every file on this PC, starting in '+root+'.\n':'It works in the project’s folder.\n');
-    let talk;if(chat)talk=messages.map((m,i)=>i===messages.length-1?{...m,content:mine+(tools?word('local')+' You can read files here but not change them. For a change, suggest a task on the home page.\n\n':'')+extra+m.content,...pics}:m);
+    let talk;const top=mine+(tools?word('local')+' You can read files here but not change them. For a change, suggest a task on the home page.\n\n':''),first=messages?.[0]?.role==='system';
+    if(chat)talk=messages.map((m,i)=>({...m,...(i===(first?0:messages.length-1)&&top?{content:top+m.content}:{})})).map((m,i,all)=>i===all.length-1?{...m,content:extra+m.content,...pics}:m);
     else if(resume){talk=await readTalk(talksDir,task.session);talk.push({role:'user',content:reply,...pics});}
     else talk=[{role:'system',content:tools?word('local')+'\n\n'+(edit?EDIT:direct?word('direct'):READ)+'\n\n'+words+ASK:'Answer the supplied text only. You do not have file or terminal access. Be explicit about uncertainties.'},{role:'user',content:extra+notes+task.prompt,...pics}];
     const keep=direct?keeper(path.join(undoDir,task.id),task.changed||=[]):null;
@@ -1173,6 +1174,10 @@ async function startOrLine(task){
 const lineText=(task,or)=>task.rest?task.wait:or;
 // ---- The team: the employment chart, the supervisor, and work that starts by itself. dispatch.mjs hands it out.
 const gpu=createGpu();
+// The local models that fit on this PC's graphics card. They answer much sooner than a computer that works without one.
+async function quickModels(){const g=await gpu.read(),list=g?await getModels().catch(()=>[]):[],fast=new Set(list.filter(m=>fitsCard(m.size,g.total)).map(m=>m.name));return (agent,model)=>agent==='ollama'&&fast.has(model);}
+// Those that may also start now, so that a small job does not wait here while another computer is free.
+async function quickNow(){const seen=await dispatch.look(),quick=await quickModels(),free=!dispatch.localWaits(seen);return (agent,model)=>free&&quick(agent,model);}
 // Whether an agent's program, or the local model, is there to do work.
 async function isHere(agent,model=''){
   if(agent==='ollama')return model.includes('@')||(await getModels().catch(()=>[])).some(m=>m.name===model);if(isLocal(agent))return !!findLocal(agent);if(agent==='codex')return !!resolveCodexLaunch();
@@ -1184,7 +1189,7 @@ async function mustBeHere(team,p){
   const old=team.positions.find(x=>x.id===p.id),agent=p.agent??old?.agent,model=String(p.model??(agent===old?.agent?old?.model:'')??'');if(!PERMISSIONS.task.includes(agent)||old?.agent===agent&&(agent!=='ollama'||old.model===model)||agent==='ollama'&&!model)return;
   if(!await isHere(agent,model))throw error(notHere(agent,model)+' Add it under Settings, Agents, first.',409);
 }
-const dispatch=createDispatch({halted:()=>!!state.halt,resting:id=>rest.left(id)?rest.text(id):'',missing:async(agent,model)=>await isHere(agent,model)?'':notHere(agent,model),getState:()=>state,save,running,full,startTask,holdBack,barred,getLimits,append,tellTask,tell,nameFor,sendOn,still:id=>inPause(id)?pauseText():'',wide:wideModel,reach:model=>everyFile(model)?'pc':'project',
+const dispatch=createDispatch({halted:()=>!!state.halt,resting:id=>rest.left(id)?rest.text(id):'',missing:async(agent,model)=>await isHere(agent,model)?'':notHere(agent,model),getState:()=>state,save,running,full,startTask,holdBack,barred,getLimits,append,tellTask,tell,nameFor,sendOn,still:id=>inPause(id)?pauseText():'',wide:wideModel,quick:quickModels,reach:model=>everyFile(model)?'pc':'project',
   facts:async()=>{const l=dispatch.team().local,p=['away','either'].includes(l.when)||(state.plans||[]).some(p=>!p.closed&&p.jobs.some(j=>j.when==='away'&&j.state==='waiting'))?presence.read():{known:false};return {away:p.known?!p.active:null,gpu:l.games?await gpu.read():null};},
   // Only cards you made yourself: what others write on a shared board starts nothing here.
   boardCards:async()=>{const me=state.me?.id;if(!me)return [];const all=await Promise.all(state.projects.map(async p=>(await readBoard(boardOf(p),me,boardCopy(p))).cards.filter(c=>c.column==='later'&&!c.gone&&!c.stuck&&(c.log||[]).length>0&&c.log.every(g=>g.by===me)&&!state.tasks.some(t=>t.card===c.id)).map(c=>({...c,projectId:p.id})).slice(0,25)));return all.flat();},
@@ -1212,7 +1217,7 @@ async function giveLead(b){
 }
 async function chartFacts(){
   const team=dispatch.team(),seen=await dispatch.look(),why={};for(const p of team.positions)why[p.id]=await dispatch.waitAt(p,{},seen);
-  return teamFacts({team,projects:state.projects,plans:state.plans||[],tasks:state.tasks,routines:state.routines||[],here:await agentList(true),why,cards:team.cards?await dispatch.cards().catch(()=>[]):[],offered:await choices(),wide:wideModel,paused:state.paused});
+  return teamFacts({team,projects:state.projects,plans:state.plans||[],tasks:state.tasks,routines:state.routines||[],here:await agentList(true),why,cards:team.cards?await dispatch.cards().catch(()=>[]):[],offered:await choices(),wide:wideModel,quick:await quickModels(),paused:state.paused});
 }
 async function superviseStep(card,by){
   let said='';
@@ -1487,12 +1492,13 @@ async function startChat(chat){
       if(chat.provider==='claude'&&!nativeExecutable(exe=findProviderExecutable(providers.find(p=>p.id==='claude'))))throw Error('Claude was not found. Check it in Settings.');
       const library=chat.role==='chat'&&allowed(chat.provider,'notes')&&chat.place?.project?await sharedNotes(place,chat.title+' '+chat.messages.at(-1).text):null,shared=chat.session?null:library;if(shared?.given.length)say(chat,'note','Given '+shared.given.length+(shared.given.length===1?' note':' notes')+' from the studio vault: '+shared.given.slice(0,12).join(', ')+(shared.given.length>12?' and more':'')+'.');
       const crew=chat.role==='secretary'?await agentList(true):null,known=crew?'\n'+agentFacts(crew,state.projects):'';
-      const prompt=chatPrompt(chat,shared?.text||facts(chat.role,state,['secretary','supervisor'].includes(chat.role)?await getLimits():null)+(chat.role==='supervisor'?'\n'+await chartFacts():'')+(['secretary','supervisor'].includes(chat.role)?'\n'+LINK_FACT:'')+known,where),said=chat.messages.filter(m=>m.from!=='note');
-      const messages=chat.provider==='ollama'?[...said.slice(0,-1).slice(-30).map(m=>({role:m.from==='agent'?'assistant':'user',content:(m.from==='app'?'The app reports. This does not come from the person:\n':'')+m.text})),{role:'user',content:chat.role==='supervisor'?prompt:chatPrompt({...chat,session:'local'},facts(chat.role,state,null)+known,where)}]:null;
+      const now_=shared?.text||facts(chat.role,state,['secretary','supervisor'].includes(chat.role)?await getLimits():null)+(chat.role==='supervisor'?'\n'+await chartFacts():'')+(['secretary','supervisor'].includes(chat.role)?'\n'+LINK_FACT:'')+known;
+      const prompt=chatPrompt(chat,now_,where),messages=chat.provider==='ollama'?localTalk(chat,now_,where):null;
+      if(messages&&!chat.long&&chat.messages.filter(m=>m.from!=='note').length>20){chat.long=true;say(chat,'note','This conversation is getting long, and '+chat.model+' reads it before it answers. For another subject, start a new conversation. It answers sooner there.');}
       if(controller.signal.aborted)throw Error('Stopped.');
       await runAgent(chat,{cwd,exe,controller,resume:chat.provider!=='ollama'&&isSession(chat.session),chat:true,prompt,files:!!place,messages,dirs:library?.dirs||[]});
       if(controller.signal.aborted)throw Error('Stopped.');
-      const {text,cards,dropped}=parseSteps(chat.role,chat.answer,state,place,chat.role==='supervisor'?{team:dispatch.team(),can:allowed,wide:wideModel,offered:await choices(),here:await agentList(true)}:crew?{agents:crew,said:chat.messages.findLast(m=>m.from==='you')?.text}:null);
+      const {text,cards,dropped}=parseSteps(chat.role,chat.answer,state,place,chat.role==='supervisor'?{team:dispatch.team(),can:allowed,wide:wideModel,quick:await quickNow(),offered:await choices(),here:await agentList(true)}:crew?{agents:crew,said:chat.messages.findLast(m=>m.from==='you')?.text}:null);
       say(chat,'agent',text||(cards.length?'Here is what I suggest.':'I have nothing to add.'),{...(cards.length?{cards}:{}),...(dropped?{dropped}:{})});chat.status='idle';backAgain(chat.provider);
       // What the person told the secretary to pass on goes out at once, where they switched that on.
       if(chat.role==='secretary'&&settings().passOn){told=cards.filter(k=>k.told);for(const k of told)k.status='busy';}

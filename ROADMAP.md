@@ -53,6 +53,7 @@
 - [x] Team levels with titles, strengths and weaknesses; roles, model and effort set by the supervisor with undo; working hours; repeating tasks; helpers for local models. Tested with stand-ins only.
 - [x] Others take over when an agent cannot work, best fit for each job, several roles for one agent, and a one-press swap of the supervisor. Tested with stand-ins only.
 - [x] Failed tasks go on hold instead of repeating, and models on another computer get full work. Tested with stand-ins only.
+- [x] Keep what local models have read the same from step to step, log what Ollama still had in memory, and give small jobs to this PC's graphics card first. Tested with stand-ins only.
 - [x] Pause work for all projects or one, by the supervisor or on the Team page. Tested with stand-ins only.
 - [ ] Try the supervisor and the local model rules with real models on Windows.
 - [ ] Plans that repeat, such as every night.

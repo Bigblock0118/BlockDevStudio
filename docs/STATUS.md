@@ -2,7 +2,7 @@
 
 Read this first when you start work here, whether you are a person or an agent. `AGENTS.md` holds the rules, `ROADMAP.md` the full list, `README.md` is the short introduction, and `docs/PAGES.md` explains each page. Update this page in the same pull request as your change.
 
-_Last updated: January 1, 2027, for version 0.19.0._
+_Last updated: January 1, 2027, for version 0.20.0._
 
 ## What it is
 
@@ -58,6 +58,8 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - What agents are good and weak at is a starting text in `team.mjs`, from makers, published tests and small trials. It is not a measurement by this app; the results of the last 30 days are.
 - Taking over stays inside plans: a task that the person gave to one agent waits for that agent, because the person picked it. Every take-over passes the new agent's own permissions, stop points and limits, and never goes to a paid API.
 - The supervisor puts quality first, then saves paid usage by giving short, clear work to free local models on this PC, and normal programming with a clear goal to models on another computer, unless that computer is set to short work.
+- What a local model has read stays word for word the same for as long as it fits, because Ollama reads everything again from the first change on. When room runs out, the oldest results go in one large step.
+- Small jobs go to a model that fits on this PC's graphics card before one on another computer, when it may start here now.
 - The supervisor may pause tasks for a while without a click, since a pause starts nothing. Ending it takes the person's word or press.
 - A task that stopped with an error is on hold. Nothing starts it again except a press, or the supervisor once for a job of its own plan.
 - A local model may check changes, but its approval never adds a change by itself, and it never looks after pull requests.
@@ -106,6 +108,7 @@ Tasks run with Claude Code, Codex, Gemini, GitHub Copilot, Grok Build (which inc
 - The Chat page with real agents, above all going on with a finished task in the same session, and on Windows. Only a stand-in for Claude was used.
 - The one chat with the real Claude, above all writing on in a finished thread. Local models and Goose were tried there on Windows, and so were the secretary passing work on, moving rooms and the task box.
 - Repairing and merging pull requests on the real GitHub with a real agent. Only reading the list was tried there. Conflicts, repairs and merges were tried with real Git and a stand-in for GitHub and the agent.
+- How much time the steadier conversation saves on a real slow computer. The task log now shows it.
 - Pausing work with real agents, and moving a project's folder while a task in it is paused. Unfinished copies are Git worktrees that point to the old folder.
 - Full work on a model on another computer, its checks and its larger context, with a real model. Only stand-ins were used.
 - Ollama on a real second computer, its firewall steps, and downloading a model onto it. Only a stand-in was used, on one computer.

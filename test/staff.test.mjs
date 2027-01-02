@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {BIN,tidy,untidy} from '../cleanup.mjs';
-import {agentFacts,chatPrompt,facts,parseSteps} from '../staff.mjs';
+import {agentFacts,chatPrompt,facts,localTalk,parseSteps} from '../staff.mjs';
 import {CHARACTERS,cleanDesign,setCharacter} from '../setup.mjs';
 import {chatArgs,reviewArgs} from '../claude.mjs';
 const steps=(...list)=>'Sure.\n```steps\n'+JSON.stringify(list)+'\n```';
@@ -111,4 +111,11 @@ console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,sessi
     r=await ask('Tell Claude to look.',{...job,prompt:'Look',edit:false});assert.deepEqual([r.card.status,r.card.result],['done','Started.']);await until(s=>s.tasks.length===2&&s.tasks[0].status==='completed');
     await call('/api/controls',{id:'claude',change:{allow:{what:'task',on:false}}});r=await ask('Tell Claude to look.',job);assert.equal(r.card,undefined);assert.equal((await read()).tasks.length,2);
   }finally{const gone=new Promise(r=>child.once('exit',r));child.kill();await gone;await rm(home,{recursive:true,force:true});}
+});
+
+test('a local model gets what stays the same first, each thing once, and old messages leave in groups',()=>{
+  const talk=n=>localTalk({role:'supervisor',messages:Array.from({length:n},(_,i)=>({from:i%2?'agent':'you',text:'m'+i}))},'FACTS '+n,''),a=talk(5),b=talk(7);
+  assert.match(a[0].content,/You are the supervisor/);assert.equal(a[0].role,'system');assert.deepEqual(a.slice(1,-1).map(m=>m.content),['m0','m1','m2','m3']);assert.equal(a.at(-1).content,'FACTS 5\n\nThe person says:\nm4');
+  assert.deepEqual(b.slice(0,5),a.slice(0,5));assert.equal(talk(31).length,32);assert.deepEqual([talk(33)[1].content,talk(51)[1].content,talk(53)[1].content],['m20','m20','m40']);
+  assert.match(localTalk({role:'chat',messages:[{from:'app',text:'done'}]},'','Game')[1].content,/^The app reports/);
 });
