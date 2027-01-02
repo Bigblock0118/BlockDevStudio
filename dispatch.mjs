@@ -9,7 +9,7 @@ import {above,currentTeam,colleaguePrompt,dueAt,hoursText,onShift,passedOn,seatO
 
 const fail=(message,status=409)=>Object.assign(Error(message),{status}),REPORTS=8,ASKS=3,now=()=>new Date().toISOString();
 export function createDispatch(app){
-  const {getState,save,running,full,startTask,holdBack,barred,getLimits,append,reach,tellTask,tell,nameFor,facts,sendOn,talkToSupervisor,talking,boardCards=async()=>[],missing=async()=>'',resting=()=>'',still=()=>'',wide=()=>false,halted=()=>false}=app;
+  const {getState,save,running,full,startTask,holdBack,barred,getLimits,append,reach,tellTask,tell,nameFor,facts,sendOn,talkToSupervisor,talking,boardCards=async()=>[],missing=async()=>'',resting=()=>'',still=()=>'',wide=()=>false,quick=async()=>()=>false,halted=()=>false}=app;
   let last={away:null,gpu:null};const look=async()=>last=await facts();
   const team=()=>currentTeam(getState().team),position=id=>team().positions.find(p=>p.id===id),plans=()=>getState().plans||=[];
   const localWorking=()=>[...running.keys()].filter(id=>!running.get(id).paused&&[...getState().tasks,...getState().chats||[]].some(t=>t.id===id&&onThisPc(t.provider,t.model))).length;
@@ -44,7 +44,7 @@ export function createDispatch(app){
     const t=team(),b=p&&position(p.backup),can=async x=>!await waitFor(x,{...job,use:null},seen);
     if(b&&!not.includes(b.id)&&(!b.projects.length||!job.projectId||b.projects.includes(job.projectId))&&await can(b))return b;
     if(!t.cover||p&&!await gone(p,{projectId:job.projectId,what:job.edit?'edit':'task'},seen))return null;
-    const st=getState();for(const x of rankFit(t,{kind:kindOf(job,p),projectId:job.projectId,edit:job.edit,not:[p?.id,...not],rows:record(st.tasks,st.projects),load:loads(plans(),st.tasks),wide}))if(await can(x))return x;
+    const st=getState();for(const x of rankFit(t,{kind:kindOf(job,p),projectId:job.projectId,edit:job.edit,not:[p?.id,...not],rows:record(st.tasks,st.projects),load:loads(plans(),st.tasks),wide,quick:await quick()}))if(await can(x))return x;
     return null;
   }
   // Another agent that can check a change now, and that did not make it.
@@ -199,5 +199,5 @@ export function createDispatch(app){
   }
   // After a restart, plans go on by themselves only where work may start by itself. Otherwise the person says so.
   function wake(){for(const p of plans()){if(!p.closed&&!team().auto&&p.jobs.some(j=>j.state==='waiting')){p.paused=true;p.restarted=true;}}timer=setInterval(()=>void tick(),15000);timer.unref();void tick();}
-  return {team,position,addPlan,moveJob,retryJob,dropJob,stopPlan,find,askColleague,acting,coverFor,gone,waitAt,cards:boardCards,tick,pause,wake,wait,seen:()=>last,look,kick:ms=>{const t=setTimeout(()=>void tick(),ms);t.unref();},stop(){off=true;clearInterval(timer);}};
+  return {localWaits:seen=>localWait(team().local,{...seen,working:localWorking()}),team,position,addPlan,moveJob,retryJob,dropJob,stopPlan,find,askColleague,acting,coverFor,gone,waitAt,cards:boardCards,tick,pause,wake,wait,seen:()=>last,look,kick:ms=>{const t=setTimeout(()=>void tick(),ms);t.unref();},stop(){off=true;clearInterval(timer);}};
 }

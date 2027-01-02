@@ -148,9 +148,12 @@ export async function doStep(name,input,o){
   no('There is no step named '+text(name,60)+'.');
 }
 
-// Older results are shortened first when the conversation outgrows what the model can hold.
-export function fit(messages,room=ROOM){
-  let size=messages.reduce((n,m)=>n+(m.content||'').length+JSON.stringify(m.tool_calls||'').length,0);
+// Older results are shortened first when the conversation outgrows what the model can hold. Ollama keeps what it has read only up to
+// the first thing that changed, and a slow computer takes minutes to read it all again. So nothing old changes until it must,
+// and then enough goes at once that it can stay the same for many steps.
+const sizeOf=messages=>messages.reduce((n,m)=>n+(m.content||'').length+JSON.stringify(m.tool_calls||'').length,0);
+export function fit(messages,most=ROOM){
+  let size=sizeOf(messages);if(size<=most)return messages;const room=most*.6;
   for(const m of messages.slice(0,-4)){if(size<=room)break;if(m.role==='tool'&&m.content.length>300){size-=m.content.length;m.content='[Left out to save room. Ask again if you need it.]';size+=m.content.length;}}
   for(const m of messages.slice(0,-4)){if(size<=room)break;for(const c of m.tool_calls||[])for(const k of ['content','old','new']){const v=c.function?.arguments?.[k];if(typeof v==='string'&&v.length>300){size-=v.length;c.function.arguments[k]='[Left out to save room.]';}}}
   return messages;
@@ -163,6 +166,10 @@ async function turn(model,messages,tools,{room=SIZE,signal,get,write,url}){
   line(buffer+decoder.decode());if(!end)throw Error('The local model stopped in the middle of its answer. Check that Ollama is still running, then try again.');
   return {content,calls,end};
 }
+// What Ollama says about its reading. Its own count of what it still knew is in version 0.33.3 and newer.
+const span=ns=>{const s=Math.round((ns||0)/1e9);return s<60?s+' s':Math.floor(s/60)+' min'+(s%60?' '+s%60+' s':'');},count=n=>Math.round(n).toLocaleString('en-US');
+const knew=(all,cached,known)=>known?count(cached)+' of them still in memory':'this Ollama does not say how many were still in memory, version 0.33.3 and newer do';
+const SLOW=20e9;
 const DOING={list_files:['read','the list of files'],read_file:['read'],search:['search'],replace_text:['edit'],write_file:['edit'],delete_file:['edit'],run_command:['run'],use_skill:['read','a skill'],use_helper:['talk','to a helper']};
 export const HELPER_RULES='You help another agent by reading part of a project. Look at the real files with the tools you are given, and change nothing. Answer what was asked in a short report: what you found, with file names and line numbers, and what you could not find. Do not guess.';
 // A helper is the same model with a fresh memory. It only reads, gets no helpers of its own, and follows the same rules and limits.
@@ -177,15 +184,19 @@ async function helper(i,number,o,env){
 }
 // Works until the model answers without asking for another step. Changes `messages`, so the conversation can go on later.
 export async function runLocal({model,messages,skills=[],cwd=null,edit=false,able={},own=null,all=false,closed=[],before,after,approve=async()=>({ok:false}),signal,progress=()=>{},answer=()=>{},activity=()=>{},crew=()=>{},usage=()=>{},godot=null,pause=async()=>{},max=MAX_STEPS,room=SIZE},{fetch:get=fetch,url=OLLAMA,find=findCommand,env=process.env,timeout}={}){
-  const tools=cwd?toolList(edit,edit&&!!able.commands&&able.commands!=='never',skills,!!able.helpers&&able.helpers!=='never'):null,agreed=new Set();let sent=0,input=0,output=0,last='',same=0,did=0,nudged=false;
+  const tools=cwd?toolList(edit,edit&&!!able.commands&&able.commands!=='never',skills,!!able.helpers&&able.helpers!=='never'):null,agreed=new Set();let sent=0,input=0,output=0,cached=0,known=false,reading=0,writing=0,most=Math.round(ROOM*room/SIZE),last='',same=0,did=0,nudged=false;
   for(let n=0;;n++){
-    await pause();if(signal?.aborted)throw Error('Stopped.');activity('write','a response');const last_=n>=max,{content,calls,end}=await turn(model,fit(messages,Math.round(ROOM*room/SIZE)),last_?null:tools,{room,signal,get,url,write:answer});
-    input+=end.prompt_eval_count||0;output+=end.eval_count||0;const asked=last_||!tools?[]:calls.filter(c=>c?.function?.name).slice(0,10);
+    await pause();if(signal?.aborted)throw Error('Stopped.');activity('write','a response');const last_=n>=max,{content,calls,end}=await turn(model,fit(messages,most),last_?null:tools,{room,signal,get,url,write:answer});
+    const read=end.prompt_eval_count||0,kept=end.prompt_eval_cached_count;input+=read;output+=end.eval_count||0;if(Number.isFinite(kept)){known=true;cached+=kept;}reading+=end.prompt_eval_duration||0;writing+=end.eval_duration||0;
+    // Code takes more room than plain text. Past what the model holds, Ollama drops old parts itself, at every step.
+    if(read>2000)most=Math.min(Math.round(ROOM*room/SIZE),Math.round(room*.8*(sizeOf(messages)+(tools?JSON.stringify(tools).length:0))/read));
+    if((end.prompt_eval_duration||0)>=SLOW||n&&(end.load_duration||0)>=SLOW)progress('Slow step: it read '+count(read)+' tokens in '+span(end.prompt_eval_duration)+', '+knew(read,kept||0,Number.isFinite(kept))+'.'+((end.load_duration||0)>=5e9?' Loading the model took '+span(end.load_duration)+'.':'')+'\n');
+    const asked=last_||!tools?[]:calls.filter(c=>c?.function?.name).slice(0,10);
     messages.push({role:'assistant',content,...(asked.length?{tool_calls:asked.map(c=>({function:{name:text(c.function.name,60),arguments:c.function.arguments&&typeof c.function.arguments==='object'?c.function.arguments:{}}}))}:{})});
     if(!asked.length){
       // Some models think and then say nothing. Asked once more, they usually answer.
       if(!content.trim()&&!nudged){nudged=true;messages.push({role:'user',content:did?'Now say in one or two sentences what you did and what you found.':'Now give your answer in plain words.'});continue;}
-      usage({input,output});if(!content.trim()){if(!did)throw Error('The local model gave an empty answer. Try again, or choose another model.');const plain='The model finished its steps but did not say what it did. The technical log lists each step.';answer(plain);progress('Model completed without a summary.\n');return plain;}
+      usage({input,cached,output});if(reading||writing)progress('It read '+count(input)+' tokens in '+span(reading)+', '+knew(input,cached,known)+', and wrote '+count(output)+' in '+span(writing)+'.\n');if(!content.trim()){if(!did)throw Error('The local model gave an empty answer. Try again, or choose another model.');const plain='The model finished its steps but did not say what it did. The technical log lists each step.';answer(plain);progress('Model completed without a summary.\n');return plain;}
       progress('Model completed.\n');return content;}
     for(const {function:f} of messages.at(-1).tool_calls){
       const key=JSON.stringify(f);same=key===last?same+1:0;last=key;const what=f.name.replaceAll('_',' '),on=text(f.arguments.path||f.arguments.text||f.arguments.folder||f.arguments.program||f.arguments.name,120);

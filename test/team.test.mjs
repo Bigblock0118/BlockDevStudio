@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {parseAsk} from '../asks.mjs';
-import {createGpu,heldBy,readMemory} from '../gpu.mjs';
+import {createGpu,fitsCard,heldBy,readMemory} from '../gpu.mjs';
 import {createDispatch} from '../dispatch.mjs';
 import {parseSteps,facts} from '../staff.mjs';
 import {above,applyChart,blankTeam,colleagueRules,currentTeam,dueAt,onShift,passedOn,readHours,seatOf,setRoutine,traitsOf,undoChart,dropPosition,inHours,jobPrompt,jobState,jobWait,localWait,onThisPc,rankFit,readWhen,record,setPosition,setRules,suggestTeam,swapLead,teamFacts} from '../team.mjs';
@@ -170,6 +170,12 @@ test('a model on another computer does full work, takes turns there, and covers 
   assert.ok(names('build',{wide}).includes('Far coder'));assert.ok(!names('build').includes('Far coder'));assert.ok(!names('web',{wide}).includes('Far coder'));assert.match(teamFacts({team:w.state.team,projects:state.projects,plans:[],tasks:[],wide}),/Far coder \| ollama coder@k10 \| free, full work/);
   w.limits.claude=full;w.limits.codex=full;w.d.addPlan({name:'x',jobs:[job(w,'Lead programmer',{kind:'build',edit:true})]},'auto');w.d.addPlan({name:'y',jobs:[job(w,'Far coder',{kind:'build',edit:true})]},'auto');await w.d.tick();
   assert.deepEqual(w.started.map(t=>[t.model,t.edit]),[['coder@k10',true]],'one at a time on that computer');w.end(w.started[0],'completed');await w.d.tick();assert.equal(w.started.length,2);
+});
+test('a small job goes to this PC’s graphics card before a slower computer, when the model fits there',()=>{
+  const GB=1024**3;assert.deepEqual([[6.6,12282],[8,12282],[13,12282],[6.6,8192],[0,12282]].map(([s,t])=>fitsCard(s*GB,t)),[true,true,false,false,false]);
+  const wide=(a,m)=>String(m).endsWith('@k10'),quick=(a,m)=>m==='small:9b';let t=setPosition(chart(),{newId:'far',title:'Far coder',agent:'ollama',model:'coder@k10',jobs:['build','small','read']},known);t=setPosition(t,{newId:'near',title:'Near helper',agent:'ollama',model:'small:9b',jobs:['small','read']},known);
+  const first=(kind,o)=>rankFit(t,{kind,projectId:'p',wide,...o}).map(p=>p.title).find(x=>['Far coder','Near helper'].includes(x));assert.equal(first('small'),'Far coder');assert.equal(first('small',{quick}),'Near helper');assert.equal(first('build',{quick}),'Far coder');
+  assert.match(teamFacts({team:t,projects:state.projects,plans:[],tasks:[],wide,quick}),/Near helper \| ollama small:9b \| free, fast \|/);
 });
 test('the supervisor tries a failed job once more, and then it waits for the person',async()=>{
   const w=pretend(),plan=w.d.addPlan({name:'x',jobs:[job(w,'Lead programmer')]},'auto'),j=plan.jobs[0],fail=async()=>{await w.d.tick();w.end(w.started.at(-1),'failed',{log:'Broke\n'});await w.d.tick();assert.equal(j.state,'stuck');};

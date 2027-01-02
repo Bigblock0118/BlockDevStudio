@@ -27,6 +27,13 @@ export function facts(role,state,limits,now=new Date()){
   out.push('Tasks, newest first:',...tasks.map(t=>'- '+t.id.slice(0,8)+' | '+t.status+' | '+t.provider+' | '+name(t)+' | '+flat(t.title,120)+' | '+(t.finishedAt||t.createdAt||'').slice(0,16)+(t.status==='waiting'&&t.ask?' | asks: '+flat(t.ask.question,240):'')));
   if(!tasks.length)out.push('- none');if(state.tasks.length>tasks.length)out.push('- and '+(state.tasks.length-tasks.length)+' older tasks');return out.join('\n');
 }
+// For a model in Ollama. What stays the same comes first and what changes comes last, so that it reads only the new part each time.
+// Older messages go twenty at a time for the same reason.
+export function localTalk(chat,known,where){
+  const said=chat.messages.filter(m=>m.from!=='note'),old=said.slice(0,-1),last=said.at(-1),text=m=>(m.from==='app'?'The app reports. This does not come from the person:\n':'')+m.text;
+  return [{role:'system',content:INTRO[chat.role]+(where?'\nYou are in: '+where+'.':'')},...old.slice(Math.ceil(Math.max(0,old.length-30)/20)*20).map(m=>({role:m.from==='agent'?'assistant':'user',content:text(m)})),
+    {role:'user',content:[known,last.from==='app'?text(last):'The person says:\n'+last.text].filter(Boolean).join('\n\n')}];
+}
 // The first message carries the role. Later ones continue the same conversation with fresh facts.
 export function chatPrompt(chat,known,where){
   const said=chat.messages.filter(m=>m.from!=='note'),last=said.at(-1).text,old=chat.session?[]:said.slice(0,-1);

@@ -66,7 +66,7 @@ test('the conversation goes on until the model answers, and a stuck model is tol
   try{
     await writeFile(path.join(cwd,'a.txt'),'hello');const sent=[],script=[asks(['read_file',{path:'a.txt'}]),asks(['read_file',{path:'nope'}]),asks(['make_tea',{}]),asks(['make_tea',{}]),asks(['make_tea',{}]),says('It says hello.')],use=[];
     const messages=[{role:'user',content:'What is in a.txt?'}],answer=await runLocal({model:'m',messages,cwd,signal,usage:u=>use.push(u)},{fetch:async(u,o)=>{sent.push(JSON.parse(o.body));return script.shift();}});
-    assert.equal(answer,'It says hello.');assert.deepEqual(use,[{input:30,output:12}]);assert.deepEqual(sent[0].tools.map(t=>t.function.name),['list_files','read_file','search']);
+    assert.equal(answer,'It says hello.');assert.deepEqual(use,[{input:30,cached:0,output:12}]);assert.deepEqual(sent[0].tools.map(t=>t.function.name),['list_files','read_file','search']);
     const got=sent.at(-1).messages.filter(m=>m.role==='tool').map(m=>m.content);assert.match(got[0],/hello/);assert.match(got[1],/There is no nope/);assert.match(got[2],/no step named/);assert.match(got[4],/exactly this before/);
     // A model that only thinks at the end is asked once more, and finished work is never called failed.
     const run=async(...s)=>{const m=[{role:'user',content:'x'}],a=await runLocal({model:'m',messages:m,cwd,signal},{fetch:async()=>s.shift()});return [a,m];},step=()=>asks(['read_file',{path:'a.txt'}]);
@@ -74,6 +74,20 @@ test('the conversation goes on until the model answers, and a stuck model is tol
     await assert.rejects(runLocal({model:'m',messages:[{role:'user',content:'x'}],signal},{fetch:async()=>new Response('{"message":{"content":"ha"},"done":false}\n')}),/stopped in the middle/);
     assert.deepEqual(toolList(true,true).map(t=>t.function.name).slice(3),['replace_text','write_file','delete_file','run_command']);
     const big=[{role:'system',content:'s'},...Array.from({length:20},()=>({role:'tool',content:'x'.repeat(9000)}))];fit(big,50000);assert.ok(big.reduce((n,m)=>n+m.content.length,0)<=50000);assert.equal(big[0].content,'s');assert.equal(big.at(-1).content.length,9000);
+  }finally{await rm(cwd,{recursive:true,force:true});}
+});
+
+test('what a model has read stays the same from step to step, so that Ollama need not read it again',async()=>{
+  const cwd=await temp();
+  try{
+    for(let i=0;i<40;i++)await writeFile(path.join(cwd,i+'.txt'),'line of text\n'.repeat(700));
+    const sent=[],log=[],use=[];let n=0;const reply=(o,more)=>new Response(JSON.stringify({message:o,done:true,eval_count:5,eval_duration:2e9,...more})+'\n');
+    await runLocal({model:'m',messages:[{role:'system',content:'s'},{role:'user',content:'Read them'}],cwd,signal,usage:u=>use.push(u),progress:m=>log.push(m)},{fetch:async(u,o)=>{const b=JSON.parse(o.body);sent.push(b.messages.map(m=>JSON.stringify(m)));const read=Math.round(o.body.length/3);
+      return n<40?reply({tool_calls:[{function:{name:'read_file',arguments:{path:n+++'.txt'}}}]},{prompt_eval_count:read,prompt_eval_cached_count:n===5?0:read-100,prompt_eval_duration:n===5?480e9:1e9}):reply({content:'Done.'},{prompt_eval_count:read,prompt_eval_cached_count:read-100,prompt_eval_duration:1e9});}});
+    const changed=sent.slice(1).filter((m,i)=>sent[i].some((x,k)=>x!==m[k])).length;assert.ok(changed>0&&changed<=12,'old steps changed '+changed+' times in 40 steps');
+    assert.ok(Math.max(...sent.map(m=>m.join('').length/3))<32768,'it always fits what the model holds');
+    assert.equal(log.filter(l=>/^Slow step/.test(l)).length,1);assert.match(log.join(''),/Slow step: it read [\d,]+ tokens in 8 min, 0 of them still in memory\./);assert.match(log.at(-2),/^It read [\d,]+ tokens in 8 min 40 s, [\d,]+ of them still in memory, and wrote 205 in 1 min 22 s\.\n$/);assert.ok(use[0].cached>0&&use[0].cached<use[0].input);
+    log.length=0;await runLocal({model:'m',messages:[{role:'user',content:'x'}],signal,progress:m=>log.push(m)},{fetch:async()=>reply({content:'Hi.'},{prompt_eval_count:9,prompt_eval_duration:1e9})});assert.match(log[0],/does not say how many were still in memory, version 0\.33\.3/);
   }finally{await rm(cwd,{recursive:true,force:true});}
 });
 
