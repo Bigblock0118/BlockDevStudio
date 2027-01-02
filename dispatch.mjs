@@ -9,7 +9,7 @@ import {above,currentTeam,colleaguePrompt,dueAt,hoursText,onShift,passedOn,seatO
 
 const fail=(message,status=409)=>Object.assign(Error(message),{status}),REPORTS=8,ASKS=3,now=()=>new Date().toISOString();
 export function createDispatch(app){
-  const {getState,save,running,full,startTask,holdBack,barred,getLimits,append,reach,tellTask,tell,nameFor,facts,sendOn,talkToSupervisor,talking,boardCards=async()=>[],missing=async()=>'',resting=()=>'',wide=()=>false,halted=()=>false}=app;
+  const {getState,save,running,full,startTask,holdBack,barred,getLimits,append,reach,tellTask,tell,nameFor,facts,sendOn,talkToSupervisor,talking,boardCards=async()=>[],missing=async()=>'',resting=()=>'',still=()=>'',wide=()=>false,halted=()=>false}=app;
   let last={away:null,gpu:null};const look=async()=>last=await facts();
   const team=()=>currentTeam(getState().team),position=id=>team().positions.find(p=>p.id===id),plans=()=>getState().plans||=[];
   const localWorking=()=>[...running.keys()].filter(id=>!running.get(id).paused&&[...getState().tasks,...getState().chats||[]].some(t=>t.id===id&&onThisPc(t.provider,t.model))).length;
@@ -17,6 +17,7 @@ export function createDispatch(app){
   const busyThere=model=>{const on=m=>String(m||'').split('@')[1];return [...running.keys()].some(id=>!running.get(id).paused&&[...getState().tasks,...getState().chats||[]].some(t=>t.id===id&&t.provider==='ollama'&&on(t.model)===on(model)));};
   // Why this agent cannot start now, or nothing. Work that starts by itself also follows the rules for local models.
   async function wait({agent,model='',projectId='',what='task'},seen){
+    if(what!=='supervisor'&&still(projectId))return still(projectId);
     const no=barred(agent,what,projectId)||await missing(agent,model);if(no)return no;
     if(isLocal(agent))return onThisPc(agent,model)?localWait(team().local,{...seen,working:localWorking()}):busyThere(model)?'Another model on that computer is working. They take turns.':'';
     const l=(await getLimits())[agent];if(l){const o=outOfUsage(l.windows);if(o.out)return nameFor(agent)+' is out of usage'+(o.until?' until '+new Date(o.until).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'}):'')+'.';}

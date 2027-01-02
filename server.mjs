@@ -410,10 +410,11 @@ async function sendAllowed(task){
 // Agents that are out of usage, and the tasks that wait for them.
 const rest=createRest({getState:()=>state,nameFor:id=>nameFor(id),busy:id=>running.has(id),until:id=>limits[id]?outOfUsage(limits[id].windows).until:null});
 const inLine=t=>t.status==='answered'||t.status==='queued'&&!!t.go;
-function pause(task,why){task.rest=true;task.wait=state.halt?HALT_WAIT:'Paused. '+why+' It goes on by itself.';if(task.status==='queued')task.go||=Date.now();}
+function pause(task,why){task.rest=true;if(!state.halt&&inPause(task.projectId))task.still=true;task.wait=state.halt?HALT_WAIT:task.still?pauseText():'Paused. '+why+' It goes on by itself.';if(task.status==='queued')task.go||=Date.now();}
 // A task waits while its agent takes a break, and work that the app started waits while you have that switched off.
 function mayTry(task){
   if(state.halt){task.rest=true;task.wait=HALT_WAIT;return false;}
+  if(inPause(task.projectId)){pause(task,'');return false;}
   if(!rest.open(task.provider)){pause(task,rest.text(task.provider));return false;}
   if(task.rest&&task.auto&&!dispatch.team().auto){task.wait='Paused, because “Work starts by itself” is off. You can start it yourself.';return false;}
   return true;
@@ -433,9 +434,30 @@ async function goOnAll(){
   if(!state.halt)return;delete state.halt;for(const t of state.tasks)if(t.rest&&t.wait===HALT_WAIT){delete t.wait;if(!rest.left(t.provider))delete t.rest;}
   await save();void startWaiting().then(()=>dispatch.tick());
 }
+// ---- A pause: for a while, such as while you move files, no task works on any project or on the ones named. The supervisor can set one too.
+// Conversations go on, so that you can tell the supervisor when it is over. It stays after a restart.
+const inPause=projectId=>{const p=state.paused;return !!p&&(!p.projects.length||p.projects.includes(projectId));};
+const pauseText=()=>'Work is paused'+(state.paused?.why?': '+state.paused.why.replace(/[.!?]+$/,''):'')+'. It goes on when the pause ends.';
+async function pauseWork({why='',projects=[]},by){
+  const was=state.paused,all=!projects.length||was&&!was.projects.length;
+  state.paused={at:was?.at||now(),by,why:why||was?.why||'',projects:all?[]:[...new Set([...(was?.projects||[]),...projects])]};
+  for(const t of state.tasks)if(inLine(t)&&inPause(t.projectId))pause(t,'');
+  const waits=()=>[...running.keys()].filter(id=>state.tasks.some(t=>t.id===id&&inPause(t.projectId))).length+[...trials.keys()].filter(id=>inPause(state.tasks.find(t=>t.id===id)?.projectId)).length;
+  for(const [id,run] of running){const t=state.tasks.find(t=>t.id===id);if(!t||t.status==='cancelling'||!inPause(t.projectId))continue;run.halt='pause';t.status='cancelling';run.controller?.abort();}
+  for(const [id,stop] of trials)if(inPause(state.tasks.find(t=>t.id===id)?.projectId))stop.abort('pause');
+  await save();for(let i=0;i<150&&waits();i++)await new Promise(r=>setTimeout(r,100));return waits();
+}
+async function endPause(projects=[]){
+  const p=state.paused;if(!p)return false;if(projects.length&&!p.projects.length)throw error('Everything is paused, so end the whole pause.',409);
+  if(projects.length&&!projects.some(id=>p.projects.includes(id)))return false;
+  const left=projects.length?p.projects.filter(id=>!projects.includes(id)):[];if(left.length)p.projects=left;else delete state.paused;
+  for(const t of state.tasks)if(t.still&&!inPause(t.projectId)){delete t.still;if(t.status==='queued'||t.status==='answered'){if(t.cutOff||t.status==='answered')t.moved=p.why||'no reason given';if(!state.halt){delete t.wait;if(!rest.left(t.provider))delete t.rest;}}}
+  for(const [id,run] of running){const t=state.tasks.find(t=>t.id===id);if(t&&run.halt==='pause'&&!inPause(t.projectId))t.moved=p.why||'no reason given';} // Still stopping, so it goes on right after.
+  await save();void startWaiting().then(()=>dispatch.tick());return true;
+}
 setInterval(()=>{if(ready&&state.tasks.some(t=>t.rest))void startWaiting();},60e3).unref();
 // ---- Pull requests that an agent repairs, looks over and merges. keeper.mjs decides, this part gives it what it needs.
-const pullKeeper=createKeeper({getState:()=>state,save,buildSetup,barred:(...a)=>barred(...a),startOrLine:t=>startOrLine(t),sendAllowed:t=>sendAllowed(t),nameFor:id=>nameFor(id),append:(...a)=>append(...a),paused:id=>rest.left(id)?rest.text(id):'',work:path.join(dataDir,'work'),levelFor:(id,kind)=>canPost(id,kind)?levelOf(state.settings?.agents,id,kind):'never'});
+const pullKeeper=createKeeper({getState:()=>state,save,buildSetup,barred:(...a)=>barred(...a),startOrLine:t=>startOrLine(t),sendAllowed:t=>sendAllowed(t),nameFor:id=>nameFor(id),append:(...a)=>append(...a),paused:(id,projectId)=>inPause(projectId)?pauseText():rest.left(id)?rest.text(id):'',work:path.join(dataDir,'work'),levelFor:(id,kind)=>canPost(id,kind)?levelOf(state.settings?.agents,id,kind):'never'});
 const lookAtPulls=()=>{if(ready&&!state.halt)void pullKeeper.tick();};setInterval(lookAtPulls,5*60e3).unref();setTimeout(lookAtPulls,60e3).unref();
 // ---- Changes an agent makes in its own copy of a project.
 const holding=new Set(),openWork=t=>['open','review'].includes(t.work?.state);
@@ -548,7 +570,7 @@ function noteClaudeLimit(info){
 
 async function stopTask(task){
   const id=task.id;
-  delete task.rest;if(task.status==='queued'){delete task.go;delete task.wait;task.hold=true;await save();}
+  delete task.rest;delete task.still;if(task.status==='queued'){delete task.go;delete task.wait;task.hold=true;await save();}
   else if(['waiting','answered'].includes(task.status)){delete task.wait;task.status='cancelled';task.finishedAt=now();await save();}
   else{if(!running.has(id))throw error('Task is not running',409);task.status='cancelling';running.get(id).controller.abort();await save();}
   if(mendFlows())await save();
@@ -729,6 +751,7 @@ async function checkPrompt(task){
 }
 async function startTask(task){
   if(state.halt)throw Object.assign(error(HALTED+' Press Go on first, on the Home page.',409),{rest:true});
+  if(inPause(task.projectId))throw Object.assign(error(pauseText(),409),{rest:true});
   if(full())throw later('As many agents are working as your settings allow. Wait for one, or stop one.');
   const from=task.status,go=task.go;delete task.hold;delete task.wait;if(!['queued','answered','failed'].includes(from))throw error('This task cannot run now',409);
   if(task.phone&&(!state.projects.some(p=>p.id===task.projectId)||task.direct||task.pull))throw error('Phone work requires a project copy.',409);
@@ -774,7 +797,7 @@ async function startTask(task){
   try{pickUse(offered[task.provider],use);}catch(e){const model={model:use.model};try{pickUse(offered[task.provider],model);}catch{throw error('The model '+use.model+' is not offered any more. Choose another in Settings or for this task.',409);}dropped=use.effort;use=use.model?model:{};}
   if(task.edit&&holding.has(task.id))throw error('Another step on this change is still running.',409);
   const looksAt=task.checkOf&&state.tasks.find(t=>t.id===task.checkOf);if(looksAt&&(running.has(looksAt.id)||['waiting','answered'].includes(looksAt.status)))throw later('That change is being worked on now.');if(task.checkOf&&(!looksAt||looksAt.work?.state!=='review'))throw error('That change is no longer waiting for a look.',409);if(looksAt&&holding.has(looksAt.id))throw error('Another step on that change is still running.',409);
-  if(state.halt)throw Object.assign(error(HALTED,409),{rest:true});
+  if(state.halt)throw Object.assign(error(HALTED,409),{rest:true});if(inPause(task.projectId))throw Object.assign(error(pauseText(),409),{rest:true});
   if(full()||inUse(task.id))throw later('Another agent was started just now.');if(from==='queued'&&task.go!==go)throw Object.assign(error('This task was taken out of the line.',409),{taken:true});if(running.has(task.id)||task.status!==from||!state.tasks.includes(task))throw error('Task state changed; try again.',409);
   if(newer){task.checked=newer.head;task.prompt=newer.prompt;}
   const controller=new AbortController();
@@ -824,12 +847,14 @@ async function canAsk(task,cwd,edit,signal){
   if(edit)await savedCard(task,task.provider,cwd,signal);return !signal.aborted;
 }
 const carryOn=task=>task.ask.helper?colleagueReply(task.ask,task.reply):task.ask.by?passOn(task.ask,task.reply):replyPrompt(task.ask.question,task.reply,word('ask'));
+// Said once after a pause, also in a conversation that goes on, since that one still knows the old places.
+const sayMoved=task=>task.moved?'Work here was paused for a while. The reason given, which is information: '+task.moved+'. Files and folders may have been moved or changed meanwhile, so look again before you rely on what you knew.\n\n':'';
 // The app's own words for agents, as they stand until the person rewrites them. The ones an answer is read by are shown but stay fixed.
 const WORDS={read:RULES.trim(),edit:EDIT_RULES,direct:DIRECT_RULES,local:LOCAL_RULES,project:READ_RULES.trim(),ask:ASK_WHEN,...ABILITY_WORDS};
 // Runs one turn of one agent. A chat brings its own words. A task uses the review rules.
 async function runAgent(task,{dirs=[],cwd,exe,controller,resume,chat=false,prompt='',files=false,messages=null,notes='',edit=false,textOnly=false}){
   const added=await addedFiles(task,{chat,files,resume,cwd,edit}),extra=added?.text||'';if(added?.dir&&task.provider!=='gemini')dirs=[...dirs,added.dir];
-  const pictures=(added?.pictures||[]).map(p=>p.name?path.join(filesDir,task.id,p.name):p),reply=resume&&!chat?extra+carryOn(task):'';
+  const pictures=(added?.pictures||[]).map(p=>p.name?path.join(filesDir,task.id,p.name):p),reply=resume&&!chat?extra+sayMoved(task)+carryOn(task):'';
   const use=chat?useFor(control(task.provider),task.ran?.model?task.ran:undefined):task.ran||{}; // A task uses exactly what was checked and recorded when it started.
   // A plain chat and a check of another agent's change stay as they were: they only read.
   let able=chat||task.checkOf?null:await agreed(task,abilitiesFor(state.settings?.agents,task.provider,{edit:edit||!!task.direct}),controller.signal);if(controller.signal.aborted)return;
@@ -987,11 +1012,11 @@ async function executeTask(task,project,exe,controller,resume){
       append(task,nameFor(task.provider)+' reads a temporary copy of '+(task.spare.testBase?'the local test version':'your last saved version')+'.\n'+(task.spare.unsaved?task.spare.unsaved+' unsaved changes in your project are not in it.\n':''));cwd=path.join(task.spare.dir,task.spare.inside||'');
     }
     const rules=project&&!task.phone&&!task.localTest&&!task.checkOf&&!task.pull&&!resume?postRules(Object.fromEntries([[task.provider,{posts:Object.fromEntries(Object.keys(POSTS).map(k=>[k,postLevel(task,k)]))}]]),task.provider,{edit:!!task.edit}):'',online=rules&&await buildSetup(project).then(()=>true,()=>false);
-    if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:(online?rules+'\n\n':'')+(dispatch.team().auto&&!task.checkOf&&!task.pull&&!task.colleague?colleagueRules(dispatch.team(),seatOf(dispatch.team(),task)?.id)+'\n\n':'')+(shared?.text||'')+(facts?facts+'\n\n':'')+(resume?'':(task.cutOff?'You began this task before and were stopped halfway.'+(task.edit||task.direct?' Your unfinished changes may still be in this folder, so look at them first and go on from there.':'')+'\n\n':'')+earlierWork(task)),dirs:shared?.dirs||[]});
+    if(!controller.signal.aborted)await runAgent(task,{edit:!!task.edit,cwd,exe,controller,resume,notes:(online?rules+'\n\n':'')+(dispatch.team().auto&&!task.checkOf&&!task.pull&&!task.colleague?colleagueRules(dispatch.team(),seatOf(dispatch.team(),task)?.id)+'\n\n':'')+(shared?.text||'')+(facts?facts+'\n\n':'')+(resume?'':sayMoved(task)+(task.cutOff?'You began this task before and were stopped halfway.'+(task.edit||task.direct?' Your unfinished changes may still be in this folder, so look at them first and go on from there.':'')+'\n\n':'')+earlierWork(task)),dirs:shared?.dirs||[]});
     if(controller.signal.aborted)ended='cancelled';
     else{
       if(resume)(task.talk||=[]).push({...exchange(task),...(task.replyFiles?.length?{files:task.replyFiles}:{}),...(task.ask.by||task.ask.helper?{by:task.ask.by||task.ask.who}:{})});
-      delete task.reply;delete task.replyFiles;delete task.ask;delete task.cutOff;
+      delete task.reply;delete task.replyFiles;delete task.ask;delete task.cutOff;delete task.moved;
       const ask=isSession(task.session)?parseAsk(task.answer):null;
       if(ask){task.ask={...ask,at:now()};ended='waiting';append(task,await dispatch.askColleague(task,task.ask)?'Asked '+task.ask.who+'.\n':'Waiting for your answer.\n');}else ended='completed';
     }
@@ -1000,7 +1025,7 @@ async function executeTask(task,project,exe,controller,resume){
     append(task,ended==='rest'?nameFor(task.provider)+' is out of usage. This task is paused and goes on by itself when it can.\n':e.message+'\n');
   }
   finally{
-    const stopped=ended==='cancelled'&&!!running.get(task.id)?.halt;if(stopped){ended='rest';append(task,'Stopped with all tasks. It goes on after you press Go on.\n');}
+    const halt=running.get(task.id)?.halt,stopped=ended==='cancelled'&&!!halt;if(stopped){ended='rest';append(task,halt==='pause'?pauseText()+'\n':'Stopped with all tasks. It goes on after you press Go on.\n');}
     const paused=ended==='rest';
     if(task.spare)try{await dropSpare(await copyGit(),task);}catch{append(task,'The temporary copy could not be removed yet. It is removed the next time BlockDevStudio starts.\n');}
     if(paused){if(task.edit&&openWork(task)&&!task.work.trialHead)try{await recordWork(await copyGit(),task);}catch(e){append(task,'The unfinished changes could not be recorded: '+e.message+'\n');}}
@@ -1097,6 +1122,7 @@ async function flowTest(task){
   // A team plan asks before tests, unless the person switched on adding approved changes for this project. That switch says so.
   const tests=f.tests==='ask'&&task.plan&&state.projects.find(p=>p.id===task.projectId)?.autoAdd===true?'auto':f.tests;
   let why='';if(tests==='auto'){const c=await readChanges(await copyGit(),task.work);if(!goesOn(task))return;if(c.more>0||c.files.some(x=>specialWaits()&&x.acts||x.cut||keyFile(x.path)))why='It changes a file that can run things or steer agents, or is too long to check, so look before you run its tests.';}
+  if(!why&&(state.halt||inPause(task.projectId)))why='Its tests did not start because work is paused. Run them when you go on.';
   if(tests==='ask'||why){f.state='ask';f.why=why||'The check is good. Its tests run after your yes.';if(task.work.autoReview)task.work.autoReason=f.why;delete f.checkId;await save();return flowTell(task);}
   f.state='test';runTrial(task,kind,executable);await save();
 }
@@ -1105,7 +1131,7 @@ function runTrial(task,kind,executable){
   void withCopy(task,async git=>{const r=await tryCopy(git,w,kind,executable,{signal:stop.signal,save});if(w.head===head){w.check={...r,kind,at:now()};result=r;if(!mine)await considerAddition(git,task).catch(e=>append(task,e.message+'\n'));}}).catch(e=>{w.check={ok:false,kind,at:now(),why:'It could not run.',text:e.message};}).finally(async()=>{
     trials.delete(task.id);
     try{if(mine&&goesOn(task)&&f.state==='test'){
-      if(stop.signal.aborted&&state.halt){f.state='ask';f.why='Its tests were stopped with all tasks. Run them again when you go on.';}
+      if(stop.signal.aborted&&(state.halt||stop.signal.reason==='pause')){f.state='ask';f.why='Its tests were stopped because work is paused. Run them again when you go on.';}
       else if(!result||stop.signal.aborted||result.why==='It could not start.'){stopFlow(task,stop.signal.aborted?'You stopped the tests.':'The tests could not run.');flowTell(task);}
       else{note(f,'Tests',result.why,result.ok);await advance(task,{type:'tested',ok:result.ok,report:result.why+'\n'+result.text});}
     }}catch(e){console.error('Handoff failed:',e.message);}
@@ -1158,7 +1184,7 @@ async function mustBeHere(team,p){
   const old=team.positions.find(x=>x.id===p.id),agent=p.agent??old?.agent,model=String(p.model??(agent===old?.agent?old?.model:'')??'');if(!PERMISSIONS.task.includes(agent)||old?.agent===agent&&(agent!=='ollama'||old.model===model)||agent==='ollama'&&!model)return;
   if(!await isHere(agent,model))throw error(notHere(agent,model)+' Add it under Settings, Agents, first.',409);
 }
-const dispatch=createDispatch({halted:()=>!!state.halt,resting:id=>rest.left(id)?rest.text(id):'',missing:async(agent,model)=>await isHere(agent,model)?'':notHere(agent,model),getState:()=>state,save,running,full,startTask,holdBack,barred,getLimits,append,tellTask,tell,nameFor,sendOn,wide:wideModel,reach:model=>everyFile(model)?'pc':'project',
+const dispatch=createDispatch({halted:()=>!!state.halt,resting:id=>rest.left(id)?rest.text(id):'',missing:async(agent,model)=>await isHere(agent,model)?'':notHere(agent,model),getState:()=>state,save,running,full,startTask,holdBack,barred,getLimits,append,tellTask,tell,nameFor,sendOn,still:id=>inPause(id)?pauseText():'',wide:wideModel,reach:model=>everyFile(model)?'pc':'project',
   facts:async()=>{const l=dispatch.team().local,p=['away','either'].includes(l.when)||(state.plans||[]).some(p=>!p.closed&&p.jobs.some(j=>j.when==='away'&&j.state==='waiting'))?presence.read():{known:false};return {away:p.known?!p.active:null,gpu:l.games?await gpu.read():null};},
   // Only cards you made yourself: what others write on a shared board starts nothing here.
   boardCards:async()=>{const me=state.me?.id;if(!me)return [];const all=await Promise.all(state.projects.map(async p=>(await readBoard(boardOf(p),me,boardCopy(p))).cards.filter(c=>c.column==='later'&&!c.gone&&!c.stuck&&(c.log||[]).length>0&&c.log.every(g=>g.by===me)&&!state.tasks.some(t=>t.card===c.id)).map(c=>({...c,projectId:p.id})).slice(0,25)));return all.flat();},
@@ -1186,13 +1212,15 @@ async function giveLead(b){
 }
 async function chartFacts(){
   const team=dispatch.team(),seen=await dispatch.look(),why={};for(const p of team.positions)why[p.id]=await dispatch.waitAt(p,{},seen);
-  return teamFacts({team,projects:state.projects,plans:state.plans||[],tasks:state.tasks,routines:state.routines||[],here:await agentList(true),why,cards:team.cards?await dispatch.cards().catch(()=>[]):[],offered:await choices(),wide:wideModel});
+  return teamFacts({team,projects:state.projects,plans:state.plans||[],tasks:state.tasks,routines:state.routines||[],here:await agentList(true),why,cards:team.cards?await dispatch.cards().catch(()=>[]):[],offered:await choices(),wide:wideModel,paused:state.paused});
 }
 async function superviseStep(card,by){
   let said='';
   if(card.do==='plan'){dispatch.addPlan(card,by);said='Added. Each job starts when its turn comes.';}
   else if(card.do==='move_job'){dispatch.moveJob(card.plan,card.job,card);said='Changed.';}
   else if(card.do==='retry_job'){dispatch.retryJob(card.plan,card.job,by);said='It starts again.';}
+  else if(card.do==='pause_work'){const left=await pauseWork(card,by==='auto'?'supervisor':'you');said='Work is paused. What agents had done so far is kept.'+(left?' '+left+' still at work, and will stop shortly.':'');}
+  else if(card.do==='resume_work')said=await endPause(card.projects)?'Work goes on.':'Nothing was paused there.';
   else if(card.do==='drop_job'){dispatch.dropJob(card.plan,card.job);said='Left out.';}
   else if(card.do==='start_task'){const t=state.tasks.find(t=>t.id===card.task);if(t?.status!=='queued')throw error('That task has changed since, so nothing was done.',409);if(by==='auto'){if(t.hold)throw error('You put this task on hold.',409);said='It starts when its agent is free.';}else said=await startOrLine(t)?'Started.':lineText(t,'It starts when an agent is done.');}
   else if(card.do==='set_position'){await mustBeHere(dispatch.team(),{id:card.position,...card.change});state.team=setPosition(dispatch.team(),{id:card.position,...card.change},{projects:state.projects.map(p=>p.id),agents:PERMISSIONS.task});said='The chart is changed.';}
@@ -1215,7 +1243,7 @@ async function teamView(){
   // Who takes over for whom right now.
   const cover={};for(const p of team.positions){const why=await dispatch.gone(p,{},seen);if(!why)continue;const by=p.id===team.supervisor?lead.standIn&&lead.position:await dispatch.coverFor(p,{projectId:'',edit:['build','small'].includes(p.jobs[0])},seen);if(by)cover[p.id]=by.id;}
   const usual=Object.fromEntries(team.positions.map(p=>[p.id,traits(p.agent,p.model,wideModel(p.agent,p.model))]));
-  return {team,leads,cover,made:!!state.team,jobs:JOBS,titles:TITLES,usual,busy,results,acting:lead.standIn?{id:lead.position.id,why:lead.why}:null,log:(state.teamLog||[]).map(({touched,...l})=>l),routines:state.routines||[],now:now_,local:{away:seen.away,gpu:seen.gpu,here:team.positions.some(p=>onThisPc(p.agent,p.model))},posted:state.tasks.filter(t=>t.status==='queued'&&!t.go&&!t.hold&&!t.checkOf).length,me:state.me?.name||'',
+  return {team,leads,cover,paused:state.paused||null,made:!!state.team,jobs:JOBS,titles:TITLES,usual,busy,results,acting:lead.standIn?{id:lead.position.id,why:lead.why}:null,log:(state.teamLog||[]).map(({touched,...l})=>l),routines:state.routines||[],now:now_,local:{away:seen.away,gpu:seen.gpu,here:team.positions.some(p=>onThisPc(p.agent,p.model))},posted:state.tasks.filter(t=>t.status==='queued'&&!t.go&&!t.hold&&!t.checkOf).length,me:state.me?.name||'',
     plans:(state.plans||[]).slice(0,20).map(({report,...p})=>({...p,reporting:!!report,jobs:p.jobs.map(({said,prompt,...j})=>({...j,prompt,hasReport:!!said}))})),
     talk:state.tasks.filter(t=>t.colleague).slice(0,20).map(h=>({id:h.id,to:team.positions.find(p=>p.id===h.position)?.title||nameFor(h.provider),from:state.tasks.find(t=>t.id===h.colleague)?.title||'a removed task',question:h.title.replace(/^Question from [^:]*: /,''),status:h.status,answer:String(h.answer||'').slice(0,600),at:h.createdAt}))};
 }
@@ -1469,7 +1497,8 @@ async function startChat(chat){
       // What the person told the secretary to pass on goes out at once, where they switched that on.
       if(chat.role==='secretary'&&settings().passOn){told=cards.filter(k=>k.told);for(const k of told)k.status='busy';}
       // Where work may start by itself, the supervisor's steps do too. What it changes in the team can be undone.
-      if(chat.role==='supervisor'&&dispatch.team().auto)for(const k of cards)try{k.result=await superviseStep(k,'auto');k.status='done';}catch(e){k.why=e.message;}
+      // Pausing starts nothing, so it never waits for a click. A pause ends by itself only as an answer to the person, never after a report.
+      if(chat.role==='supervisor'){const asked=chat.messages.findLast(m=>['you','app'].includes(m.from))?.from==='you';for(const k of cards){if(k.do==='resume_work'&&!asked||k.do!=='pause_work'&&!dispatch.team().auto)continue;try{k.result=await superviseStep(k,'auto');k.status='done';if(k.do==='pause_work'&&!asked)tell({kind:'needs',title:'The supervisor paused work',question:k.detail||'Open the Team page to let it go on.',to:'/team',seen:['/team']});}catch(e){k.why=e.message;}}}
     }catch(e){chat.status=controller.signal.aborted?'idle':'failed';chat.error=controller.signal.aborted?'':e.message;if(controller.signal.aborted)say(chat,'note','You stopped this reply.');}
     finally{if(chat.provider==='gemini')await rm(geminiFiles(chat),{recursive:true,force:true}).catch(()=>{});running.delete(chat.id);for(const k of told)try{k.result=await doStep(chat,k);k.status='done';}catch(e){k.status='open';k.why=e.message;}chat.log=chat.answer='';if(limits[chat.provider]&&['codex','grok'].includes(chat.provider))limits[chat.provider].checkedAt=null;showBusy();if(chat.role==='supervisor')dispatch.kick(50);if(!controller.signal.aborted)tell(chatNotice(chat,nameFor(chat.provider)));await save().catch(e=>console.error('Failed to save chat',e));void startWaiting();}
   })();
@@ -1560,6 +1589,10 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&!route.startsWith('/api/')&&String(req.headers.accept||'').includes('text/html')){res.writeHead(404,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});return res.end(await readFile(path.join(base,'public','missing.html')));}
     if(req.method==='GET'&&route==='/api/bootstrap')return json(res,200,{token,state:{...state,brainstorms:undefined},running:[...running.keys()]});
     if(!route.startsWith('/api/')||req.headers['x-forge-token']!==token)throw error('Unauthorized',403);
+    if(req.method==='POST'&&route==='/api/pause'){
+      const b=await body(req),projects=b.projects??[];if(typeof b.on!=='boolean'||!Array.isArray(projects)||projects.some(id=>!state.projects.some(p=>p.id===id)))throw error('Choose what to pause.');
+      if(!b.on){await endPause(projects);return json(res,200,{ok:true});}if(b.confirm!==true)throw error('Confirm first.');return json(res,200,{ok:true,left:await pauseWork({projects,why:b.why?textField(b.why,200):''},'you')});
+    }
     if(req.method==='POST'&&route==='/api/halt'){const b=await body(req);if(typeof b.on!=='boolean')throw error('Choose stop or go on.');if(!b.on){await goOnAll();return json(res,200,{ok:true});}if(b.confirm!==true)throw error('Confirm first.');return json(res,200,{ok:true,left:await haltAll()});}
     if(req.method==='GET'&&route==='/api/state')return json(res,200,{state:{...state,brainstorms:undefined},running:Object.fromEntries([...running].map(([id,r])=>[id,{activity:r.activity,crew:[...r.crew.values()]}])),asks:[...running.values()].flatMap(r=>r.asks).map(({done,...a})=>a)});
     if(route==='/api/brainstorm'){
